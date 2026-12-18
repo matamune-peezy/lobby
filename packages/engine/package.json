@@ -1,0 +1,19 @@
+{
+  "name": "mv-engine",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The engine: a world and its systems, run by the page and by a block's host. Imported by path.",
+  "dependencies": {
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "@scure/base": "^2.5.1",
+    "node-datachannel": "0.33.7",
+    "physx-js-webidl": "2.9.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0"
+  }
+}

@@ -1,0 +1,7 @@
+packages:
+  - apps/web
+  - apps/host
+  - apps/relay
+  - packages/engine
+allowBuilds:
+  node-datachannel: true

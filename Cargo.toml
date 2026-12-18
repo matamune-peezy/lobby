@@ -1,0 +1,55 @@
+[workspace]
+resolver = "3"
+members = [
+    "shared/*",
+    "packages/network/*",
+    "packages/mesh",
+    "packages/mesh/web",
+    "apps/node",
+    "apps/node/core",
+    "apps/node/interest",
+    "apps/node/ws",
+    "tools/bot",
+    "tools/bot/rtc",
+    "tools/sim",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+mv-identity = { path = "shared/identity" }
+mv-proto = { path = "shared/proto" }
+mv-interest = { path = "apps/node/interest" }
+mv-node-core = { path = "apps/node/core" }
+mv-client-core = { path = "packages/network/client-core" }
+mv-content = { path = "packages/network/content" }
+mv-rtc = { path = "tools/bot/rtc" }
+mv-ws = { path = "apps/node/ws" }
+mv-mesh = { path = "packages/mesh" }
+
+blake3 = "1.8"
+ed25519-dalek = "3"
+ml-dsa = { version = "0.1", default-features = false, features = ["alloc"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+getrandom = "0.4"
+tokio = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# ML-DSA is generic code compiled inside mv-identity, so it needs optimising there too.
+[profile.dev.package.mv-identity]
+opt-level = 2

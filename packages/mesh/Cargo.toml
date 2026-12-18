@@ -1,0 +1,10 @@
+[package]
+name = "mv-mesh"
+description = "The rule the mesh of a block's outside is held to: its shape in bytes, every limit, and the check that places it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

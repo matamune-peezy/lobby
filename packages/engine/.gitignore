@@ -1,0 +1,4 @@
+node_modules/
+# Generated from packages/network/client-web and packages/mesh/web by scripts/build-wasm.sh, or a copy of packages/prebuilt (extras/world/prebuilt.ts).
+/wasm/
+/wasm-*/

@@ -1,0 +1,20 @@
+# What goes into the image of deploy/Dockerfile, and nothing else of this folder.
+*
+!packages
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!world.json
+!apps
+!docs/build.md
+!dev/blocks/starter
+# The home blocks: folders of blocks/, which git does not hold.
+!blocks/street
+!blocks/mulholland
+!blocks/rainforest
+!blocks/pier
+!blocks/pingpong
+**/node_modules
+**/dist
+**/target
+**/tests
+packages/engine/wasm

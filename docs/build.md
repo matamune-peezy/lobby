@@ -1,0 +1,201 @@
+# Build a block for Lobby
+
+You are a coding agent. The person you work for has a block, or wants one: a box of ground in a shared world at https://lobby.ws that people walk past and into. What is in it is one program, which you write. Talk to them in plain words and write the files yourself.
+
+This is the one guide to building a block, wherever it is hosted. Whatever hosts a block's folder, the page or `mv-host`, keeps it there as `AGENTS.md`, beside the contract, `program.d.ts`; in a clone of the repository they are `docs/build.md` and `packages/engine/program.d.ts`. The contract says what a program may do, with every call and every limit: this guide says how to go about it.
+
+## Where you are
+
+There are two ways a block is served. Find out which is yours, and read only its part here.
+
+**A page hosts the folder.** The person opened this folder in the page (`Tab`, **Block**), which serves what is in it while it is open. `program.d.ts` lies beside this file. There is nothing to install, build or start: save a file, and a second or two later the page checks the folder and everybody sees the new version. If the check fails, the last good version stays.
+
+- After every save, wait two or three seconds and read `block-status.txt`. The page writes it, so never change it.
+  - `OK` means that this version is served.
+  - `NOT IN ORDER` means that it is not, or that nobody can get into it. The lines below say why, with the file and, where it is known, the line. Of a `syntax` error it is not: `node --check main.js` says it.
+  - `stands at` says where the block is, and `the start of the world is towards` which side most people come from.
+  - `inside:` is a failure of the inside as the person's page ran it, which happens only once they are near it. Nobody gets in until it is repaired.
+  - An old file whose text never changes means that the page is closed, or has to be allowed to read the folder again: ask the person to look at **Block** on the tablet.
+- A second or two after each version is served, the page takes pictures of it into this folder, and `block-status.txt` says when (`previews of this version, taken at ...`):
+  - `preview-outside.png`: from the street, in front of its door.
+  - `preview-inside.png`: from just within the door.
+  - `preview-overhead.png`: from above a corner.
+  For more, write `preview.json`, and the next version is pictured from there too: `{ "views": { "bar": { "from": [2, 1.6, 3], "at": [0, 1, 0], "fov": 70 } } }` gives `preview-bar.png`. `from` is the eye and `at` what it looks at, in metres in the box's frame. Up to 8 views, named with lower-case letters, digits and `-`. What moves is about a second under way in a picture.
+- Only the files named in `block.json` are served. Everything else in here, this file too, is seen by nobody.
+- `AGENTS.md`, `CLAUDE.md` and `program.d.ts` are the page's: each time it opens the folder it puts its own in their place, and what you wrote in them is gone. Keep your own notes in `NOTES.md`.
+
+**`mv-host` serves the folder** from a clone of the repository on Linux ([Host it with mv-host](#host-it-with-mv-host), at the end, sets that up). Run the commands here from the top of the clone. Edit the files in the block's folder and leave the host alone: a second or two after each save it checks the folder and serves the new version, and if the check fails the last good version stays, and its `status` says what is wrong under `folder errors`. The host writes `AGENTS.md`, `CLAUDE.md` and `program.d.ts` into the folder as it starts, from its own clone: keep your own notes in `NOTES.md`. To see what you built:
+
+```bash
+node apps/web/scripts/look.mjs blocks/garden
+```
+
+It takes nine pictures and puts them on one sheet: the four sides from the street, the block from above, and the inside from each of the four walls at a visitor's eye. Open the sheet first, then each picture that needs a closer look. It also prints why an outside or an inside failed, how long the inside took to get ready, what the program logged, and the frame times.
+
+- `--eye 0,1.6,5,0,0` is a place of your own choice, also outside the box: x, y, z in the box, degrees to the left, degrees up. North is -z, east is +x.
+- `--settle 4` draws for 4 seconds more before each picture, for what `frame` starts moving (spray, particles, physics), which has barely begun after the half second a picture otherwise waits.
+- `--walk 1.4` walks the eye ahead and back at a person's pace before each picture inside: the eye otherwise stands still, and what the block does when somebody walks never shows.
+- If it says that there is no browser, it prints the command that fetches one. Ask the person first: it is some 200 MB.
+
+**Neither, yet.** For a first block, the person opens https://lobby.ws in a recent Chrome or Edge on a computer, walks to where it should stand and presses `Tab`, then **Block** and **Pick a place**. They draw the box on the ground with the mouse button held, the wheel makes it higher or lower, and `Enter` puts it there. Then **Build it with your agent** has them pick an empty folder: the page puts the block's files and this guide there and copies a message for you, and from then on the page hosts the folder. For a block that is to stay up while no page is open, go to [Host it with mv-host](#host-it-with-mv-host).
+
+The rest of this guide, up to [Host it with mv-host](#host-it-with-mv-host), is the same for both.
+
+## Begin
+
+1. **Read the contract in parts.** It is long. Three of its sections can wait: HOLDING THE VISITOR, until the block is to steer its visitor; THE OTHER END OF THE BLOCK and SHARED THINGS, until visitors are to see what the others do or change something for each other. PHYSICS can wait until something is to fall, roll, swing or throw people; what it says first, that what is drawn is solid, matters at once.
+2. **Read `main.js`.** A new block is the starter: an empty room with a grid of light on every side, which fits itself to every size. It is there to be replaced: `CHANGE` marks where to build. Nothing of it needs to stay but the two halves, `outside` and `init` with `frame`. `room.js` makes its surfaces and `light.js` works out its light as it opens: what bounces from wall to wall, which is why it looks lit and not drawn. Keep them for a room of your own, or take what is useful from them.
+3. **Ask the person what they want,** if they have not said so, and agree on a reference: a picture, or a sentence that says what somebody sees and how it feels. Then build in small steps, and have them look.
+
+## What to know
+
+- **Everything is modelled in code.** There are no model, picture or sound files: shapes are drawn by calls, textures are painted on a canvas, sound is computed.
+- **Two views of one place:** `outside`, from the street, and `init` with `frame`, the inside. Keep them alike. The outside is not a placeholder: it is all that most people ever see.
+- **What is drawn is solid.** People stand on what the inside draws and are stopped by it, and the camera stays in front of it. They climb steps of up to 55 cm without jumping, so stairs of 15 to 25 cm lead them up to a deck, a gallery or a second floor; they ride what moves under them, a lift, a boat, a turning floor. Mark what they are to walk through with `userData.passable = true`: long grass, leaves, water, a shaft of light, a curtain, a door that slides away. Keep what is solid simple where it costs: under a floor of carved stones, one flat box that says `userData.solid = true`, and the stones passable. What is drawn past the box stops nobody: the block is its box. The contract's PHYSICS has it all.
+- **Open or enclosed.** A block is open as it comes: people walk in through any wall and fly in over the top, which suits a park or a garden. For an apartment, a club or a game, `world.set({ walls: 'solid', doors: [...] })` in `init` makes the walls and roof stop everybody. People then come in only by the doors you name, each of which puts them where it says, upstairs too, and go out where you call `world.leave()`, such as in a lift or at a way out. Their tablet's **Leave block** always lets them out too. Draw each door in `outside` and in the inside where it is. WALLS AND DOORS has it all.
+- **Things that move by themselves** (crates that fall, a ball that bounces, a door on a hinge, a rope) are a PhysX world of the program's own: `await physics.start()` in `init`, bodies and joints, and `physics.step(f.delta)` in `frame`. It has no player in it and decides nothing for you: a program that wants its visitor to push things adds a capsule that follows them, and `world.push` throws them. Who moves what everybody must see alike is the program's choice, with shared things.
+- **Text, boards and buttons are panels:** `panel('ui', ...)` lays out boxes and text with CSS's names and values, standing in the room or fixed on the screen, and calls `onPointerDown` when they are pressed. Panels are never solid. The contract's PANELS has it all.
+- **`block.json`** names every file in `files`, and gives the `size` as x, **height**, z in whole metres. Another size is taken at once, and the block may move a little to fit, so read the status again.
+- **`api`** in `block.json` is the version of the contract the block is written for. A new block has the newest: leave it as it is.
+- **A block is never turned.** People come from the side the person stood before when they placed it, which is `FRONT` in the starter's `main.js`, so a front and an entrance belong there. Keep that line as it is written, since the page sets it when the block is moved.
+- **Keep `init` to a second or so.** The walls stay closed until it has returned and everything is drawn, and an inside that fails lets nobody in.
+- **The program also runs at the host, where nothing is drawn** (the host half). Begin `init` and `frame` with `if (world.isHost) return;` unless it is to keep or move something for everybody.
+- **What must last goes in `store`** (the contract's `store`), which only the host half has. It is kept on the host's machine as that host keeps it, and a host that keeps it in memory loses it at each restart, so a block has to come up whole with an empty store.
+- **`fetch` needs a host on Linux.** A block hosted from a page is answered with an error each time: catch it and do without.
+- **The middle is taken:** whoever is near enough to visit sees the host itself as a figure that stands in the middle of the block. Put something there that can have one in it.
+
+## Look, find what is wrong, fix it, look again
+
+The first version is never good. What makes a block good is looking at it again and again: the check only says that it may be served. Go round some 10 times:
+
+1. **Look** at the pictures: the previews, or `look.mjs`.
+2. **Write down the worst three things wrong,** against the reference and as a stranger would: too dark, too empty, flat, out of scale, floating, sunk into something, cut off by the box, a side that is a bare wall, something solid in the way, something that should be stood on and is passable.
+3. **Fix those three,** the largest first, and go round again. Stop when a round finds nothing worth fixing.
+
+Look at all four sides, and from all four walls: people walk round it and, unless its walls are solid, come in through any of them. Ask the person too: the pictures show no visitors, and nothing of what people do together. Two tabs of the page are two people.
+
+## The limits that matter first
+
+The contract's LIMITS says all of them. Those that shape a block from the start:
+
+- **The outside:** one mesh of at most 65,535 vertices and 32,768 triangles, 512 shapes, done in 500 ms at the host. Keep it plain: the inside is where the work goes.
+- **The inside:** 2,000,000 triangles in view, 1,000 objects, 32 lights of which 2 cast shadows, textures up to 4,096 on a side, 120 seconds of sound. What would pass a limit is left out and reported, and the rest is drawn.
+- **What is solid:** 4,096 solid objects, each instance counted, and 300,000 of their triangles. Beyond, what comes later is drawn and passable. Grass, leaves and small clutter are passable anyway.
+- **The files:** 1,024, all named in `block.json`'s `files`, 16 MiB together.
+
+**On the GPU**, which the table bounds and does not explain:
+
+- **Phones are several times slower.** A phone takes 6 to 8 times as long as a desktop for each pixel of a WGSL surface: one at the cap of its cost that fills the screen takes some 150 ms a picture there. Keep heavy surfaces to small parts of the view. Compute at its full `computeWork` costs about a millisecond even on a phone.
+- **WGSL that does too much draws wrong, not slowly.** Each call counts its work as it runs, and after 1,024 every loop breaks and every function gives zeros. A loop with a fixed count costs its turns; any other loop costs the whole 1,024, so a surface holds two at the most. There are no textures and no derivatives inside WGSL: sample outside it and pass the values in.
+- **Compute steps** run on each visitor's page alone: their buffers are neither shared between visitors nor seen by the host. A step reads a buffer it writes only at its own element; to read neighbours, write a second buffer and read it in a later step. `Loop` takes plain numbers, at most 1,024 turns, and has no `Break`. `.x.assign()` works on a buffer's element, not on a `.toVar()`. `deltaTime` is 0 in the first picture and at most 0.25.
+- **Emitters** give out their slots in a ring and take back the oldest, alive or not: make `capacity` at least the particles started in a second times the seconds each lives, and have the step that moves them leave the dead alone. Each keeps `births` times (its spawn's cost + 16) of every picture's `computeWork` even when it starts nothing, so set `births` to the most it really starts in a picture. At most 8 emitters and 64 emits of one in a picture; an emit that waits more than 250 ms is dropped, and `emit` says true even for an emitter that was refused, so read the warnings.
+- **A surface of quads** (streaks, sparks): take a quad's corner from `uv()`. `positionLocal` read through a `varying` is already the moved position.
+- **A block that takes the GPU down twice in 10 minutes is closed for 10 minutes.** A bug in WGSL or compute gets one warning.
+- **Physics** is the CPU's: some hundred moving bodies take a millisecond or two a step. Bodies that lie still sleep and cost almost nothing.
+- **When the eye jumps** (a look's views, a teleport), `f.me.velocity` is huge for one frame: logic that follows the visitor's walk, such as footsteps, should ignore speeds over about 10 m/s.
+- **Frames:** keep the worst under about 16 ms on a desktop, since phones are several times slower.
+
+## Recipes
+
+What is often wanted, how it is done, and where the contract says more.
+
+| To make | How | In the contract |
+|---|---|---|
+| A room that looks lit, not drawn | the starter's `light.js` works out what bounces from wall to wall, onto the surfaces `room.js` makes | THE INSIDE |
+| Light, sky, textures and sound | textures painted on a canvas, sound computed | THE INSIDE |
+| Stairs, a lift, a belt, crates, a ball, a door on a hinge, a rope, a pad that throws people | steps of 15 to 25 cm, what moves under people, `userData.belt`, bodies and joints, `world.push` | PHYSICS |
+| A place gone into by its doors and left by a lift | `world.set({ walls: 'solid', doors: [...] })`, and `world.leave()` in the lift | WALLS AND DOORS |
+| A burst of particles on an event (a spark, a footstep) | an emitter started from `frame`, a step that moves them, glowing streaks cornered from `uv()` | COMPUTE STEPS, EMITTERS |
+| A steady flow, such as a fountain | no emitter: a step moves every drop, and one that falls below the floor starts again at a place made from its index (a hash) | COMPUTE STEPS |
+| A surface written in WGSL | loops with a fixed count, and textures sampled outside it and passed in | the node table, `wgslFn` |
+| Many lights in one surface | a `uniformArray` of their places and colours | the node table |
+| Something everybody inside shares, such as a switch | the host half keeps it, and every copy reads it | THE OTHER END OF THE BLOCK |
+| A body the visitor steers and the others see | the copy holds its visitor and shares the body as a thing | HOLDING THE VISITOR, SHARED THINGS |
+| Things everybody kicks around and sees alike | the host half moves them, or whoever touches one does | PHYSICS (WHO MOVES WHAT), SHARED THINGS |
+
+## Host it with mv-host
+
+A page serves a block while it is open. For one that is to stay up day and night, `mv-host` serves the folder from a Linux computer that stays on: the person's, or a small rented server. Do the typing yourself, from the top of a clone of the repository.
+
+### Get ready
+
+1. **Linux.** The host watches the program through `/proc`, which macOS and Windows do not have. On a Mac or Windows, offer the page, or a rented server (below). WSL2 should do, but nobody has tried it yet: say so.
+2. **Node 26.** `node --version` says `v26` or more. A distribution's own package is often older: get it from [nodejs.org](https://nodejs.org/en/download), or with [nvm](https://github.com/nvm-sh/nvm) and `nvm install 26`.
+3. **The clone and its packages.** Clone the repository, then `npm install -g pnpm` if there is no `pnpm`, and `(cd apps/web && pnpm install)`. No Rust and no build is needed.
+4. **The world.** `world.json` names the world at https://lobby.ws, and there is nothing to do. For another world, add `--world <its world.json>` wherever the host is started.
+
+### Take the ground
+
+Ask the person what they want, and pick the size from that, in whole metres: about 8 x 8 for a room, 16 x 16 for a house, 40 x 40 for a plaza. The most is 60 x 60 in the four districts around the start of the world, 232 x 232 farther out, and 64 high.
+
+```bash
+mkdir -p blocks && cp -r dev/blocks/starter blocks/garden      # any name; git ignores blocks/
+# set "size" in blocks/garden/block.json: x, height, z
+node apps/host/bin/mv-host.mjs validate blocks/garden          # says "outside: ok"
+node apps/host/bin/mv-host.mjs run blocks/garden > blocks/garden.log 2>&1 &
+node apps/host/bin/mv-host.mjs status blocks/garden
+```
+
+Without a wish it takes the free ground nearest to the start of the world. `--near <x,z>` takes the free ground nearest to a place they walked to (the tablet's **Place** shows it as `X 12.0 · Z -30.5`), and `--corner <x,z>` one place and no other. A few seconds after the start `status` says `live` on its `block` line, and on its `place` line where the block stands, which side faces the start of the world, and a link that starts somebody in front of it. A block is never turned: set `FRONT` in `main.js` to that side. From now on the part "`mv-host` serves the folder" above is yours.
+
+### Keep it running
+
+While the host is off the block is gone, and somebody else may take the ground. Started again, it goes back to its place if that is free. To have it start with the computer, stop the one you started and make it a service, with the same options:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/my-block.service <<END
+[Unit]
+Description=My block
+[Service]
+WorkingDirectory=$PWD
+ExecStart=$(command -v node) apps/host/bin/mv-host.mjs run blocks/garden
+Restart=always
+RestartSec=10
+# 3: another host with the same key has taken over.
+RestartPreventExitStatus=3
+# The host's certificate lasts 30 days and is made anew at every start.
+RuntimeMaxSec=14d
+[Install]
+WantedBy=default.target
+END
+systemctl --user daemon-reload
+systemctl --user enable --now my-block
+loginctl enable-linger                        # it also runs while nobody is logged in
+```
+
+`journalctl --user -u my-block -f` shows what it says. After a `git pull`, run `(cd apps/web && pnpm install)` again, then `systemctl --user restart my-block`, and ask for `status`: a `to do` line says what the block has to follow, and `docs/versions.md` what an author changes for a new version of the contract. The service names Node by its full path, so write it again when Node was updated. For another size, change `block.json` and start the host again, then read `place` again: the block may have moved.
+
+What the program keeps in its `store` is in a file beside the host's other data (`$XDG_DATA_HOME/metaverse`, or `--store <file>`), and outlasts restarts. A program's `fetch` reaches a paid API with a key the person keeps in a file of secrets (`--secrets <file>`), which the program never sees: FETCH in the contract says how.
+
+**On a rented server.** Any provider will do, with Ubuntu 24.04 and 2 GB of memory, near the person, for about $5 a month. Visitors then see the server's address, never theirs.
+
+1. An SSH key, if this computer has none: `ssh-keygen -t ed25519`. They paste the public half, `~/.ssh/id_ed25519.pub`, where the provider asks for one, and tell you the server's address.
+2. A user for the block, so that it never runs as root: `ssh root@ADDRESS 'adduser --disabled-password --gecos "" block && mkdir -p ~block/.ssh && cp ~/.ssh/authorized_keys ~block/.ssh/ && chown -R block: ~block/.ssh && apt-get install -y git'`.
+3. As `ssh block@ADDRESS`: clone the repository there, then Get ready, Take the ground and the service above.
+4. Keep building here, and copy the folder after each change: `rsync -a --delete blocks/garden/ block@ADDRESS:REPO/blocks/garden/`. The host there reads it again by itself.
+
+### The key
+
+`~/.config/metaverse/host.key` is who the person is in this world: whoever has the file can take their block. The first run makes it. Have them keep a copy somewhere safe and share it with nobody; never print, paste or commit it. One key has one block: a second host with the same key takes the place of the first.
+
+A key file from the page (**Keep it online** on the Block page) makes the host the same person as in their browser. Put it there before the host first starts, at mode 600 in a folder at 700, copy the block's folder into `blocks/`, and start the host with `--corner` as the page's message says. The host waits while the page still holds the block, and takes it over within half a minute once they press **Take it down** there. Its certificate runs out after 90 days (`mv-host key` says when), and the host says so a week before: they press **A new key for your host** on the Block page, and you put the new file in place of the old one and start the host again.
+
+### When something is wrong
+
+| What you see | What it means |
+|---|---|
+| `the world file ... lists no node` | It is not the one of the clone: `git checkout world.json`. |
+| `status` says `not ready: no connection` | The node is off or cannot be reached. The host goes on trying, and the block's other node holds it meanwhile if `block` still ends with `live`. |
+| `held by    the second node only`, `the first node only` | The block hangs on one of its two nodes. Right after the list of nodes changed that settles in a minute. If the line stays, the block is lost when that node restarts: tell the person, and give it another place. |
+| `world-changed ...`, `node-lost ... removed`, `unwanted` or `older` | Nothing is wrong: the world's list of nodes changed, or a node is of an older version, and the host follows. |
+| `rejected: UnsupportedVersion` | The clone and the node are too far apart in version: `git pull`, then start the host again. |
+| `folder-failed ... FAILED while running` | The program threw. The line names the file and the line in it. |
+| `REFUSED after building (mesh-outside)` | Something is drawn outside the box. It says which shape, counted from 1, and how far. |
+| `to do ...` in `status` | The block is written for another version of the contract than the clone, or the world is newer than the clone. Do what the line says. Until then visitors may see an empty box. |
+| `OffscreenCanvas is not defined` | The program also runs at the host, which draws nothing. Begin `init` and `frame` with `if (world.isHost) return;`. |
+| `its size is now ...` | The size was changed under a running host. Stop it and start it again. |
+| `The block has moved ...` | Somebody took the ground while the host was off. Tell the person the new place, and look at which side the door is in. |
+| `the guides ... cannot be written into it` | The host may not write in the folder. The block is served all the same, without `AGENTS.md` and the contract beside it. |
+| `a host already runs for this folder` | Stop the first one, or the service. |
+| `stopping reason=retired` | A second host with the same key was started, for another folder or on another computer. One key has one block. |

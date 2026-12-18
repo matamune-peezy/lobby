@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lobby · Skyline study</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;color:#f3f7ff;background:#101625;font:14px/1.35 system-ui,sans-serif}
+canvas {position:fixed;inset:0;touch-action:none}
+header,footer,section {position:fixed;z-index:1}
+header {top:max(18px,env(safe-area-inset-top));left:5%;right:5%;display:flex;align-items:center;justify-content:space-between;pointer-events:none;text-shadow:0 1px 4px black}
+a {color:#a9efe2;pointer-events:auto;text-underline-offset:4px;font-size:14px}
+h1 {font-size:18px;letter-spacing:-.5px;margin:0;text-shadow:0 1px 8px #000}
+b {color:#8be3de;font-weight:600}
+small {display:block;font-size:12px;color:#bccbe0;margin-top:3px}
+nav,section,#mode {background:#0f1728ee;border:1px solid #bcd9ff33;box-shadow:0 5px 32px #0005}
+button {border:0;color:#dde7fa;font:600 14px system-ui;background:transparent;cursor:pointer;border-radius:24px;min-height:44px;padding:0 16px;pointer-events:auto}
+button:hover,button[aria-pressed=true] {background:#314159;color:white}
+button:focus-visible {outline:2px solid white}
+button:disabled {cursor:progress}
+footer {bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+nav {border-radius:30px;padding:4px;display:flex}
+#compare {background:#a9efe2;color:#10232b;margin-left:6px}
+footer small {margin:0 0 9px;text-shadow:0 1px 5px #000}
+section {top:50%;left:50%;transform:translate(-50%,-50%);padding:18px 22px;border-radius:20px;width:min(94vw,374px);max-height:86dvh;overflow:auto}
+section button {float:right;padding:0 6px}
+h2 {margin:8px 0 16px;font-size:18px}
+table {width:100%;font-variant-numeric:tabular-nums;text-align:right;border-collapse:collapse}
+th,td {padding:6px 0;border-bottom:1px solid #ffffff20}
+tr>*:first-child {text-align:left}
+tr>*:last-child {color:#a9efe2}
+section small {margin-top:12px}
+@media (max-width:510px) {button {padding:0 10px;font-size:13px}header {left:4%;right:4%}}
+@media (max-width:410px) {button {padding:0 6px}}
+@media (max-width:350px) {button {padding:0 4px;font-size:12px}footer small {font-size:10px}}
+</style>
+<header><div><h1>Lobby <b>·</b> Skyline</h1><small id="status" role="status">Preparing the district…</small></div>
+<a id="switch" href="?blocks">Blocks</a>
+<button id="mode" disabled>Detail · Auto</button></header>
+<footer><small>Drag to orbit · Scroll or pinch to zoom · WASD to move</small>
+<nav aria-label="View">
+<button data-view="All" aria-pressed="true">All</button>
+<button data-view="Skyline">Skyline</button>
+<button data-view="Street">Street</button>
+<button data-view="Roof">Roof</button>
+<button id="compare" disabled>Compare</button>
+</nav></footer>
+<section hidden aria-label="Measurements">
+<button id="close">Close</button><h2>Same view, two levels</h2>
+<table><thead><tr><th>Per frame</th><th>Full</th><th>Auto</th></tr></thead><tbody></tbody></table>
+<small id="details"></small>
+</section>
+<script type="module" src="./district.js"></script>
+</html>

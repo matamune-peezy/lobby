@@ -1,0 +1,250 @@
+use super::*;
+use mv_proto::FacadeDelta;
+
+fn take(node: &mut Node) -> Vec<FacadeDelta> {
+    drain(node)
+        .into_iter()
+        .flat_map(|o| match o {
+            NodeOutput::Send { message: NodeToClient::Skyline(parts), conn: ConnId(2) } => {
+                FacadeDelta::batch(&parts).unwrap()
+            }
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+#[test]
+fn only_claims_publish_and_subscription_never_admits_a_visitor() {
+    let mut n = node();
+    sign_in(&mut n, &device(1), 1, T0);
+    sign_in(&mut n, &device(2), 2, T0);
+    let at = BlockBounds { min: [12, 12], size: [4, 6], height: 6 };
+    let parts = [0, 128, 255, 63, 0, 255].repeat(36);
+    let publish = ClientToNode::PublishFacade(parts.clone());
+    n.received(ConnId(1), publish.clone(), T0);
+    claim(&mut n, 1, at, T0);
+    n.received(ConnId(2), ClientToNode::WatchSkyline(32), T0);
+    announce(&mut n, 2, [620., 0., 0.], T0);
+    n.tick(T0 + 300);
+    assert_eq!(take(&mut n), [FacadeDelta::Arrival(100)]);
+    n.received(ConnId(1), publish.clone(), T0 + 300);
+    n.tick(T0 + 500);
+    let far = take(&mut n);
+    assert_eq!(far.len(), 1);
+    assert_eq!(far[0], FacadeDelta::Set(mv_proto::Facade { bounds: at, parts: parts[..36].to_vec() }));
+    assert_eq!(n.stats().visits, 0);
+    n.received(ConnId(2), ClientToNode::WatchSkyline(32), T0 + 500);
+    n.received(ConnId(1), publish, T0 + 500);
+    n.tick(T0 + 750);
+    assert!(take(&mut n).is_empty());
+    announce(&mut n, 2, [256., 0., 0.], T0 + 750);
+    n.tick(T0 + 1100);
+    assert_eq!(take(&mut n), [FacadeDelta::Extend(at.min, parts[36..].to_vec())]);
+    for bad in [vec![0; 1], vec![0; 6], vec![255; 6], parts.repeat(2)] {
+        n.received(ConnId(1), ClientToNode::PublishFacade(bad), T0 + 1100);
+    }
+    n.tick(T0 + 1250);
+    assert!(take(&mut n).is_empty());
+    n.received(ConnId(1), ClientToNode::Release, T0 + 1250);
+    n.tick(T0 + 1500);
+    assert_eq!(take(&mut n), [FacadeDelta::Remove(at.min)]);
+    assert_eq!(n.stats().visits, 0);
+}
+
+#[test]
+fn busy_writers_get_only_the_latest_revision_and_reentry_does_not_resend() {
+    let mut n = node();
+    sign_in(&mut n, &device(1), 1, T0);
+    sign_in(&mut n, &device(2), 2, T0);
+    let bounds = BlockBounds { min: [12, 12], size: [10, 10], height: 12 };
+    claim(&mut n, 1, bounds, T0);
+    let publish = |colour| ClientToNode::PublishFacade([0, 128, 255, 63, 0, colour].repeat(36));
+    n.received(ConnId(1), publish(1), T0);
+    n.received(ConnId(2), ClientToNode::WatchSkyline(12), T0);
+    announce(&mut n, 2, [13. * 64., 0., 0.], T0);
+    n.tick(T0 + 300);
+    while let Some(event) = n.poll_output_when(|_| false) {
+        assert!(!matches!(event, NodeOutput::Send { message: NodeToClient::Skyline(_), .. }));
+    }
+    n.received(ConnId(1), publish(2), T0 + 310);
+    n.tick(T0 + 500);
+    let records = take(&mut n);
+    assert!(matches!(&records[..],[FacadeDelta::Set(f),FacadeDelta::Arrival(100)] if f.parts[5]==2));
+    // Two cells of prefetch and two more of hysteresis.
+    for (i, x) in [15, 13, 16, 17].into_iter().enumerate() {
+        let now = T0 + 700 + i as u64 * 500;
+        announce(&mut n, 2, [(x * 64) as f32, 0., 0.], now);
+        n.tick(now + 300);
+        let got = take(&mut n);
+        if x == 17 { assert_eq!(got, [FacadeDelta::Remove(bounds.min)]) } else { assert!(got.is_empty()) }
+    }
+    n.received(ConnId(2), ClientToNode::WatchSkyline(32), T0 + 2600);
+    n.tick(T0 + 2800);
+    assert!(matches!(take(&mut n).as_slice(), [FacadeDelta::Set(_)]));
+    n.disconnected(ConnId(1), T0 + 2900);
+    n.tick(T0 + 3100);
+    assert_eq!(take(&mut n), [FacadeDelta::Remove(bounds.min)]);
+}
+
+#[test]
+fn a_viewer_beyond_the_limit_is_told_that_nothing_more_comes() {
+    let mut n = node();
+    for i in 0..crate::skyline::READERS {
+        let mut name = [0xee; 32];
+        name[..8].copy_from_slice(&(i as u64).to_le_bytes());
+        assert!(n.skyline.watch(mv_identity::DevicePublicKey(Bytes32(name)), 32));
+    }
+    sign_in(&mut n, &device(2), 2, T0);
+    for _ in 0..2 {
+        n.received(ConnId(2), ClientToNode::WatchSkyline(32), T0);
+        assert_eq!(take(&mut n), [FacadeDelta::Arrival(100)]);
+    }
+}
+
+#[test]
+fn hosts_that_keep_changing_their_previews_keep_no_newcomer_waiting() {
+    let mut n = node();
+    // Six of them, nearer than the 24 that stand still.
+    for i in 0..30 {
+        sign_in(&mut n, &device(i + 10), u64::from(i) + 10, T0);
+        let [x, z] = [i32::from(i % 6) * 14, i32::from(i / 6) * 14].map(|at| at + 12);
+        let bounds = BlockBounds { min: [x, if i < 6 { z } else { z + 64 }], size: [4, 4], height: 4 };
+        claim(&mut n, u64::from(i) + 10, bounds, T0);
+        let [NodeOutput::Send { message: NodeToClient::Claimed { .. }, .. }] = &drain(&mut n)[..] else { panic!() };
+        let parts = [0, 128, 255, 63, 0, 255].repeat(36);
+        n.received(ConnId(u64::from(i) + 10), ClientToNode::PublishFacade(parts), T0);
+    }
+    sign_in(&mut n, &device(2), 2, T0);
+    announce(&mut n, 2, [1., 0., 1.], T0);
+    n.received(ConnId(2), ClientToNode::WatchSkyline(32), T0);
+    let (mut seen, mut last) = (BTreeSet::new(), 0);
+    for turn in 1..=24 {
+        let now = T0 + turn * 125;
+        for i in 0..6 {
+            let parts = [0, 128, 255, 63, 0, turn as u8].repeat(36);
+            n.received(ConnId(i + 10), ClientToNode::PublishFacade(parts), now);
+        }
+        n.tick(now);
+        for item in take(&mut n) {
+            match item {
+                FacadeDelta::Set(facade) => drop(seen.insert(facade.bounds.min)),
+                FacadeDelta::Arrival(percent) => {
+                    assert!(percent >= last, "{last} to {percent}");
+                    last = percent;
+                    if percent == 100 {
+                        assert_eq!(seen.len(), 30, "it has every building that stood there");
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    panic!("still at {last} percent after three seconds");
+}
+
+/// The tile's body as records, and its tag.
+fn tile_of(
+    n: &mut Node,
+    tile: mv_proto::SkylineTile,
+    if_none_match: Option<&str>,
+) -> (String, Option<Vec<FacadeDelta>>) {
+    match n.skyline_tile(tile, if_none_match) {
+        crate::TileAnswer::Unchanged { etag } => (etag, None),
+        crate::TileAnswer::Body { etag, bytes } => (etag, Some(FacadeDelta::tile(&bytes).expect("a tile decodes"))),
+    }
+}
+
+#[test]
+fn a_tile_serves_the_previews_held_in_its_districts_with_a_tag_that_changes_with_them() {
+    use mv_proto::{Facade, SkylineTile};
+    let mut n = node();
+    let tile = SkylineTile { x: 0, z: 0 };
+    let (empty, records) = tile_of(&mut n, tile, None);
+    assert_eq!(records, Some(Vec::new()));
+    // A tile with nothing in it has the same tag until something comes, and the tag says so.
+    assert_eq!(tile_of(&mut n, tile, Some(&empty)), (empty.clone(), None));
+    assert!(empty.starts_with('"') && empty.ends_with('"'));
+
+    sign_in(&mut n, &device(1), 1, T0);
+    sign_in(&mut n, &device(2), 2, T0);
+    let near = BlockBounds { min: [12, 12], size: [10, 10], height: 12 };
+    // In district (3, 3), still tile (0, 0); its middle is in another cell than its corner's.
+    let far = BlockBounds { min: [3 * 256 + 12, 3 * 256 + 12], size: [100, 100], height: 30 };
+    claim(&mut n, 1, near, T0);
+    claim(&mut n, 2, far, T0);
+    let parts = |colour: u8| [0, 128, 255, 63, 0, colour].repeat(36);
+    n.received(ConnId(1), ClientToNode::PublishFacade(parts(1)), T0);
+    let (one, records) = tile_of(&mut n, tile, Some(&empty));
+    assert_ne!(one, empty);
+    let set = |bounds, colour| FacadeDelta::Set(Facade { bounds, parts: parts(colour)[..36].to_vec() });
+    let extend = |bounds: BlockBounds, colour| FacadeDelta::Extend(bounds.min, parts(colour)[36..].to_vec());
+    assert_eq!(records, Some(vec![set(near, 1), extend(near, 1)]));
+    assert_eq!(tile_of(&mut n, tile, Some(&one)), (one.clone(), None));
+    // Weak, listed and starred tags match too; another does not.
+    for header in [format!("W/{one}"), format!("\"x\", {one}"), "*".into()] {
+        assert_eq!(tile_of(&mut n, tile, Some(&header)).1, None, "{header}");
+    }
+    assert!(tile_of(&mut n, tile, Some("\"x\"")).1.is_some());
+
+    // Silhouettes first, in the order of the corners, then detail.
+    n.received(ConnId(2), ClientToNode::PublishFacade(parts(2)), T0);
+    let (two, records) = tile_of(&mut n, tile, Some(&one));
+    assert_ne!(two, one);
+    assert_eq!(records, Some(vec![set(near, 1), set(far, 2), extend(near, 1), extend(far, 2)]));
+    // The same preview again changes nothing.
+    n.received(ConnId(2), ClientToNode::PublishFacade(parts(2)), T0);
+    assert_eq!(tile_of(&mut n, tile, Some(&two)), (two.clone(), None));
+    // Another tile has none of it.
+    assert_eq!(tile_of(&mut n, SkylineTile { x: 1, z: 0 }, None).1, Some(Vec::new()));
+    assert_eq!(tile_of(&mut n, SkylineTile { x: -1, z: 0 }, None).1, Some(Vec::new()));
+
+    // A preview that goes changes the tag, and the last one going leaves a tag no earlier one had.
+    n.received(ConnId(1), ClientToNode::Release, T0 + 10);
+    let (three, records) = tile_of(&mut n, tile, Some(&two));
+    assert_eq!(records, Some(vec![set(far, 2), extend(far, 2)]));
+    n.received(ConnId(2), ClientToNode::PublishFacade(Vec::new()), T0 + 20);
+    let (four, records) = tile_of(&mut n, tile, Some(&three));
+    assert_eq!(records, Some(Vec::new()));
+    assert!(![&one, &two, &three].contains(&&four));
+
+    // Another run of the node tags the same tile otherwise.
+    let mut other = Node::new(config(), [8; 32]);
+    assert_ne!(tile_of(&mut other, tile, None).0, four);
+}
+
+#[test]
+fn a_tile_holds_at_most_its_limit_with_silhouettes_before_detail() {
+    use mv_proto::SkylineTile;
+    let device_n = |n: u64| {
+        let mut seed = [1u8; 32];
+        seed[..8].copy_from_slice(&n.to_le_bytes());
+        RootKey::from_seed(&seed).device(&seed, u64::MAX)
+    };
+    let mut n = node();
+    let parts = [0, 128, 255, 63, 0, 9].repeat(36);
+    // 16 districts of 25 blocks each: 400 previews of about 240 bytes, more than a tile holds.
+    let mut conn = 10;
+    for dx in 0..4 {
+        for dz in 0..4 {
+            for i in 0..5 {
+                for j in 0..5 {
+                    conn += 1;
+                    let device = device_n(conn);
+                    sign_in(&mut n, &device, conn, T0);
+                    let min = [dx * 256 + 12 + i * 40, dz * 256 + 12 + j * 40];
+                    claim(&mut n, conn, BlockBounds { min, size: [20, 20], height: 10 }, T0);
+                    n.received(ConnId(conn), ClientToNode::PublishFacade(parts.clone()), T0);
+                    drain(&mut n);
+                }
+            }
+        }
+    }
+    let crate::TileAnswer::Body { bytes, .. } = n.skyline_tile(SkylineTile { x: 0, z: 0 }, None) else { panic!() };
+    assert!(bytes.len() <= SkylineTile::MAX_BYTES && bytes.len() > SkylineTile::MAX_BYTES - 300, "{}", bytes.len());
+    let records = FacadeDelta::tile(&bytes).unwrap();
+    let sets = records.iter().take_while(|r| matches!(r, FacadeDelta::Set(_))).count();
+    assert_eq!(sets, 400, "every silhouette");
+    assert!(records[sets..].iter().all(|r| matches!(r, FacadeDelta::Extend(..))));
+    assert!(records.len() < 800, "not every detail");
+}

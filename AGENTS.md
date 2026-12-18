@@ -1,0 +1,53 @@
+# First: what is the person here for?
+
+Whoever cloned this repository and asks you for help wants one of four things. If they did not say which, ask them. Then begin:
+
+- **Host a block**, a place of their own that others can visit: read [docs/build.md](docs/build.md).
+- **Run a node**, which introduces people to each other: read [docs/node.md](docs/node.md).
+- **Visit**, to walk around: they open https://lobby.ws in a recent browser. There is nothing to install.
+- **Work on the project itself**: the rest of this file. It is for nobody else.
+
+# Working on metaverse
+
+The MVP is a link someone can open to walk around with other people and visit blocks those people author with their own tools and serve from home. Keep volunteer nodes affordable and home upload small.
+
+## Where things are
+
+- `shared/proto` is every message on the wire, its encoding and its rules; `shared/identity` the root identities, device keys and their certificates.
+- `packages/network/client-core` is the client as a state machine with no I/O, `packages/network/content` a block's content the same way, and `packages/network/client-web` both compiled to WASM. `packages/mesh` is the rule a block's outside mesh is held to, and `packages/mesh/web` that rule as WASM.
+- `packages/engine` (`mv-engine`) is what the page and a block's host run around the WASM client. `createClientWorld.ts` and `createHostWorld.ts` list their systems, `program.d.ts` is the author contract, and `wasm` is the built WASM (not in git), copied from `packages/prebuilt` where there is no Rust.
+- `apps/node` is the node, which uses `shared/proto` and `shared/identity` and nothing else of the repository; `apps/host` is `mv-host`; `apps/relay` is `mv-relay`, a Nostr relay that keeps only the world's own records; `apps/web` is the page.
+- `tools/bot` is a headless client or a swarm of them, and `tools/sim` many clients and nodes in one process on a simulated network.
+- `world.json` is the world's list of nodes and the address of its page. `deploy/` builds lobby.ws's image and configures its web server. `dev/blocks/starter` is the block everybody begins with, and `blocks/` holds a person's own (not in git).
+- `docs/` is three files: `build.md`, the guide to building and hosting a block, which the page and `mv-host` also write into a block's folder as `AGENTS.md`; `node.md`; and `versions.md`, the versions of each release and what an author changes for a new contract.
+
+## Build and test
+
+- Rust as `rust-toolchain.toml` says. The WASM build (`scripts/build-wasm.sh`, into `packages/engine/wasm`) needs `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version 0.2.130 --locked`. Node 26 runs the host's and the tests' TypeScript as it is; `pnpm install` in `apps/web` fetches the packages.
+- A change under `shared/`, `packages/network/` or `packages/mesh/`, or to `Cargo.lock`, `Cargo.toml` or `rust-toolchain.toml`, calls for `scripts/prebuilt.sh` before it is pushed, or those without Rust get the old client. `scripts/prebuilt.sh --check` says whether it does.
+- Rust: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --release -p mv-sim -p mv-client-core` for the simulations a debug build skips.
+- Types: `(cd apps/web && pnpm exec tsc --noEmit -p . && pnpm exec tsc --noEmit -p ../host/tsconfig.json)`, the page with a browser's types and the host without.
+- Node: `node --test 'packages/engine/tests/*.test.mjs'`, `(cd apps/host && node --test 'tests/*.test.mjs')` and `node --test apps/relay/tests/*.test.mjs`. They start a node and bots of their own on loopback and need them built (`cargo build -p mv-node -p mv-bot`; `MV_NODE` and `MV_BOT`, or `CARGO_TARGET_DIR`, say where).
+- Browsers: the scripts in `apps/web/tests` (`page.mjs`, `built.mjs`, `own-block.mjs`, `people.mjs` and others), each of which says at its top what it needs. Those that start no server take a dev server of the same tree from `MV_WEB_URL` (`cd apps/web && MV_DEV_WEB_PORT=<port> pnpm exec vite`). Headless Chromium on Linux gets WebGPU with `CHROMIUM_ARGS='--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --ignore-gpu-blocklist'`.
+- The development world (`scripts/dev.sh`, run by the user service `metaverse-dev`) keeps a node on port 7700, the page's dev server on 7701 and bots running, and rebuilds when a source changes.
+
+## Project conventions
+
+- Look for a matching implementation in the local, ignored `ref/` directory when available, and prefer proven patterns. Describe what we built in our own terms: never name or compare to a reference project in code, comments, docs, logs or identifiers.
+- Use **block** for a claimed box of ground. Older notes call it a bubble. Block content is one program that generates models in code. A visual reference sets the quality bar and need not dictate the method.
+- The wire specification lives in `shared/proto` doc comments. Append message variants, preserve their order and bump the version they belong to (`NODE_VERSION` between a client and a node, `PEER_VERSION` between two peers) with wire changes. Exercise compatibility and size limits.
+- Keep protocol behavior in the Rust client and node cores. Drivers own sockets and pass in time. Exercise the same logic in the simulator and the real drivers. The browser and Node host share the TypeScript engine and WASM client. Build bindings with `scripts/build-wasm.sh`.
+- Every link goes through a node, encrypted end to end over its WebSocket. Keep direct WebRTC with node STUN working behind the `direct` switch, for tests. Preserve the host's single UDP socket bound to a named address and its outbound node connection.
+- In `packages/engine/systems`, `Client...` runs in the page, `Host...` at a block's host, and a system with neither in both. `extras/tab` is what a host in a browser tab is made of, and the page reaches the host's files through it alone. A new feature of the page is one `Client...` system and its line in `createClientWorld.ts`. Keep `systems`, `entities` and `nodes` flat. `extras` is in folders by what they serve (`avatar`, `voice`, `transport`, `tab`, `host`, `program`, `panels`, `block`, `stores`, `world`, `nostr`): put a new file in the folder it belongs to, and start a folder only for a part of its own.
+- What stands with an entity, such as a sign or a name, is a node (`packages/engine/nodes`) under its `root`. Write to a node and leave the rest to the stage, which brings what changed up to date once, right before the picture. Text in the world is a `UI` panel among the nodes, never a sprite or a canvas of its own: `ClientPanels` draws all panels in one call, on the street and inside a block.
+- A person or a block nearby is an entity in `packages/engine/entities`, with all that is known of it and its avatar or its plain box; `ClientEntities` (`world.entities`) makes, calls and destroys them. The program of a block is a third kind, made and taken away by `ClientPrograms`; what it draws is kept by `ClientOutsides` (the street) and `ClientInteriors` (the inside). Put things into the outside scene and take them out with `world.stage` (`ClientStage`) alone.
+- `mv-host` serves folders, and so does a page for its own person (`ClientOwnBlock`), with the same host world. The bot simulates peers. Visitors run block code in the sandbox, including the outside. The host runs program logic in a separate restricted process. Give programs visit-local numbers and keep keys, names and network addresses outside the boundary. The author contract is `packages/engine/program.d.ts`. A change after which a block that worked may not work or look as it did raises `PROGRAM_API` (`packages/engine/extras/host/HostFolder.ts`) and `api` in `world.json` and in every `block.json` of the repository together, and adds a part to `docs/versions.md` that says what an author changes.
+- The guides in a hosted block's folder (`AGENTS.md`, `CLAUDE.md`, `program.d.ts`) are made from `docs/build.md` and `program.d.ts` by `guideFiles` in `HostFolder.ts`, for the page, `mv-host` and the page's `/agent/`. Change those two files, never a copy.
+- Sign-in, names, chat and follows are Nostr, with wallets for payments only, which is not built. Cross-visit recognition is undecided. Blocks far away are seen by the previews their nodes hold, never by a visit.
+
+## Collaboration and tests
+
+- Other agents may work concurrently. Check branch, recent commits, status and diff before committing. Stage only your own paths and preserve unrelated changes. For parallel work, keep phases short and give each file one writer.
+- The development world rebuilds from the main checkout. Keep tests independent of `metaverse-dev` and ports 7700 and 7701. Use loopback and separate ports. Local HTTP services can be automatically proxied to the tailnet. Browser suites need `MV_WEB_URL` for the checkout being tested.
+- Test files go in a `tests/` folder, never beside the code they test: one for each package, and `src/tests/` for a Rust crate's own.
+- Run focused tests first. Check formatting, Clippy and the relevant native and WASM builds. Report what ran and separate simulated or loopback results from real network tests.

@@ -1,0 +1,6 @@
+{
+  "api": 1,
+  "size": [12, 6, 12],
+  "main": "main.js",
+  "files": ["main.js", "room.js", "light.js"]
+}

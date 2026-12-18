@@ -1,0 +1,15 @@
+/ref/
+/target/
+stuff
+# Without a slash at its end, so that a link of that name is meant too.
+/node_modules
+# The blocks this machine's owner makes and hosts, the dev world's homes among them (scripts/dev.sh).
+/blocks/
+# How lobby.ws's own server is set up, which stays on its owner's machine.
+/deploy/aws/
+.claude
+.codex-attachments
+# The guides a host writes into a block folder it serves (see guideFiles), were it run on the starter here.
+/dev/blocks/*/AGENTS.md
+/dev/blocks/*/CLAUDE.md
+/dev/blocks/*/program.d.ts

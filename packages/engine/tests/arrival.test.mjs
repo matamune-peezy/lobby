@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { test } from 'node:test';
+import './resolve-ts.mjs';
+
+const { ClientArrival } = await import('../systems/ClientArrival.ts');
+
+function page(...connections) {
+  const nodes = connections.map((ready, i) => ({ id: `node${i}`, ready }));
+  const network = new EventEmitter();
+  network.nodes = () => nodes;
+  const world = { network, time: 0 };
+  const arrival = new ClientArrival(world);
+  const heard = [];
+  arrival.on('progress', percent => heard.push(percent));
+  arrival.on('ready', () => heard.push('ready'));
+  arrival.init({});
+  const tick = time => {
+    world.time = time;
+    arrival.postTick();
+  };
+  return { nodes, network, arrival, heard, tick };
+}
+
+test('arrival waits for every connected node and a committed frame, and never reopens', () => {
+  const { network, heard, tick } = page(true, true);
+  tick(0);
+  network.emit('skylineProgress', 'node0', 100);
+  network.emit('skylineProgress', 'node1', 40);
+  tick(1);
+  network.emit('skylineProgress', 'node1', 20);
+  tick(50);
+  assert.deepEqual(heard, [70]);
+  network.emit('skylineProgress', 'node1', 100);
+  assert.deepEqual(heard, [70]);
+  tick(51);
+  network.emit('nodeLost', 'closed', 'node1');
+  tick(52);
+  assert.deepEqual(heard, [70, 100, 'ready']);
+});
+
+test('reconnect discards progress while loading and one offline node has a grace period', () => {
+  const { nodes, network, heard, tick } = page(true, false);
+  network.emit('skylineProgress', 'node0', 100);
+  tick(0);
+  network.emit('nodeLost', 'closed', 'node0');
+  nodes[0].ready = false;
+  tick(12);
+  nodes[0].ready = true;
+  tick(13);
+  assert.deepEqual(heard, [50]);
+  network.emit('skylineProgress', 'node0', 100);
+  tick(14);
+  assert.deepEqual(heard, [50, 100, 'ready']);
+});
+
+test('a network that has failed for good holds nobody outside', () => {
+  const { network, heard, tick } = page(false);
+  tick(0);
+  assert.deepEqual(heard, []);
+  network.emit('failed', 'no storage');
+  tick(1);
+  assert.deepEqual(heard, [100, 'ready']);
+});
+
+test('safe mode can paint without subscribing while ordinary startup needs an actual answer', () => {
+  const { tick, heard, network } = page(true);
+  tick(0);
+  tick(60);
+  assert.deepEqual(heard, []);
+  network.emit('skylineProgress', 'node0', 100);
+  tick(61);
+  assert.deepEqual(heard, [100, 'ready']);
+  const safe = new ClientArrival({ network: null });
+  safe.init({ safemode: true });
+  assert.equal(safe.ready, false);
+  safe.postTick();
+  assert.equal(safe.ready, true);
+});

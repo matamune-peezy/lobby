@@ -1,0 +1,8 @@
+{
+  "page": "https://lobby.ws/",
+  "api": 1,
+  "nodes": [
+    { "id": "f165c2faf1736a60de9056c9881cab696cc4f7620c9be07aa35ad0debf2b8ada", "url": "wss://node-ohio.lobby.ws" }
+  ],
+  "relays": ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"]
+}
