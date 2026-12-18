@@ -96,7 +96,10 @@ const ASSET_POLICY = ["default-src 'none'", "script-src 'wasm-unsafe-eval'", "co
  * proxy in front of the public page would otherwise write a script of its own into it, which the policy stops
  * and the console complains of.
  */
-function pageHeaders(dir, pathname) {
+function pageHeaders({ dir, before }, pathname) {
+  // The app that was served here before (the case `worker`) had no policy: its page registers its worker in a script
+  // of its own, which this policy would refuse.
+  if (before === dir) return { 'Cache-Control': 'no-cache, no-transform' };
   const listed = join(dir, 'world.json');
   const world = existsSync(listed) ? JSON.parse(readFileSync(listed, 'utf8')) : {};
   // The frame a block's program runs in has a policy of its own, and not the page's.
@@ -191,7 +194,7 @@ async function startWeb(dir, nodePort) {
     web.asked.push(`${status} ${pathname}`);
     response.writeHead(status, {
       ...EVERY,
-      ...(pathname.startsWith('/assets/') ? ASSET : pageHeaders(web.dir, pathname)),
+      ...(pathname.startsWith('/assets/') ? ASSET : pageHeaders(web, pathname)),
       ...(found ? { ETag: tag, 'Content-Encoding': 'gzip', 'Content-Type': TYPES[extname(file)] } : MISSING),
     });
     response.end(status === 304 ? undefined : body);
@@ -591,8 +594,10 @@ async function worker() {
   const before = web.dir;
   const old = join(own, 'old');
   mkdirSync(old, { recursive: true });
+  web.before = old;
   // The app as it was: pages from the network, and a page that says so when there is none.
-  writeFileSync(join(old, 'index.html'), `<!doctype html><title>old</title><script>navigator.serviceWorker.register('/sw.js')</script>`);
+  // An icon of nothing, or the browser asks for /favicon.ico, which is not there.
+  writeFileSync(join(old, 'index.html'), `<!doctype html><title>old</title><link rel="icon" href="data:,"><script>navigator.serviceWorker.register('/sw.js')</script>`);
   writeFileSync(join(old, 'offline.html'), 'offline\n');
   writeFileSync(join(old, 'sw.js'), `
     self.addEventListener('install', (event) => event.waitUntil(caches.open('lobby-shell-v1').then((cache) => cache.add('/offline.html')).then(() => self.skipWaiting())));
