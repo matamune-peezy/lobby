@@ -101,7 +101,7 @@ const isGuide = (path: string): boolean => GUIDE_FILES.some((name) => name.toLow
  * the contract and `release` (`release()` of ../../wasm/mv_client_web). Each begins with a line that says where it comes
  * from, and that it is replaced, so that nobody keeps notes in it.
  */
-export function guideFiles(guide: string, contract: string, release: number): Map<string, Uint8Array> {
+export function guideFiles(guide: string, contract: string, release: string): Map<string, Uint8Array> {
   const said = `Written by lobby.ws for program API ${PROGRAM_API}, release ${release}. It is replaced on every update, so keep your own notes in NOTES.md.`;
   const texts: [path: (typeof GUIDE_FILES)[number], text: string][] = [
     ['AGENTS.md', `<!-- ${said} -->\n\n${guide}`],

@@ -1,6 +1,6 @@
 # Versions
 
-A release is the whole of one deploy of lobby.ws: the page, the node and `mv-host` as they were deployed together. `RELEASE` in `shared/proto` goes up by one with each deploy of lobby.ws. The page shows it in the tablet under More, `mv-host status` on its `release` line, and the node with the versions it speaks.
+A release is the whole of one deploy of lobby.ws: the page, the node and `mv-host` as they were deployed together. `RELEASE` in `shared/proto` says which: a deploy that asks nobody to update is the next hundredth (1.01 after 1), one that raises a version below, so that nodes or hosts should be updated, the next tenth (1.1 after 1.01, 1.11 after 1.1), and the next whole number is what the owner names so. The page shows it in the tablet under More, `mv-host status` on its `release` line, and the node with the versions it speaks.
 
 Each release names three versions, each of which goes up only when what it covers changes:
 
@@ -13,6 +13,7 @@ A deploy adds its row here.
 | Date | Release | NODE_VERSION | PEER_VERSION | PROGRAM_API | What it was |
 |---|---|---|---|---|---|
 | 2026-12-18 | 1 | 1 | 1 | 1 | Versions start again at 1. |
+| 2026-12-18 | 1.1 | 2 | 1 | 1 | The page runs only its own files, a spare sandbox starts a block's program sooner, and the nodes keep the exteriors of blocks and hand them to whoever is near, without a visit. |
 
 ## What an author changes
 

@@ -890,11 +890,11 @@ pub fn skyline_path(x: i32, z: i32) -> String {
     SkylineTile { x, z }.path()
 }
 
-/// The release of the world's software this client is of, one more with each deploy of lobby.ws
-/// (`mv_proto::RELEASE`). It is no protocol version.
+/// The release of the world's software this client is of, such as "1.1" (`mv_proto::RELEASE`). It is no
+/// protocol version.
 #[wasm_bindgen]
-pub fn release() -> u32 {
-    mv_proto::RELEASE
+pub fn release() -> String {
+    mv_proto::RELEASE.into()
 }
 
 /// The nodes that arbitrate the district of the point `(x, z)` on the ground, in metres, in a world with these

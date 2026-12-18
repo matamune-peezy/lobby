@@ -12,7 +12,7 @@ import { serveControl } from '../../src/control.ts';
 import { Journal } from '../../src/journal.ts';
 
 export const STATUS = {
-  release: 1,
+  release: '1.1',
   key: '11'.repeat(32),
   identity: '22'.repeat(32),
   nodes: [

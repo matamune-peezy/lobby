@@ -234,11 +234,11 @@ impl NodeServer {
 const VERSION_PATH: &str = "/version";
 
 /// What the node answers `GET /version` with: as JSON, the release of the world's software it is of and the
-/// newest versions of the protocol it was built with, `{"release":1,"node":1,"peer":1}`. `node` is the newest
+/// newest versions of the protocol it was built with, `{"release":"1.1","node":2,"peer":1}`. `node` is the newest
 /// version between a client and a node, and `peer` the newest between two peers, which the node passes on but
 /// does not speak itself.
 fn version_response() -> Response {
-    let body = format!("{{\"release\":{RELEASE},\"node\":{NODE_VERSION},\"peer\":{PEER_VERSION}}}");
+    let body = format!("{{\"release\":\"{RELEASE}\",\"node\":{NODE_VERSION},\"peer\":{PEER_VERSION}}}");
     let headers = [("Content-Type", "application/json"), ("Cache-Control", "no-cache")];
     Response {
         status: 200,
@@ -497,7 +497,7 @@ fn info_page(id: &NodeId) -> InfoPage {
              This is a metaverse node. Connect to this address with a WebSocket.</pre>\n"
         ),
         json: format!(
-            "{{\"software\":\"mv-node\",\"version\":\"{version}\",\"id\":\"{id}\",\"release\":{RELEASE},\
+            "{{\"software\":\"mv-node\",\"version\":\"{version}\",\"id\":\"{id}\",\"release\":\"{RELEASE}\",\
              \"protocol\":{NODE_VERSION},\"oldest\":{NODE_VERSION_OLDEST}}}\n"
         ),
     }

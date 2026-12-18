@@ -1963,13 +1963,21 @@ export function packProgram(size, main, paths, files) {
 }
 
 /**
- * The release of the world's software this client is of, one more with each deploy of lobby.ws
- * (`mv_proto::RELEASE`). It is no protocol version.
- * @returns {number}
+ * The release of the world's software this client is of, such as "1.1" (`mv_proto::RELEASE`). It is no
+ * protocol version.
+ * @returns {string}
  */
 export function release() {
-    const ret = wasm.release();
-    return ret >>> 0;
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.release();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
 }
 
 /**

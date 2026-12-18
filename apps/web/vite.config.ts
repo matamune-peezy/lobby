@@ -80,7 +80,7 @@ const later: Plugin = {
 
 /** The release this page is of, as the client's WASM says it. It is loaded here only, once readyWasm has put it in place. */
 async function releaseOf(): Promise<number> {
-  const client = (await import(/* @vite-ignore */ CLIENT.href)) as { initSync(of: { module: BufferSource }): unknown; release(): number };
+  const client = (await import(/* @vite-ignore */ CLIENT.href)) as { initSync(of: { module: BufferSource }): unknown; release(): string };
   client.initSync({ module: readFileSync(new URL('mv_client_web_bg.wasm', CLIENT)) });
   return client.release();
 }

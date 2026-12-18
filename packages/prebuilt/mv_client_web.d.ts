@@ -858,10 +858,10 @@ export function district_nodes_in(ids: string[], area_numbers: Int32Array | numb
 export function packProgram(size: Uint16Array | number[], main: string, paths: string[], files: Uint8Array[]): Packed;
 
 /**
- * The release of the world's software this client is of, one more with each deploy of lobby.ws
- * (`mv_proto::RELEASE`). It is no protocol version.
+ * The release of the world's software this client is of, such as "1.1" (`mv_proto::RELEASE`). It is no
+ * protocol version.
  */
-export function release(): number;
+export function release(): string;
 
 /**
  * The path of tile `(x, z)` of previews on a node, `/skyline/<x>/<z>`, for `fetch-skyline`. See
@@ -918,7 +918,7 @@ export interface InitOutput {
     readonly packed_blobs: (a: number) => [number, number];
     readonly packed_manifest: (a: number) => [number, number];
     readonly packed_name: (a: number) => [number, number];
-    readonly release: () => number;
+    readonly release: () => [number, number];
     readonly scene_blobs: (a: number) => [number, number];
     readonly scene_file_blobs: (a: number) => [number, number];
     readonly scene_main: (a: number) => [number, number];

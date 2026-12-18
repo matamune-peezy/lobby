@@ -169,7 +169,7 @@ export interface NodeStanding {
  */
 export interface HostStatus {
   /** The release this host is of (`RELEASE` of `mv_proto`, docs/versions.md). */
-  release: number;
+  release: string;
   /** The host's device key: the name peers and nodes know it by. */
   key: string;
   /** The identity the device key acts for. */

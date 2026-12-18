@@ -58,7 +58,7 @@ async function startHost(options) {
   let folderErrors = [];
   return {
     status: () => ({
-      release: 1,
+      release: '1.1',
       key: KEY,
       identity: IDENTITY,
       nodes: options.nodes.map((node) => ({ ...node, ready: true, state: 'ready', lastLost: null })),

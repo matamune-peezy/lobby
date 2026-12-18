@@ -308,7 +308,7 @@ test('mv-host status prints what the host answers, as JSON or as text', async (t
   const text = await run(t, BIN, ['status', folder], env);
   assert.equal(text.status, 0, text.err);
   assert.equal(text.out, [
-    'release    1',
+    'release    1.1',
     `key        ${'11'.repeat(32)}`,
     `identity   ${'22'.repeat(32)}`,
     `node       ${'ab'.repeat(32)} ws://127.0.0.1:7700 ready`,

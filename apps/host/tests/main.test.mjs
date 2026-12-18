@@ -136,7 +136,7 @@ test('status, reload and logs reach the running host through its folder', async 
   const before = await run(t, BIN, ['status', folder, '--json'], env);
   assert.equal(before.status, 0, before.err);
   assert.deepEqual(JSON.parse(before.out), {
-    release: 1,
+    release: '1.1',
     key: KEY,
     identity: IDENTITY,
     nodes: [{ id: ID, url: 'ws://127.0.0.1:7700', ready: true, state: 'ready', lastLost: null }],

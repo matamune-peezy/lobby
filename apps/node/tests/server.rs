@@ -172,7 +172,7 @@ async fn a_plain_web_request_to_a_node_is_told_its_id_its_release_and_the_versio
     assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
     let body = answer.split("\r\n\r\n").nth(1).expect("a body");
     assert!(body.contains(&format!("\"id\":\"{}\"", "07".repeat(32))), "{body}");
-    assert!(body.contains(&format!("\"release\":{RELEASE},")), "{body}");
+    assert!(body.contains(&format!("\"release\":\"{RELEASE}\",")), "{body}");
     assert!(body.contains(&format!("\"protocol\":{NODE_VERSION},\"oldest\":{NODE_VERSION_OLDEST}")), "{body}");
 
     // The page for people says the same.
@@ -198,7 +198,7 @@ async fn a_node_tells_its_release_and_newest_versions_as_json_at_version() {
         assert!(answer.contains("\r\nContent-Type: application/json\r\n"), "{answer}");
         assert!(answer.contains("\r\nAccess-Control-Allow-Origin: *\r\n"), "{answer}");
         let body = answer.split("\r\n\r\n").nth(1).expect("a body");
-        assert_eq!(body, format!("{{\"release\":{RELEASE},\"node\":{NODE_VERSION},\"peer\":{PEER_VERSION}}}"));
+        assert_eq!(body, format!("{{\"release\":\"{RELEASE}\",\"node\":{NODE_VERSION},\"peer\":{PEER_VERSION}}}"));
     }
     // Nothing else lies below it.
     let answer = ask(node.local_addr(), b"GET /version/1 HTTP/1.1\r\nHost: x\r\n\r\n").await;
