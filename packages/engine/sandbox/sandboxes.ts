@@ -34,7 +34,8 @@
 //
 // A sandbox's life, as the page sees it:
 //
-// - `open`: the crash guard's mark is written (./guard.ts), then the frame is made.
+// - `open`: the crash guard's mark is written (./guard.ts), then the frame is made, or the spare is
+//   taken (below).
 // - The frame's window says 'ready', once: the worker's own script runs. The page makes the channel,
 //   posts { t: 'port' } with one end into the frame, which moves it on to the worker, and hands the
 //   other end to the gate with the program's files. Only now does any code of the host run.
@@ -62,6 +63,16 @@
 // everything it posts of the sandbox, and the page takes a batch, an outside or an end only if it
 // carries the number of the sandbox that runs for the host now. Without it the outside of the old
 // version, placed for the old box, could be taken for the new one's.
+//
+// THE SPARE. Most of a sandbox's start is its worker evaluating its own script: three core, the kit and
+// the runtime, some 2 MB of JavaScript that no cache keeps for a worker from a blob. Once `spare` has
+// been called, one sandbox is kept started ahead of need: its frame and worker, evaluated and 'ready',
+// with no port and so with no code of any host in it. The next `open` takes it, posts the port at once if
+// it said 'ready' and waits for that if not, and another spare is started when the page next has nothing
+// to do, and not while the page is hidden. Its frame says `data-spare` until it is taken. A spare is
+// never given a second host: it is taken once and ends as its host's sandbox ends. One that posts
+// anything but its 'ready', or does not start within `START_MS`, is removed, and no other is made until
+// the next `open`.
 //
 // What `onended` says: `protocol`, `flood` and `clock` as the gate found them, or `protocol` for a
 // wrong window message, a sandbox that did not start, or a gate that failed; `limit` for a program
@@ -117,6 +128,11 @@ export interface RuntimeHost {
    * be copied at all.
    */
   place(id: number, raw: RawMesh, size: [number, number, number]): void;
+  /**
+   * Keeps one sandbox started ahead of need from now on, with no host's code in it, for the next `open`
+   * to take (THE SPARE, at the top of ./sandboxes.ts). The page calls it once it has nothing to do.
+   */
+  spare(): void;
   /** What the page draws with, as every program started from now on is told (`block.backend`). */
   backend: 'webgpu' | 'webgl2';
   onbatch: (batch: Batch) => void;
@@ -139,6 +155,15 @@ export interface Parts {
    * half runs in (../extras/tab/TabHalf). At a host in Node that half runs in a process of its own.
    */
   role?: Role;
+}
+
+/** A sandbox started ahead of need (THE SPARE, at the top of this file). */
+interface Spare {
+  frame: HTMLIFrameElement;
+  /** Its worker said 'ready': its script is evaluated. */
+  ready: boolean;
+  clock: number;
+  listener: (event: MessageEvent) => void;
 }
 
 /** How long a worker has to answer 'stop', and how long a frame has to say 'ready', in milliseconds. */
@@ -178,6 +203,94 @@ export function createSandboxes(limits: Record<LimitName, number>, backend: 'web
   let gate: Worker | undefined;
   /** The worker's script, made once and posted to each frame as it loads. */
   let source: Blob | undefined;
+  /** Whether a spare is kept (`spare` was called), and the spare if there is one. */
+  let sparing = false;
+  let spare: Spare | undefined;
+  /** Whether a spare waits for the page to be shown. */
+  let waiting = false;
+
+  /**
+   * A sandbox's frame (`FRAME_PATH`), hidden and put in the page. Its worker's script goes to it once it has
+   * loaded. A `spare` one says so in `data-spare` until a host takes it.
+   */
+  function frameOf(spare = false): HTMLIFrameElement {
+    const frame = document.createElement('iframe');
+    if (spare) frame.dataset.spare = '';
+    // Never allow-same-origin: without it the frame has an origin of its own that nothing else has.
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('allow', "microphone 'none'");
+    frame.style.display = 'none';
+    // The worker's script goes once the frame's own script listens, which it does before the frame has loaded.
+    frame.addEventListener('load', () => {
+      source ??= new Blob([parts.workerSource()], { type: 'text/javascript' });
+      if (frame.isConnected) frame.contentWindow?.postMessage(source, '*');
+    }, { once: true });
+    frame.src = FRAME_PATH;
+    document.body.append(frame);
+    return frame;
+  }
+
+  function dropSpare(one: Spare): void {
+    clearTimeout(one.clock);
+    removeEventListener('message', one.listener);
+    one.frame.remove();
+    if (spare === one) spare = undefined;
+  }
+
+  /** Starts a spare, if one is kept and there is none; while the page is hidden, once it is shown. */
+  function makeSpare(): void {
+    if (!sparing || spare) return;
+    if (document.hidden) {
+      if (!waiting) {
+        waiting = true;
+        document.addEventListener('visibilitychange', () => {
+          waiting = false;
+          makeSpare();
+        }, { once: true });
+      }
+      return;
+    }
+    theGate();
+    const one: Spare = {
+      frame: undefined as unknown as HTMLIFrameElement, ready: false, clock: 0,
+      listener: (event) => {
+        if (event.source !== one.frame.contentWindow) return;
+        if (event.data === 'ready' && !one.ready) {
+          one.ready = true;
+          clearTimeout(one.clock);
+          return;
+        }
+        dropSpare(one);
+      },
+    };
+    addEventListener('message', one.listener);
+    one.clock = window.setTimeout(() => dropSpare(one), START_MS);
+    one.frame = frameOf(true);
+    spare = one;
+  }
+
+  /** Starts a spare when the page next has nothing to do. */
+  function spareLater(): void {
+    if (!sparing) return;
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(makeSpare, { timeout: 2000 });
+    else setTimeout(makeSpare, 0);
+  }
+
+  /** Gives `box` the spare's frame: its port goes at once if the spare is 'ready', when it says so if not. */
+  function adopt(box: Box, one: Spare): void {
+    clearTimeout(one.clock);
+    removeEventListener('message', one.listener);
+    box.frame = one.frame;
+    delete box.frame.dataset.spare;
+    addEventListener('message', box.listener);
+    if (one.ready) {
+      queueMicrotask(() => {
+        if (box.state === 'starting') heard(box, 'ready');
+      });
+    } else {
+      box.clock = window.setTimeout(() => cause(box, 'protocol', `the sandbox did not start within ${START_MS} ms`), START_MS);
+    }
+  }
 
   const toGate = (message: ToGate, transfer: Transferable[] = []) => gate?.postMessage(message, transfer);
 
@@ -285,21 +398,17 @@ export function createSandboxes(limits: Record<LimitName, number>, backend: 'web
         return true;
       }
       theGate();
+      const taken = spare;
+      if (taken) {
+        spare = undefined;
+        adopt(box, taken);
+        spareLater();
+        return true;
+      }
       box.clock = window.setTimeout(() => cause(box, 'protocol', `the sandbox did not start within ${START_MS} ms`), START_MS);
       addEventListener('message', box.listener);
-      box.frame = document.createElement('iframe');
-      // Never allow-same-origin: without it the frame has an origin of its own that nothing else has.
-      box.frame.setAttribute('sandbox', 'allow-scripts');
-      box.frame.setAttribute('allow', "microphone 'none'");
-      box.frame.style.display = 'none';
-      // The worker's script goes once the frame's own script listens, which it does before the frame has loaded.
-      const frame = box.frame;
-      frame.addEventListener('load', () => {
-        source ??= new Blob([parts.workerSource()], { type: 'text/javascript' });
-        if (box.frame === frame) frame.contentWindow?.postMessage(source, '*');
-      }, { once: true });
-      box.frame.src = FRAME_PATH;
-      document.body.append(box.frame);
+      box.frame = frameOf();
+      spareLater();
       return true;
     },
     enter(host) {
@@ -349,6 +458,11 @@ export function createSandboxes(limits: Record<LimitName, number>, backend: 'web
       // data) throws here, to the caller, and nobody will answer it: it is not written down.
       toGate({ t: 'place', id, size, mesh: raw });
       placing.add(id);
+    },
+    spare() {
+      if (sparing) return;
+      sparing = true;
+      makeSpare();
     },
     backend,
     onbatch: () => {},

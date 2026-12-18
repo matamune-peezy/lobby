@@ -148,15 +148,18 @@ world.entities.player.distance = 0;
 const network = world.network as unknown as PlayedNetwork & { say(name: string, ...given: unknown[]): void };
 const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
-/** How many sandboxed frames were put in the document since the page started, when each was (in the milliseconds of `performance.now`), and how many are there now. */
+/**
+ * How many sandboxed frames were put in the document since the page started, when each was (in the milliseconds of `performance.now`), and how many are there now.
+ * A spare that no host has taken yet (`data-spare`, packages/engine/sandbox/sandboxes.ts) is not counted: it is counted when it is taken.
+ */
 const frames = { made: 0, now: 0, most: 0, at: [] as number[] };
 new MutationObserver(() => {
-  const now = document.querySelectorAll('iframe').length;
+  const now = document.querySelectorAll('iframe:not([data-spare])').length;
   for (let one = frames.now; one < now; one += 1) frames.at.push(Math.round(performance.now()));
   if (now > frames.now) frames.made += now - frames.now;
   frames.now = now;
   frames.most = Math.max(frames.most, now);
-}).observe(document.documentElement, { childList: true, subtree: true });
+}).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-spare'] });
 
 const unhex = (text: string): Uint8Array => Uint8Array.from(text.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 

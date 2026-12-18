@@ -66,6 +66,12 @@
 //             host's copy that sends and changes the shared state at every frame: the runtime inside
 //             holds it to the pace, and the gate finds nothing to drop.
 //
+//   spare     The sandbox kept started ahead (packages/engine/sandbox/sandboxes.ts, THE SPARE), with every
+//             real part (gate-real.html): a program started in it runs, its outside and inside both;
+//             the next host gets a sandbox of its own, never one a program ran in, and finds nothing
+//             the one before wrote on its global object; another spare follows each one taken, and
+//             none is made before one is asked for. Prints how long a cold start and one from the
+//             spare took from `open` to the outside and to `built`.
 //   seams     One program through packages/engine/sandbox/program.ts with every real part (gate-seams.html):
 //             what it sends and the actions it declares come through the hooks, whole and in order;
 //             a welcome, events, the people inside (held to the box) and a trigger reach it; what the
@@ -1046,6 +1052,55 @@ async function cost(page) {
 }
 
 // ---- real ----
+
+async function spare() {
+  const page = await (await browser.newContext()).newPage();
+  if (process.env.MV_DEBUG) page.on('console', (line) => console.log('   page:', line.text()));
+  const done = (name) => page.waitForFunction((name) => { const one = window.real.spared(name); return one && (one.built || one.ended); }, name, { timeout: WAIT_MS });
+  const seen = (name) => page.evaluate((name) => window.real.spared(name), name);
+  try {
+    await page.goto(PAGE.replace('gate.html', 'gate-real.html'));
+    await page.waitForFunction(() => window.real !== undefined, null, { timeout: WAIT_MS });
+    // Cold: no spare was asked for, so none is there before the first open.
+    check(await page.evaluate(() => window.real.frames()) === 0, 'a frame was made before anything was opened');
+    // Twice: the first also waits for the gate and its rule, which a page has long had by the time a spare is taken.
+    const colds = [];
+    for (const name of ['cold', 'cold again']) {
+      check(await page.evaluate((name) => window.real.openSpared(name), name), `${name} was not opened`);
+      await done(name);
+      const one = await seen(name);
+      check(one.ended === null && one.outside > 0 && one.built > 0, `${name} did not run: ${JSON.stringify(one)}`);
+      check(one.logs.includes('before undefined'), `${name} logged ${JSON.stringify(one.logs)}`);
+      colds.push(one);
+      await page.evaluate((name) => window.real.closeSpared(name), name);
+      await page.waitForFunction(() => window.real.frames() === 0, null, { timeout: WAIT_MS });
+    }
+    // A spare is made when asked for, and waits.
+    await page.evaluate(() => window.real.spare());
+    await page.waitForFunction(() => window.real.frames() === 1, null, { timeout: WAIT_MS });
+    await page.waitForTimeout(3000);
+    check(await page.evaluate(() => window.real.frames()) === 1, 'more than one spare was made');
+    const warm = [];
+    for (const name of ['first', 'second', 'third']) {
+      check(await page.evaluate((name) => window.real.openSpared(name), name), `${name} was not opened`);
+      await done(name);
+      const one = await seen(name);
+      check(one.ended === null && one.outside > 0 && one.built > 0, `${name} did not run from the spare: ${JSON.stringify(one)}`);
+      // A spare that a program ran in is never handed on: each finds the global object as nobody left it.
+      check(one.logs.includes('before undefined'), `${name} found what a program before it wrote: ${JSON.stringify(one.logs)}`);
+      warm.push(one);
+      // The one taken, and another spare for the next.
+      await page.waitForFunction(() => window.real.frames() === 2, null, { timeout: WAIT_MS });
+      await page.evaluate((name) => window.real.closeSpared(name), name);
+      await page.waitForFunction(() => window.real.frames() === 1, null, { timeout: WAIT_MS });
+      await page.waitForTimeout(2000);
+    }
+    const ms = (value) => `${Math.round(value)} ms`;
+    return `from open: cold, the outside in ${colds.map((one) => ms(one.outside)).join(', ')} and built in ${colds.map((one) => ms(one.built)).join(', ')}; from the spare, the outside in ${warm.map((one) => ms(one.outside)).join(', ')} and built in ${warm.map((one) => ms(one.built)).join(', ')}. Each of three hosts found a fresh realm, and a new spare followed each`;
+  } finally {
+    await page.context().close().catch(() => {});
+  }
+}
 
 async function real() {
   const page = await (await browser.newContext()).newPage();
@@ -2391,7 +2446,7 @@ async function stuck() {
 
 // ---- running ----
 
-const CASES = { honest, hostile, account, limits, fold, flood, channel, actions, things, outside, replay, churn, ticks, control, frame, network, guard, cost, real, seams, shared, steered, emitted, alone, stuck };
+const CASES = { honest, hostile, account, limits, fold, flood, channel, actions, things, outside, replay, churn, ticks, control, frame, network, guard, cost, real, spare, seams, shared, steered, emitted, alone, stuck };
 const wanted = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(CASES);
 let passed = 0;
 for (const name of wanted) {
@@ -2402,7 +2457,7 @@ for (const name of wanted) {
   }
   let page;
   try {
-    page = name === 'guard' || name === 'real' || name === 'seams' || name === 'shared' || name === 'steered' || name === 'emitted' || name === 'alone' || name === 'stuck' ? undefined : await open();
+    page = name === 'guard' || name === 'real' || name === 'spare' || name === 'seams' || name === 'shared' || name === 'steered' || name === 'emitted' || name === 'alone' || name === 'stuck' ? undefined : await open();
     const said = await run_(page);
     passed += 1;
     console.log(`ok    ${name}: ${said}`);

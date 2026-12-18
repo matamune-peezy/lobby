@@ -96,12 +96,56 @@ asHost.onended = (name, why, message) => void (talk.ended = { name, why, message
 const beat = () => {
   host.frame(n, entered, new Float32Array(TICK.LENGTH));
   asHost.frame(n, talk.entered, new Float32Array(TICK.LENGTH));
+  spared?.frame(n, null, new Float32Array(TICK.LENGTH));
   n += 1;
   requestAnimationFrame(beat);
 };
 requestAnimationFrame(beat);
 
+/**
+ * Sandboxes made only for the case `spare`, so that no spare is among the frames the other cases count.
+ * Each program writes a name on its realm's global object and logs whether the name was there before.
+ */
+let spared: ReturnType<typeof createRuntimeHost> | undefined;
+const sparedSeen = new Map<string, { opened: number; outside: number; built: number; logs: string[]; ended: unknown }>();
+const MARK = `
+export function outside(mesh, block) { mesh.box(0, 0.25, 0, 1, 0.5, 1, 0x334455); }
+export function init() {
+  console.log('before ' + typeof globalThis.__someoneWasHere);
+  globalThis.__someoneWasHere = 1;
+}
+`;
+function theSpared(): NonNullable<typeof spared> {
+  if (spared) return spared;
+  const made = createRuntimeHost(LIMITS, 'webgpu');
+  made.onoutside = (name) => {
+    const one = sparedSeen.get(name);
+    if (one && !one.outside) one.outside = performance.now() - one.opened;
+  };
+  made.onbatch = (batch) => {
+    const one = sparedSeen.get(batch.host);
+    if (!one) return;
+    if (batch.built && !one.built) one.built = performance.now() - one.opened;
+    one.logs.push(...batch.logs.map((log) => log.text));
+  };
+  made.onended = (name, why, message) => {
+    const one = sparedSeen.get(name);
+    if (one) one.ended = { why, message };
+  };
+  return (spared = made);
+}
+
 (window as unknown as { real: unknown }).real = {
+  /** Keeps a spare from now on in the case's own sandboxes. */
+  spare: () => theSpared().spare(),
+  /** Opens the marking program for `name` in the case's sandboxes, with its outside and its inside. */
+  async openSpared(name: string): Promise<boolean> {
+    await settled;
+    sparedSeen.set(name, { opened: performance.now(), outside: 0, built: 0, logs: [], ended: null });
+    return theSpared().open(name, `${name}-owner`, { main: 'main.js', files: [['main.js', new TextEncoder().encode(MARK)]] }, [10, 4, 10], { outside: true, init: true, name: NAME });
+  },
+  closeSpared: (name: string) => theSpared().close(name),
+  spared: (name: string) => sparedSeen.get(name) ?? null,
   async open(): Promise<boolean> {
     await settled;
     return host.open('real', 'real-owner', { main: 'main.js', files: [['main.js', new TextEncoder().encode(PROGRAM)]] }, [10, 4, 10], { outside: true, init: true, name: NAME });

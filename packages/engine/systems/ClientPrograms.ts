@@ -393,7 +393,8 @@ export class ClientPrograms extends System {
     network.on('peerJoined', (peer) => this.world.entities.programs.get(peer)?.copy?.channel.linkUp(performance.now()));
     network.on('peerLeft', (peer) => this.world.entities.programs.get(peer)?.copy?.channel.linkLost(performance.now()));
     // The sandbox's modules are loaded while the page has nothing to do, and not in the frame of the first
-    // block that is come near, which it would cost some 50 ms. Loading them starts no sandbox.
+    // block that is come near, which it would cost some 50 ms. Loading them starts the spare sandbox, which
+    // runs nobody's code until a block's program is started in it.
     if (!this.#safemode && typeof requestIdleCallback === 'function') {
       requestIdleCallback(() => void this.#load().catch(() => {}), { timeout: 5000 });
     }
@@ -797,6 +798,8 @@ export class ClientPrograms extends System {
     this.#sandbox ??= Promise.all([import('../sandbox/program'), import('../sandbox/guard'), import('../sandbox/wire')]).then(async ([program, guard, wire]) => {
       await guard.settled;
       this.#guard = guard;
+      // A sandbox started ahead, for the first block come near and every one after it.
+      program.spare();
       return { program, guard, wire };
     });
     return this.#sandbox;

@@ -252,7 +252,10 @@ async function first() {
   const partly = await until(stage, 'the panel\'s line about a program that is not whole', (s) => / 5 of 6 files, /.test(s.panel));
   check(!partly.content.complete && partly.content.files === 5, `with one file to come the content holds ${partly.content.files} of ${partly.content.filesTotal}`);
   check(partly.frames.made === 0 && !partly.program && !partly.outside, `before the program is whole a frame was made or something was started: ${JSON.stringify(partly.program)}`);
-  check(stage.page.workers().length === 0, 'before the program is whole the page has a worker');
+  // The spare sandbox (packages/engine/sandbox/sandboxes.ts) may be there already, with its worker and the page's gate: no other worker is.
+  const workers = stage.page.workers().map((worker) => worker.url()).filter((url) => !/\/sandbox\/gate\.ts/.test(url));
+  const spares = await stage.page.evaluate(() => document.querySelectorAll('iframe[data-spare]').length);
+  check(spares <= 1 && workers.length === spares, `before the program is whole the page has ${workers.length} workers (${workers.join(', ')}) and ${spares} spare sandboxes`);
 
   const before = Date.now();
   await stage.page.evaluate(() => window.stage.deliver());

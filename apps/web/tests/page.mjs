@@ -397,14 +397,15 @@ function reachIn() {
     WebAssembly[name] = (...args) => original.apply(WebAssembly, args).then(stash);
   }
   // A sandbox's frame may come and go within one frame of the picture, so the document is watched for it:
-  // how many were made since the page was loaded, how many are there now, and the most at once.
+  // how many were made since the page was loaded, how many are there now, and the most at once. A spare
+  // that no host has taken yet (data-spare) is counted when it is taken.
   window.__sandboxes = { made: 0, now: 0, most: 0 };
   new MutationObserver(() => {
-    const now = document.querySelectorAll('iframe').length;
+    const now = document.querySelectorAll('iframe:not([data-spare])').length;
     if (now > window.__sandboxes.now) window.__sandboxes.made += now - window.__sandboxes.now;
     window.__sandboxes.now = now;
     window.__sandboxes.most = Math.max(window.__sandboxes.most, now);
-  }).observe(document, { childList: true, subtree: true });
+  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-spare'] });
 }
 
 /** The browser contexts the case that is running has opened, which are closed when it ends. */

@@ -523,6 +523,15 @@ export function runOutside(start: ProgramStart, backend: 'webgpu' | 'webgl2'): P
 }
 
 /**
+ * Has the page's runtime keep one sandbox started ahead of need, so that the next block's program starts
+ * without waiting for the sandbox's own script to be evaluated (THE SPARE, ./sandboxes.ts). No code of
+ * anybody's runs in it until a program is started.
+ */
+export function spare(): void {
+  theRuntime().spare();
+}
+
+/**
  * Holds a raw mesh to the rule of a block's outside again, for a box of this `size`: the mesh a
  * program handed over on an earlier visit (`raw` of an `Outside` that was `drawn`), kept by whoever
  * keeps such things. The check is made in the gate, by the same rule and with the same limits as for
