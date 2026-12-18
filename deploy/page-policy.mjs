@@ -1,8 +1,8 @@
 // The page's Content-Security-Policy, written from the world file it is served beside, since the policy names that
-// file's nodes and relays. The public page's web server takes it from here (the install of lobby.ws's own server runs
-// this), and apps/web/tests/built.mjs tries the built page with it.
+// file's nodes and relays, and the policy of the frame block programs run in. The public page's web server takes both
+// from here (the install of lobby.ws's own server runs this), and apps/web/tests/built.mjs tries the built page with them.
 //
-//   node deploy/page-policy.mjs <world.json>    prints the Caddy line that sends it, for `import` (the page's Caddy file)
+//   node deploy/page-policy.mjs <world.json>    prints the Caddy lines that send them, for `import` (the page's Caddy file)
 //
 // What a script on the page can read, its policy is the second step that keeps from leaving: `connect-src` lets the
 // page reach its own server, the world's nodes and the world's relays, and nothing else. A page
@@ -38,30 +38,58 @@ export function reached(world) {
 export function pagePolicy(world) {
   return [
     "default-src 'none'", // what is not named below is not loaded: no picture, font, sound or plugin from anywhere
-    // 'self': the page's own files. 'unsafe-inline': the one script of the sandbox's frame, which the frame's own
-    // policy allows by its hash; that hash changes with every change of the engine, and a wrong one here would
-    // stop every block. 'unsafe-eval': a block's program may evaluate text, and the page compiles its
-    // WebAssembly. blob: the program's files. Both 'unsafe-' could go once the sandbox's frame is a file of its own
-    // with a policy of its own, which no longer inherits this one.
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
+    // The page's own files alone: no script written in the page, none evaluated from text, none from a blob. A
+    // block's program needs eval, and has it in its own frame, which does not take this policy over (FRAME_PATH).
+    // 'wasm-unsafe-eval': the page compiles its WebAssembly (the client, PhysX), which is no script.
+    "script-src 'self' 'wasm-unsafe-eval'",
     "script-src-attr 'none'", // no script in an attribute (`onerror=`), which is how text from a stranger would run one
-    "worker-src 'self' blob:", // 'self': the gate. blob: the worker a program runs in.
+    // 'self': the gate and the tab's clock, files of the page's own. blob: the sky's worker, which the page carries in
+    // itself so that the sky is baked before anything else has come (apps/web/src/sky.ts). A worker takes this policy
+    // over, so one that a script makes of text reaches nothing that script could not.
+    "worker-src 'self' blob:",
     // 'self': the WebAssembly, the list of nodes, and a node behind the page's own server. Then the world's nodes,
     // their WebSockets and their previews, and its relays: nowhere else, so that what a script reads stays here.
     `connect-src ${["'self'", ...reached(world)].join(' ')}`,
     "style-src 'unsafe-inline'", // the page's styles stand in index.html
     "base-uri 'none'", // nothing may move the page's addresses to another site
     "form-action 'none'", // there is no form
-    // The one frame that is loaded: the check page, which takes pictures of a person's own block (TabPreview.ts). The
-    // sandbox's frames are written in place and load nothing.
+    // The frames that are loaded: the sandbox's (FRAME_PATH), and the check page, which takes pictures of a
+    // person's own block (TabPreview.ts).
     "frame-src 'self'",
     "frame-ancestors 'self'", // no other site may show the page in a frame
+    // No text becomes HTML or script: innerHTML, srcdoc, document.write and their kin throw, and the one policy that
+    // may be made (apps/web/src/trusted.ts) lets workers start from the page's own files alone.
+    "require-trusted-types-for 'script'",
+    'trusted-types default',
   ];
 }
 
-/** The Caddy line that sends the policy with what `@page` matches. */
-export function caddyLine(world) {
-  return `header @page Content-Security-Policy "${pagePolicy(world).join('; ')}"\n`;
+/** Where the frame that block programs run in is served: FRAME_PATH of packages/engine/sandbox/sandboxes.ts. */
+export const FRAME_PATH = '/sandbox.html';
+
+/**
+ * The policy of that frame, in its server's headers; the file has its own as well (apps/web/vite.config.ts), which
+ * allows its one script by its hash. `sandbox allow-scripts`: the document has no origin however it is opened, also
+ * at its address by itself or framed without the attribute, so that nothing that runs in it reaches the page's storage.
+ * A program may evaluate text and compile WebAssembly ('unsafe-eval'), and runs in a worker from a blob: URL; it
+ * reaches nothing (default-src 'none').
+ */
+export function framePolicy() {
+  return ["default-src 'none'", "script-src 'unsafe-inline' 'unsafe-eval' blob:", 'worker-src blob:', 'sandbox allow-scripts'];
+}
+
+/**
+ * The Caddy lines that send both policies: the page's with everything that is not under /assets/ and not the frame,
+ * the frame's with the frame. They name matchers of their own, beside the `@page` of the Caddyfile that imports them.
+ */
+export function caddyLines(world) {
+  return [
+    `@mv_page_policy not path /assets/* ${FRAME_PATH}`,
+    `header @mv_page_policy Content-Security-Policy "${pagePolicy(world).join('; ')}"`,
+    `@mv_frame_policy path ${FRAME_PATH}`,
+    `header @mv_frame_policy Content-Security-Policy "${framePolicy().join('; ')}"`,
+    '',
+  ].join('\n');
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -71,7 +99,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     process.exit(2);
   }
   try {
-    process.stdout.write(caddyLine(JSON.parse(readFileSync(path, 'utf8'))));
+    process.stdout.write(caddyLines(JSON.parse(readFileSync(path, 'utf8'))));
   } catch (error) {
     console.error(`page-policy: ${path}: ${error instanceof Error ? error.message : error}`);
     process.exit(1);

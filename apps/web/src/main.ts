@@ -1,5 +1,6 @@
 // The page: a visitor's world, made of the engine's systems and started here.
 
+import './trusted'; // first: the page's Trusted Types policy
 import { createBlobStore } from 'mv-engine/extras/stores/BlobStore';
 import { createClientWorld } from 'mv-engine/createClientWorld';
 import { parseStart } from 'mv-engine/extras/world/parseStart';

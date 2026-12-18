@@ -46,6 +46,7 @@
 // eye, step in and out, give a starting program up, and read how long frames take, how long one
 // picture takes until the GPU has done it, and what the gate counts for the program.
 
+import './trusted'; // first: the page's Trusted Types policy
 import { Fn, abs, cameraPosition, fract, fwidth, min, oneMinus, positionWorld, smoothstep, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { suit } from 'mv-engine/systems/ClientGraphics';

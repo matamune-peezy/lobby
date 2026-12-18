@@ -17,7 +17,9 @@
 //             is loaded for it are let through by the headers. Somebody else sees its outside and walks in.
 //   headers   A page of another origin cannot show this one in a frame. The page is loaded a second time,
 //             and the server is asked for nothing but whether `/` has changed, and answers that it has not. A script
-//             on it can open no WebSocket and fetch nothing at an address the world file beside it does not name.
+//             on it can open no WebSocket and fetch nothing at an address the world file beside it does not name,
+//             evaluates no text and makes none into HTML. The frame block programs run in has no origin, even
+//             opened by itself.
 //   deploy    A new build takes the place of the one a page is open with, and the node is started again, as
 //             when the machine is replaced. The page has not come near a block before, and the old build's
 //             files are gone. It signs in again by itself and visits the block, and a page that is loaded
@@ -59,7 +61,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { pagePolicy } from '../../../deploy/page-policy.mjs';
+import { FRAME_PATH, framePolicy, pagePolicy } from '../../../deploy/page-policy.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -80,8 +82,8 @@ const EVERY = {
 
 /**
  * The policy of the page is ../../../deploy/page-policy.mjs's, written from the world file served beside it, as the
- * public page's is. The frame that a block's program runs in (packages/engine/sandbox/sandboxes.ts) takes it over and
- * adds a stricter one of its own, so what that frame needs has to stand there too.
+ * public page's is. The frame that a block's program runs in (FRAME_PATH, packages/engine/sandbox/sandboxes.ts) is a
+ * file with a policy of its own from there, and does not take the page's over.
  */
 /**
  * The policy of everything under /assets/. A worker that is loaded from a file has that file's policy and not
@@ -94,10 +96,12 @@ const ASSET_POLICY = ["default-src 'none'", "script-src 'wasm-unsafe-eval'", "co
  * proxy in front of the public page would otherwise write a script of its own into it, which the policy stops
  * and the console complains of.
  */
-function pageHeaders(dir) {
+function pageHeaders(dir, pathname) {
   const listed = join(dir, 'world.json');
   const world = existsSync(listed) ? JSON.parse(readFileSync(listed, 'utf8')) : {};
-  return { 'Content-Security-Policy': pagePolicy(world).join('; '), 'Cache-Control': 'no-cache, no-transform' };
+  // The frame a block's program runs in has a policy of its own, and not the page's.
+  const policy = pathname === FRAME_PATH ? framePolicy() : pagePolicy(world);
+  return { 'Content-Security-Policy': policy.join('; '), 'Cache-Control': 'no-cache, no-transform' };
 }
 
 /** What is under /assets/ has a hash of itself in its name and never changes. */
@@ -187,7 +191,7 @@ async function startWeb(dir, nodePort) {
     web.asked.push(`${status} ${pathname}`);
     response.writeHead(status, {
       ...EVERY,
-      ...(pathname.startsWith('/assets/') ? ASSET : pageHeaders(web.dir)),
+      ...(pathname.startsWith('/assets/') ? ASSET : pageHeaders(web.dir, pathname)),
       ...(found ? { ETag: tag, 'Content-Encoding': 'gzip', 'Content-Type': TYPES[extname(file)] } : MISSING),
     });
     response.end(status === 304 ? undefined : body);
@@ -475,7 +479,29 @@ async function headers() {
     return seen;
   }, elsewhere.href);
   check(blocked.filter((line) => /^connect-src /.test(line)).length === 2, `a script on the page reached ${elsewhere.host}: ${blocked.join('; ')}`);
-  return 'in a frame of its own alone, the second load asked for / alone, which had not changed, and nothing elsewhere';
+
+  // Nothing on the page makes text into script or HTML: no eval, and innerHTML throws (Trusted Types).
+  const made = await second.page.evaluate(() => {
+    const tried = (doing) => {
+      try {
+        doing();
+        return 'ran';
+      } catch (error) {
+        return error.name;
+      }
+    };
+    // In a timer: what the test itself evaluates is let through, and only the page's own calls show the policy.
+    return new Promise((done) => setTimeout(() => done({ evaluated: tried(() => (0, eval)('1')), html: tried(() => { document.createElement('div').innerHTML = '<b>x</b>'; }), frame: tried(() => { document.createElement('iframe').srcdoc = '<b>x</b>'; }) })));
+  });
+  check(made.evaluated === 'EvalError' && made.html === 'TypeError' && made.frame === 'TypeError', `the page made text into script or HTML: ${JSON.stringify(made)}`);
+
+  // The frame's file opened by itself has no origin, and its script does nothing there.
+  const alone = await browser.newPage();
+  await alone.goto(new URL(FRAME_PATH, web.url).href);
+  const origin = await alone.evaluate(() => self.origin);
+  check(origin === 'null', `the frame's file opened by itself has the origin ${origin}`);
+  await alone.close();
+  return 'in a frame of its own alone, the second load asked for / alone, which had not changed, nothing elsewhere, no text made into script or HTML, and the frame has no origin even by itself';
 }
 
 /** Waits until the page has fetched the files it does not need at once. */
@@ -507,7 +533,10 @@ async function deploy() {
     await drawn(old.page, 'the open page at the block');
     await walkIn(old.page, 'the visitor with the old page');
     old.said.splice(0, Infinity, ...old.said.filter((text) => !text.startsWith('WebSocket connection to')));
-    check(web.asked.length === 0, `the open page asked for ${web.asked.join(', ')}`);
+    // The frame a program runs in is a file that every build has, at the same address and speaking the same way
+    // (packages/engine/sandbox/inside/frame.js), so the open page takes the new build's.
+    const others = web.asked.filter((line) => !/^(200|304) \/sandbox\.html$/.test(line));
+    check(others.length === 0, `the open page asked for ${others.join(', ')}`);
     const fresh = await open(`node=${web.node}&at=32,22,180`);
     await drawn(fresh.page, 'a page of the new build');
     await walkIn(fresh.page, 'a page of the new build');

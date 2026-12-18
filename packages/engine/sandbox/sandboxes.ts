@@ -4,8 +4,9 @@
 // in stand-ins, hostile ones among them.
 //
 //   the page (this file)
-//     a hidden <iframe sandbox="allow-scripts" srcdoc>                      ./inside/frame.js
+//     a hidden <iframe sandbox="allow-scripts" src="/sandbox.html">         ./inside/frame.js
 //       its policy: default-src 'none'; script-src 'sha256-...' 'unsafe-eval' blob:; worker-src blob:
+//       (its own, as a file of its own: the page's policy is not taken over, and allows no eval)
 //       which starts a classic worker from the Blob the page posts it          ./inside (workerSource)
 //         three.js core, the node kit, and the host's program
 //     a MessageChannel: one end through the frame to that worker, the other to the gate
@@ -68,7 +69,6 @@
 // a word.
 
 import { hold, release, skippedFor } from './guard';
-import frameJs from './inside/frame.js?raw';
 import { programApi } from './wire';
 import type { FromGate, LimitName, Near, NetDown, PanelEventType, PanelTick, RawMesh, ReportKind, Role, ToGate } from './wire';
 
@@ -145,15 +145,11 @@ export interface Parts {
 export const STOP_MS = 1000;
 export const START_MS = 10_000;
 
-/** The frame's document: its policy, and its one script, which the policy allows by hash. */
-async function frameHtml(): Promise<string> {
-  const script = frameJs;
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script)));
-  let binary = '';
-  for (const byte of digest) binary += String.fromCharCode(byte);
-  const policy = `default-src 'none'; script-src 'sha256-${btoa(binary)}' 'unsafe-eval' blob:; worker-src blob:`;
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><script>${script}</script>`;
-}
+/**
+ * Where the frame's document is: a file beside the page, made of ./inside/frame.js by the page's build and
+ * its dev server, with its policy in it and in its server's headers (deploy/page-policy.mjs).
+ */
+export const FRAME_PATH = '/sandbox.html';
 
 /** One host's sandbox. */
 interface Box {
@@ -180,7 +176,6 @@ export function createSandboxes(limits: Record<LimitName, number>, backend: 'web
   /** How many sandboxes were made so far: the next one's number at the gate. */
   let openings = 0;
   let gate: Worker | undefined;
-  let html: Promise<string> | undefined;
   /** The worker's script, made once and posted to each frame as it loads. */
   let source: Blob | undefined;
 
@@ -290,27 +285,21 @@ export function createSandboxes(limits: Record<LimitName, number>, backend: 'web
         return true;
       }
       theGate();
-      (html ??= frameHtml()).then(
-        (document_) => {
-          if (box.state !== 'starting') return;
-          box.clock = window.setTimeout(() => cause(box, 'protocol', `the sandbox did not start within ${START_MS} ms`), START_MS);
-          addEventListener('message', box.listener);
-          box.frame = document.createElement('iframe');
-          // Never allow-same-origin: without it the frame has an origin of its own that nothing else has.
-          box.frame.setAttribute('sandbox', 'allow-scripts');
-          box.frame.setAttribute('allow', "microphone 'none'");
-          box.frame.style.display = 'none';
-          // The worker's script goes once the frame's own script listens, which it does before the frame has loaded.
-          const frame = box.frame;
-          frame.addEventListener('load', () => {
-            source ??= new Blob([parts.workerSource()], { type: 'text/javascript' });
-            if (box.frame === frame) frame.contentWindow?.postMessage(source, '*');
-          }, { once: true });
-          box.frame.srcdoc = document_;
-          document.body.append(box.frame);
-        },
-        (error) => cause(box, 'protocol', `the sandbox could not be made: ${error}`),
-      );
+      box.clock = window.setTimeout(() => cause(box, 'protocol', `the sandbox did not start within ${START_MS} ms`), START_MS);
+      addEventListener('message', box.listener);
+      box.frame = document.createElement('iframe');
+      // Never allow-same-origin: without it the frame has an origin of its own that nothing else has.
+      box.frame.setAttribute('sandbox', 'allow-scripts');
+      box.frame.setAttribute('allow', "microphone 'none'");
+      box.frame.style.display = 'none';
+      // The worker's script goes once the frame's own script listens, which it does before the frame has loaded.
+      const frame = box.frame;
+      frame.addEventListener('load', () => {
+        source ??= new Blob([parts.workerSource()], { type: 'text/javascript' });
+        if (box.frame === frame) frame.contentWindow?.postMessage(source, '*');
+      }, { once: true });
+      box.frame.src = FRAME_PATH;
+      document.body.append(box.frame);
       return true;
     },
     enter(host) {

@@ -1,4 +1,5 @@
 // Paint while the world module is in flight. Keep three.js out of this entry.
+import './trusted'; // first: the page's Trusted Types policy
 import { DISTRICT_SIZE, GROUND_SIZE } from 'mv-engine/extras/world/grid';
 import { parseStart, type Start } from 'mv-engine/extras/world/parseStart';
 import { HORIZON } from 'mv-engine/extras/world/sky';

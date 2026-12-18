@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
@@ -127,12 +128,38 @@ const list: Plugin = {
   },
 };
 
+/**
+ * The document of the frame a block's program runs in (mv-engine/sandbox/sandboxes.ts, FRAME_PATH): its one script,
+ * ../../packages/engine/sandbox/inside/frame.js, and a policy that allows that script by its hash and nothing of any
+ * other place. The page's server adds a policy of its own, which also makes the document sandboxed however it is
+ * opened (deploy/page-policy.mjs); the dev server does not, and has this one alone. Being a file, the frame does not
+ * take over the page's policy, which can then forbid what a program needs (`eval`).
+ */
+const FRAME_SCRIPT = fileURLToPath(new URL('../../packages/engine/sandbox/inside/frame.js', import.meta.url));
+function frameDocument(): string {
+  const script = readFileSync(FRAME_SCRIPT, 'utf8');
+  const hash = createHash('sha256').update(script).digest('base64');
+  const policy = `default-src 'none'; script-src 'sha256-${hash}' 'unsafe-eval' blob:; worker-src blob:`;
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><script>${script}</script>`;
+}
+const frame: Plugin = {
+  name: 'mv-frame',
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'sandbox.html', source: frameDocument() });
+  },
+  configureServer(server) {
+    server.middlewares.use('/sandbox.html', (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(frameDocument());
+    });
+  },
+};
+
 // The dev server listens on loopback only. devhub puts it on the tailnet over HTTPS, so any host
 // name must be accepted here.
 export default defineConfig({
   // What scripts/dev.sh says of itself in the environment, for src/main.ts.
   envPrefix: ['VITE_', 'MV_DEV_WORLD', 'MV_DEV_RELAYS'],
-  plugins: [later, list, agent],
+  plugins: [later, list, agent, frame],
   server: {
     host: '127.0.0.1',
     port: Number(process.env.MV_DEV_WEB_PORT ?? 7701),
