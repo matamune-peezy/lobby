@@ -16,7 +16,7 @@ globalThis.runOutside = undefined;
 const played = (code) => ({ url: `data:text/javascript,${encodeURIComponent(code)}`, shortCircuit: true });
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === '../sandbox/program') return played('export const sandboxedProgram = (...given) => globalThis.startCopy(...given); export const runOutside = (...given) => globalThis.runOutside(...given); export class NoInside extends Error {}');
+    if (specifier === '../sandbox/program') return played('export const sandboxedProgram = (...given) => globalThis.startCopy(...given); export const runOutside = (...given) => globalThis.runOutside(...given); export const spare = () => {}; export class NoInside extends Error {}');
     if (specifier === '../sandbox/guard') return played('export const settled = Promise.resolve(), skippedFor = () => 0;');
     return next(specifier, context);
   },

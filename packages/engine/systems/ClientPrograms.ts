@@ -798,8 +798,12 @@ export class ClientPrograms extends System {
     this.#sandbox ??= Promise.all([import('../sandbox/program'), import('../sandbox/guard'), import('../sandbox/wire')]).then(async ([program, guard, wire]) => {
       await guard.settled;
       this.#guard = guard;
-      // A sandbox started ahead, for the first block come near and every one after it.
-      program.spare();
+      // A sandbox started ahead, for the first block come near and every one after it. Without it blocks start as before.
+      try {
+        program.spare();
+      } catch (error) {
+        console.error('the spare sandbox could not be started', error);
+      }
       return { program, guard, wire };
     });
     return this.#sandbox;
