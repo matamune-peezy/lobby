@@ -7,6 +7,7 @@ import { runOutside } from '../../sandbox/program';
 import type { Outside as Drawn } from '../../sandbox/program';
 import type { Checked, FolderCheck } from '../../systems/HostBlock';
 import { decodeShapes } from '../block/ExteriorShapes';
+import { compressExterior } from '../block/ExteriorDetail';
 import { pack } from '../block/FacadePreview';
 
 /** What the sandbox and the crash guard know the check by. */
@@ -51,5 +52,7 @@ export const tabCheck = (backend: () => 'webgpu' | 'webgl2'): FolderCheck => asy
     },
     backend(),
   );
-  return checkedOf(outside, inside, size, performance.now() - began);
+  const checked = checkedOf(outside, inside, size, performance.now() - began);
+  if (outside.state === 'drawn') checked.exterior = await compressExterior(new Uint8Array(outside.raw.buffer));
+  return checked;
 };

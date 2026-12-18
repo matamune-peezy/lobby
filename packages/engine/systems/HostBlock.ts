@@ -164,6 +164,7 @@ export interface Outside {
 export interface Checked {
   /** Static records from the same checked outside, if drawn. */
   facade?: Uint8Array;
+  exterior?: Uint8Array;
   /** One line for each thing wrong, and none if the reading passes. */
   errors: string[];
 
@@ -452,7 +453,7 @@ export interface HostingNet {
    * It throws if the manifest cannot be read, a blob is given that it does not list, or one it lists is
    * neither given nor held; nothing has changed then.
    */
-  setScene(manifest: Uint8Array, blobs: Uint8Array[], facade?: Uint8Array): string;
+  setScene(manifest: Uint8Array, blobs: Uint8Array[], facade?: Uint8Array, exterior?: Uint8Array): string;
 
   /**
    * Takes the scene in force out, so that the block has no content. `HostBlock` does not call it as things
@@ -500,6 +501,7 @@ type Read =
       /** What the check found of the outside, if it passed and looked. */
       outside: Outside | null | undefined;
       facade?: Uint8Array;
+      exterior?: Uint8Array;
       /** Whether the check found the program to have an inside, if it passed and looked. */
       inside: boolean | undefined;
       /** The lines say that the check could not be made, and not what is wrong with the folder. */
@@ -820,6 +822,7 @@ export class HostBlock extends System<HostingEvents> {
       let unmade = false;
       let outside: Outside | null | undefined;
       let facade: Uint8Array | undefined;
+      let exterior: Uint8Array | undefined;
       let inside: boolean | undefined;
       if (lines.length === 0 && (reading.manifest === undefined || reading.size === undefined)) lines = [`${format.blockFile}: gave no manifest`];
       if (lines.length === 0) {
@@ -836,6 +839,7 @@ export class HostBlock extends System<HostingEvents> {
           if (lines.length === 0) {
             outside = checked.outside;
             facade = checked.facade;
+            exterior = checked.exterior;
             inside = checked.inside;
           }
         } catch (error) {
@@ -850,7 +854,7 @@ export class HostBlock extends System<HostingEvents> {
       );
       this.#seen = steady ? after : undefined;
       this.#files = reading.files;
-      return steady ? { reading, files, lines, outside, inside, facade, unmade } : undefined;
+      return steady ? { reading, files, lines, outside, inside, facade, exterior, unmade } : undefined;
     } catch (error) {
       // A source or a format that keeps its word does not get here. The folder is read again at the next look.
       this.#seen = undefined;
@@ -910,7 +914,7 @@ export class HostBlock extends System<HostingEvents> {
     const before = this.#net.ownScene();
     let manifest: string;
     try {
-      manifest = this.#net.setScene(reading.manifest!, blobs, read.facade);
+      manifest = this.#net.setScene(reading.manifest!, blobs, read.facade, read.exterior);
     } catch (error) {
       // The format gives only what the network takes, so this is not expected.
       return this.#fail([messageOf(error)], false);

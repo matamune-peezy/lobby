@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mv_client_core::{CLAIM_AWAY_MS, ClientConfig, NodeLostReason, WORLD_GRACE_MS};
 use mv_proto::{
     BlockBounds, CELL_SIZE_M, Cell, ClaimRefusal, DISTRICT_SIZE_M, District, NODE_ALIVE_MS, NODE_SILENT_MS,
-    NODE_VERSION, RejectReason, Vec3,
+    NODE_VERSION, NODE_VERSION_OLDEST, RejectReason, Vec3,
 };
 use mv_sim::{Action, ClientId, ClientSpec, Logged, Movement, NodeHandle, Report, Rng, Sim, SimConfig, What};
 
@@ -224,11 +224,10 @@ fn a_node_whose_machine_vanishes_is_given_up_in_fifteen_seconds_and_nothing_is_l
 #[cfg_attr(debug_assertions, ignore = "too slow in a debug build")]
 fn a_node_of_an_older_version_is_refused_and_nothing_is_lost_at_the_other() {
     let mut town = Town::new(11, 2);
-    // One node is put back to the version before this one. A client speaks no version older than
-    // its own, so every client is refused there, and goes on at the other node.
+    // Clients exhaust the supported versions at this node and go on at the other.
     let old = town.nodes[0];
     let from = town.sim.now_ms();
-    town.sim.set_node_version(old, NODE_VERSION - 1);
+    town.sim.set_node_version(old, NODE_VERSION_OLDEST - 1);
     town.restart_node(old, from, 2_000);
     let lost = town.lost_until(from + 30_000);
     assert!(lost.is_empty(), "{} things were lost, first {:?}", lost.len(), &lost[..lost.len().min(8)]);
@@ -240,6 +239,22 @@ fn a_node_of_an_older_version_is_refused_and_nothing_is_lost_at_the_other() {
     // Every block is live all the while, at the node that speaks this version.
     assert!(town.blocks.keys().all(|host| town.sim.client(*host).hosting().is_some_and(|hosting| hosting.live)));
     assert_eq!(town.sim.node_stats(town.nodes[1]).unwrap().blocks, town.blocks.len());
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "too slow in a debug build")]
+fn a_node_of_an_older_supported_version_is_rejoined_without_losing_visits() {
+    let mut town = Town::new(11, 2);
+    let old = town.nodes[0];
+    let from = town.sim.now_ms();
+    town.sim.set_node_version(old, NODE_VERSION - 1);
+    town.restart_node(old, from, 2_000);
+    assert!(town.lost_until(from + 30_000).is_empty());
+    for client in town.sim.client_ids() {
+        assert!(at(&town.sim, client, from, What::NodeLost(old, NodeLostReason::Older)).is_some());
+        assert!(town.sim.client(client).is_signed_in_to(old));
+    }
+    town.assert_every_block_is_at_both_of_its_nodes();
 }
 
 #[test]

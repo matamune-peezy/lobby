@@ -755,6 +755,17 @@ pub enum ClientEvent {
     Facade {
         /// Replacement, or a removal if empty.
         facade: mv_proto::Facade,
+        /// Name of the optional compressed exterior.
+        detail: Option<[u8; 32]>,
+    },
+    /// Requested visual data. Inflate with a bound and check against the box before use.
+    Exterior {
+        /// The current preview's bounds.
+        bounds: BlockBounds,
+        /// Name of these bytes.
+        hash: [u8; 32],
+        /// Compressed shape records.
+        bytes: Vec<u8>,
     },
     /// Signed in to a node (it sent [`NodeToClient::Welcome`]).
     NodeReady {
@@ -1084,9 +1095,10 @@ pub struct Client {
     skyline: Option<u8>,
     /// The preview of the block the application hosts, from [`Client::set_facade`]. Empty for none.
     facade: Vec<u8>,
+    exterior: Vec<u8>,
     /// Every preview the application has been told of ([`ClientEvent::Facade`]), by its corner: of
     /// what the nodes send, what counts.
-    previews: BTreeMap<[i32; 2], mv_proto::Facade>,
+    previews: BTreeMap<[i32; 2], (mv_proto::Facade, Option<[u8; 32]>)>,
     /// The people out to the view distance: how far, and which node is asked. See [`Client::watch_crowd`].
     crowd: crowd::State,
     /// Every block the application has been told of ([`ClientEvent::BlockSeen`]): the union of
@@ -1187,6 +1199,8 @@ struct Node {
     asked: VecDeque<Asked>,
     /// Every preview this node sends now, by its corner, whether or not it counts.
     facades: BTreeMap<[i32; 2], mv_proto::Facade>,
+    details: BTreeMap<[i32; 2], [u8; 32]>,
+    requested: Option<([i32; 2], [u8; 32])>,
     /// This node is owed the preview of the own block, for a new claim or a changed preview, and gets
     /// it when the last claim is answered.
     facade_due: bool,
@@ -1657,6 +1671,7 @@ impl Client {
             wanted: None,
             skyline: None,
             facade: Vec::new(),
+            exterior: Vec::new(),
             previews: BTreeMap::new(),
             crowd: crowd::State::default(),
             blocks: BTreeMap::new(),
@@ -1776,6 +1791,9 @@ impl Client {
                 }
             }
             (NodeToClient::RelayBusy { peer, attempt }, Stage::Ready(_)) => self.relay_busy(node, peer, attempt),
+            (NodeToClient::Exterior(corner, bytes), Stage::Ready(_)) if state.version >= 2 => {
+                self.receive_exterior(node, corner, bytes)
+            }
             (NodeToClient::Skyline(batch), Stage::Ready(_)) => self.receive_skyline(node, batch),
             (NodeToClient::Crowd(crowd), Stage::Ready(_)) => self.receive_crowd(node, crowd),
             (NodeToClient::Blocks { updates, gone }, Stage::Ready(_)) => {
@@ -1820,6 +1838,7 @@ impl Client {
                 | NodeToClient::Relay { .. }
                 | NodeToClient::RelayOn { .. }
                 | NodeToClient::RelayBusy { .. }
+                | NodeToClient::Exterior(..)
                 | NodeToClient::Skyline(_)
                 | NodeToClient::Crowd(_)
                 | NodeToClient::Blocks { .. }
@@ -3153,6 +3172,8 @@ impl Node {
             rooms: Rooms::STREET,
             asked: VecDeque::new(),
             facades: BTreeMap::new(),
+            details: BTreeMap::new(),
+            requested: None,
             facade_due: false,
             held: None,
             refused: None,

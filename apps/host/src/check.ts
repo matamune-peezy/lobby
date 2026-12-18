@@ -151,6 +151,8 @@ export function createCheck(settings: CheckSettings = {}): HostCheck {
       if (result.verdict.is === 'drawn') {
         const { decodeShapes } = await import('../../../packages/engine/extras/block/ExteriorShapes.ts');
         const { pack } = await import('../../../packages/engine/extras/block/FacadePreview.ts');
+        const { compressExterior } = await import('../../../packages/engine/extras/block/ExteriorDetail.ts');
+        checked.exterior = await compressExterior(result.verdict.raw);
         checked.facade = pack(decodeShapes(result.verdict.raw), reading.size!);
       }
       return checked;

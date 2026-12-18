@@ -25,6 +25,8 @@ impl Facade {
     pub const VIEW: usize = 1024;
     /// Maximum payload per claim.
     pub const MAX_BYTES: usize = 216;
+    /// Maximum compressed drawing held alongside a preview.
+    pub const EXTERIOR_BYTES: usize = 2048;
     /// Maximum payload for first sight from afar.
     pub const FAR_BYTES: usize = 36;
 
@@ -64,6 +66,9 @@ pub enum FacadeDelta {
     /// confirms empty land, and answers a viewer the node has no room for.
     /// Once complete, omit for the rest of the session.
     Arrival(u8),
+    /// Version 2 sessions only, never in HTTP tiles. The BLAKE3 name of
+    /// the compressed exterior at this corner, valid until Set or Remove.
+    Detail([i32; 2], [u8; 32]),
 }
 
 impl FacadeDelta {

@@ -2,13 +2,23 @@
 // the same corner and with exactly the same dimensions. Visits, programs
 // and physics only ever see the listing.
 import type { World } from '../../World';
-import type { Site } from '../../entities/Exterior';
+import { Frustum, Matrix4, type PerspectiveCamera, type Vector3 } from 'three/webgpu';
+import initMesh from '../../wasm/mv_mesh_web.js';
+import { WebClient } from '../../wasm/mv_client_web.js';
+import { createBlobStore } from '../stores/BlobStore';
+import { within } from '../stores/database';
+import { expandExterior } from './ExteriorDetail';
+import { readShapes } from './ExteriorShapes';
+import type { Exterior, Site } from '../../entities/Exterior';
 import { unpack } from './FacadePreview';
 
 interface Preview {
   site: Site;
   bytes: Uint8Array;
   drawn?: string;
+  hash: string;
+  retry: number;
+  attempts: number;
 }
 
 /** How long the view distance has to stay put before the node is asked for another radius, in milliseconds. */
@@ -22,13 +32,22 @@ export class ClientSkyline {
   readonly #hosts = new Map<string, string>();
   readonly #corners = new Map<string, string>();
 
-  constructor(world: World) {
+  readonly #frustum = new Frustum();
+  readonly #matrix = new Matrix4();
+  readonly #store = createBlobStore({ database: 'mv-exteriors', limits: { entries: 2048, bytes: 4 * 1024 * 1024 } });
+  readonly #recent = new Map<string, Uint8Array>();
+  #loading = false;
+  #next = 0;
+
+  constructor(world: World, forget = false) {
     this.#world = world;
+    if (forget) void this.#store.clear();
   }
 
   start(): void {
     const { network, graphics } = this.#world;
     network.on('ready', () => {
+      if (network.identity) this.#store.begin(network.identity);
       let cells = 0;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const subscribe = () => {
@@ -45,14 +64,99 @@ export class ClientSkyline {
         timer = setTimeout(subscribe, SUBSCRIBE_AFTER_MS);
       });
     });
-    network.on('facade', (bounds, bytes) => {
+    network.on('facade', (bounds, bytes, hash) => {
       const [x, z, width, depth, height] = bounds;
       const site = { min: { x, z }, size: { x: width, y: height, z: depth } };
       const id = key(site);
       this.#remove(id);
       if (!bytes.length) return;
-      this.#sites.set(id, { site, bytes });
+      this.#sites.set(id, { site, bytes, hash, retry: 0, attempts: 0 });
       this.#show(id);
+    });
+  }
+
+  /** Consider only nearby, visible sites. One miss at a time, nearest first,
+   * with a little slack as the viewer moves away. Limit decoded drawings
+   * even on streets with many tiny blocks. */
+  prepare(view: PerspectiveCamera, eye: Vector3, exteriors: ReadonlyMap<string, Exterior>): void {
+    const now = performance.now();
+    if (now < this.#next || this.#world.interiors?.drawn || globalThis.document?.hidden) return;
+    this.#next = now + 80;
+    this.#frustum.setFromProjectionMatrix(this.#matrix.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse), view.coordinateSystem);
+    const near: { item: Preview; exterior: Exterior; distance: number }[] = [];
+    for (const item of this.#sites.values()) {
+      if (!item.hash || !item.drawn) continue;
+      const exterior = exteriors.get(item.drawn);
+      if (!exterior || exterior.description || exterior.previewSite !== item.site) continue;
+      const distance = exterior.bounds.distanceToPoint(eye);
+      if (exterior.inCloseRange(distance) && this.#frustum.intersectsBox(exterior.bounds)) {
+        near.push({ item, exterior, distance });
+      } else if (exterior.closeDetail) exterior.closeDetail = false;
+    }
+    near.sort((a, b) => a.distance - b.distance);
+    for (const [i, { item, exterior }] of near.entries()) {
+      if (exterior.closeDetail !== undefined) exterior.closeDetail = i < 16;
+      else if (i < 16 && !this.#loading && now >= item.retry) {
+        this.#loading = true;
+        void this.#load(item, exterior).finally(() => { this.#loading = false; });
+      }
+    }
+  }
+
+  async #load(item: Preview, exterior: Exterior): Promise<void> {
+    const { hash, site } = item;
+    const current = () => this.#sites.get(key(site)) === item && exterior.previewSite === site && !exterior.description;
+    // The public drawing has no host identity. Partition the store by viewer
+    // and distribute its per-owner allowance across hash prefixes.
+    const bucket = hash.slice(0, 2);
+    try {
+      let bytes = this.#recent.get(hash);
+      if (!bytes) {
+        const read = new Promise<Uint8Array | undefined>(done => this.#store.recall(bucket, [hash], (_, data) => done(data)));
+        bytes = await within(read, undefined);
+        if (!current()) return;
+        if (bytes && !WebClient.matches_exterior(hash, bytes)) {
+          this.#store.drop(bucket, hash);
+          bytes = undefined;
+        }
+      }
+      if (!bytes) {
+        bytes = await this.#request(item);
+        if (!bytes) {
+          item.retry = performance.now() + Math.min(30000, 500 * 2 ** Math.min(item.attempts, 6));
+          return;
+        }
+      }
+      if (!current()) return;
+      const [raw] = await Promise.all([expandExterior(bytes), initMesh()]);
+      if (!current()) return;
+      const { x, y, z } = site.size;
+      const { shapes } = readShapes(raw, [x, y, z]);
+      if (!this.#recent.has(hash)) {
+        this.#store.keep(bucket, hash, () => bytes);
+        if (this.#recent.size >= 128) this.#recent.delete(this.#recent.keys().next().value!);
+        this.#recent.set(hash, bytes);
+      }
+      exterior.shapes(2, shapes);
+      exterior.closeDetail = true;
+    } catch {
+      // Malformed or unsupported drawings leave the checked preview in place.
+      item.retry = Infinity;
+    }
+  }
+
+  #request(item: Preview): Promise<Uint8Array | undefined> {
+    const { network } = this.#world;
+    const { x, z } = item.site.min;
+    return new Promise(resolve => {
+      const off = network.on('exterior', (bounds, hash, bytes) => {
+        if (hash !== item.hash || bounds[0] !== x || bounds[1] !== z) return;
+        clearTimeout(timer);
+        off();
+        resolve(bytes);
+      });
+      const timer = setTimeout(() => { off(); resolve(undefined); }, 3000);
+      network.requestExterior(x, z, item.hash, item.attempts++ % 2 === 1);
     });
   }
 

@@ -1,5 +1,5 @@
 // What this browser remembers of the outsides it has made, so that a block seen again is drawn
-// without its program being run again. The host ships no meshes: every visitor makes its own.
+// without its program being run again. This cache is separate from the passive drawings served by nodes.
 //
 // Every visitor runs a block's `outside` in the block's sandbox (../../sandbox/program). What comes of
 // it depends on the program's version alone: its files and the box it declares, which is what the

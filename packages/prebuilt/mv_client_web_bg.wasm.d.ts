@@ -63,6 +63,7 @@ export const webclient_link_datagram: (a: number, b: number, c: number, d: numbe
 export const webclient_link_opened: (a: number, b: number, c: number, d: number) => void;
 export const webclient_link_reliable: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const webclient_link_signal: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const webclient_matches_exterior: (a: number, b: number, c: number, d: number) => number;
 export const webclient_new: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
 export const webclient_next_deadline: (a: number) => [number, number];
 export const webclient_node_connected: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -83,12 +84,14 @@ export const webclient_relay_send: (a: number, b: number, c: number, d: number, 
 export const webclient_relay_start: (a: number, b: number, c: number, d: number, e: number) => number;
 export const webclient_relay_voice: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const webclient_release: (a: number, b: number) => void;
+export const webclient_request_exterior: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const webclient_say: (a: number, b: number, c: number, d: number) => [number, number];
 export const webclient_says_empty: (a: number, b: number, c: number) => number;
 export const webclient_scene: (a: number, b: number, c: number) => number;
 export const webclient_scenes_sent: (a: number) => number;
 export const webclient_send_program: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const webclient_set_about: (a: number, b: number, c: number, d: number) => number;
+export const webclient_set_exterior: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const webclient_set_facade: (a: number, b: number, c: number, d: number) => void;
 export const webclient_set_following: (a: number, b: number, c: number, d: number) => void;
 export const webclient_set_inside: (a: number, b: number, c: number, d: number) => void;

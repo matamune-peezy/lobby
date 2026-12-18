@@ -21,9 +21,19 @@ impl Node {
 
     /// Sends the preview of the own block if this node is owed it and has answered every claim. It is
     /// then about the box the node holds.
-    pub(super) fn publish_due(&mut self, slot: NodeSlot, facade: &[u8], out: &mut VecDeque<ClientOutput>) {
+    pub(super) fn publish_due(
+        &mut self,
+        slot: NodeSlot,
+        facade: &[u8],
+        exterior: &[u8],
+        out: &mut VecDeque<ClientOutput>,
+    ) {
         if self.is_ready() && self.held.is_some() && self.asked.is_empty() && std::mem::take(&mut self.facade_due) {
-            let message = ClientToNode::PublishFacade(facade.to_vec());
+            let message = if self.version >= 2 && !exterior.is_empty() {
+                ClientToNode::PublishExterior(facade.to_vec(), exterior.to_vec())
+            } else {
+                ClientToNode::PublishFacade(facade.to_vec())
+            };
             out.push_back(ClientOutput::SendNode { node: slot, message });
         }
     }
@@ -52,13 +62,22 @@ impl Client {
 
     /// Publish once per change and replay on a new claim, at every node that holds one. Empty clears.
     pub fn set_facade(&mut self, parts: Vec<u8>) {
-        if !Facade::valid_parts(&parts) || parts == self.facade {
+        self.set_exterior(parts, Vec::new());
+    }
+
+    /// Publish both views atomically. An oversized drawing leaves the preview alone.
+    pub fn set_exterior(&mut self, parts: Vec<u8>, mut bytes: Vec<u8>) {
+        if parts.is_empty() || bytes.len() > Facade::EXTERIOR_BYTES {
+            bytes = Vec::new();
+        }
+        if !Facade::valid_parts(&parts) || (parts == self.facade && bytes == self.exterior) {
             return;
         }
         self.facade = parts;
+        self.exterior = bytes;
         for (slot, node) in self.nodes.iter_mut().filter(|(_, node)| node.held.is_some()) {
             node.facade_due = true;
-            node.publish_due(*slot, &self.facade, &mut self.outputs);
+            node.publish_due(*slot, &self.facade, &self.exterior, &mut self.outputs);
         }
     }
 
@@ -89,24 +108,24 @@ impl Client {
             corners.extend(tiles.map(|facade| facade.bounds.min));
         }
         for corner in corners {
-            let facade = match self.preview(corner) {
+            let (facade, detail) = match self.preview(corner) {
                 Some(facade) if self.previews.get(&corner) == Some(&facade) => continue,
                 Some(facade) => {
                     self.previews.insert(corner, facade.clone());
                     facade
                 }
                 None => {
-                    let Some(mut gone) = self.previews.remove(&corner) else { continue };
+                    let Some((mut gone, _)) = self.previews.remove(&corner) else { continue };
                     gone.parts.clear();
-                    gone
+                    (gone, None)
                 }
             };
-            self.outputs.push_back(ClientOutput::Event(ClientEvent::Facade { facade }));
+            self.outputs.push_back(ClientOutput::Event(ClientEvent::Facade { facade, detail }));
         }
     }
 
     /// The preview at this corner, of what the nodes send now and what they said of their tiles.
-    fn preview(&self, corner: Corner) -> Option<Facade> {
+    fn preview(&self, corner: Corner) -> Option<(Facade, Option<[u8; 32]>)> {
         let sent = self.nodes.values().filter_map(|node| Some((node.id, node.facades.get(&corner)?)));
         // Tiles are asked of a district's two nodes alone, and only their word could count.
         let arbiters = self.world.district_nodes(District::of(corner[0], corner[1]));
@@ -121,7 +140,60 @@ impl Client {
         // Both nodes send the same solids, each at its own pace. Whichever is further along is shown, so
         // that losing one of them does not take away detail that is here.
         let further = |other: &&Facade| other.bounds == best.bounds && other.parts.starts_with(&best.parts);
-        words.iter().map(|(_, facade)| *facade).filter(further).max_by_key(|facade| facade.parts.len()).cloned()
+        let longest =
+            words.iter().map(|(_, facade)| *facade).filter(further).max_by_key(|facade| facade.parts.len())?;
+        let detail = self
+            .nodes
+            .values()
+            .filter(|n| n.facades.get(&corner) == Some(longest))
+            .filter_map(|n| Some((self.word_on(n.id, &longest.bounds)?, *n.details.get(&corner)?)))
+            .min_by_key(|(word, _)| *word)
+            .map(|(_, hash)| hash);
+        Some((longest.clone(), detail))
+    }
+
+    /// Ask just one matching live authority. A retry can use the other one.
+    pub fn request_exterior(&mut self, corner: Corner, hash: [u8; 32], retry: bool) {
+        let Some((facade, Some(current))) = self.previews.get(&corner) else { return };
+        if *current != hash {
+            return;
+        }
+        let mut sources = self
+            .nodes
+            .iter()
+            .filter(|(_, n)| {
+                n.details.get(&corner) == Some(&hash)
+                    && n.facades.get(&corner) == Some(facade)
+                    && self.word_on(n.id, &facade.bounds).is_some()
+            })
+            .map(|(&slot, _)| slot);
+        let Some(first) = sources.next() else { return };
+        let node = if retry { sources.next().unwrap_or(first) } else { first };
+        self.nodes.get_mut(&node).unwrap().requested = Some((corner, hash));
+        self.outputs.push_back(ClientOutput::SendNode { node, message: ClientToNode::GetExterior(corner, hash) });
+    }
+
+    pub(super) fn receive_exterior(&mut self, slot: NodeSlot, corner: Corner, bytes: Vec<u8>) {
+        let Some((facade, Some(hash))) = self.previews.get(&corner) else { return };
+        let node = self.nodes.get_mut(&slot).unwrap();
+        if bytes.len() > Facade::EXTERIOR_BYTES
+            || node.requested != Some((corner, *hash))
+            || node.details.get(&corner) != Some(hash)
+            || mv_proto::BlobRef::of(&bytes).is_none_or(|b| b.hash != *hash)
+        {
+            return;
+        }
+        // A retry may have crossed the original reply.
+        for other in self.nodes.values_mut() {
+            if other.requested == Some((corner, *hash)) {
+                other.requested = None;
+            }
+        }
+        self.outputs.push_back(ClientOutput::Event(ClientEvent::Exterior {
+            bounds: facade.bounds,
+            hash: *hash,
+            bytes,
+        }));
     }
 
     /// How much this node's word about a preview in this box counts, if it does. With an empty list
@@ -164,7 +236,18 @@ impl Client {
         for item in items {
             match item {
                 FacadeDelta::Arrival(_) => {}
-                FacadeDelta::Remove(corner) => changed.extend(node.facades.remove(&corner).map(|old| old.bounds)),
+                FacadeDelta::Detail(corner, hash) => {
+                    if node.version >= 2
+                        && let Some(f) = node.facades.get(&corner)
+                    {
+                        node.details.insert(corner, hash);
+                        changed.push(f.bounds);
+                    }
+                }
+                FacadeDelta::Remove(corner) => {
+                    node.details.remove(&corner);
+                    changed.extend(node.facades.remove(&corner).map(|old| old.bounds));
+                }
                 FacadeDelta::Extend(corner, tail) => {
                     let Some(facade) = node.facades.get_mut(&corner) else { continue };
                     if facade.parts.len() == Facade::FAR_BYTES
@@ -199,6 +282,7 @@ impl Client {
                         continue;
                     }
                     changed.push(facade.bounds);
+                    node.details.remove(&corner);
                     changed.extend(node.facades.insert(corner, facade).map(|old| old.bounds));
                 }
             }

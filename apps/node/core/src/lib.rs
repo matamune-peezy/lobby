@@ -281,6 +281,7 @@ struct Place {
 
 /// One signed-in device.
 struct Session {
+    version: u16,
     /// Its name in interest. Mirrors its entry in `Node::members`.
     id: SessionId,
     /// The connection it signed in on.
@@ -473,7 +474,15 @@ impl Node {
                 self.claim(conn, peer, bounds, max_visitors, now);
             }
             (Conn::SignedIn { peer, .. }, ClientToNode::WatchSkyline(radius)) => self.watch_skyline(conn, peer, radius),
-            (Conn::SignedIn { peer, .. }, ClientToNode::PublishFacade(parts)) => self.publish_facade(peer, parts),
+            (Conn::SignedIn { peer, .. }, ClientToNode::PublishFacade(parts)) => {
+                self.publish_facade(peer, parts, Vec::new())
+            }
+            (Conn::SignedIn { peer, .. }, ClientToNode::PublishExterior(parts, bytes)) => {
+                self.publish_facade(peer, parts, bytes)
+            }
+            (Conn::SignedIn { peer, .. }, ClientToNode::GetExterior(key, hash)) => {
+                self.skyline.request(peer, key, hash, now)
+            }
             (Conn::SignedIn { peer, .. }, ClientToNode::Release) => self.release(peer, now),
             (Conn::SignedIn { peer, .. }, ClientToNode::Visit { host }) => self.visit(conn, peer, host, now),
             (Conn::SignedIn { peer, .. }, ClientToNode::Leave { host }) => {
@@ -615,6 +624,7 @@ impl Node {
         self.sessions.insert(
             peer,
             Session {
+                version,
                 id,
                 conn,
                 identity,
@@ -667,6 +677,7 @@ impl Node {
                 first && oldest <= version
             }
             ClientToNode::Route { route, .. } => route < MAX_ROUTES,
+            ClientToNode::PublishExterior(..) | ClientToNode::GetExterior(..) => session.version >= 2,
             _ => true,
         }
     }

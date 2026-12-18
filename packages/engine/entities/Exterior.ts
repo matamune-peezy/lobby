@@ -29,6 +29,8 @@ export class Exterior extends Entity {
   #edges = [0, 0, 0, 1];
   previewSite?: Site;
   owner?: string;
+  // Set only for passive level 2 drawings. False while fading back to the preview.
+  closeDetail?: boolean;
   retained = false;
   description?: PlacedMesh;
   bytes = 0;
@@ -37,6 +39,10 @@ export class Exterior extends Entity {
 
   get site() { return this.#site; }
   get level() { return this.#level; }
+  inCloseRange(distance: number): boolean {
+    return distance <= (this.#level === 2 ? 54 : 50);
+  }
+
   get hasFull() { return !!(this.#layers[2].shapes?.length); }
 
   place(site: Site): void {
@@ -79,6 +85,7 @@ export class Exterior extends Entity {
     layer.shapes = undefined;
     if (layer.start !== layer.end) this.#level = undefined;
     if (level !== 2) return;
+    this.closeDetail = undefined;
     this.description = undefined;
     this.vertices = this.triangles = this.bytes = 0;
     this.retained = false;
@@ -90,11 +97,13 @@ export class Exterior extends Entity {
 
   /** Fall back to a present representation. Hysteresis stops swaying at a
    * threshold from constantly restarting the 190 ms coverage transition. */
-  choose(pixels: number, delta: number, auto: boolean): boolean {
+  choose(pixels: number, delta: number, auto: boolean, distance = Infinity): boolean {
     const previous = this.#level;
     const full = previous === 2 ? 220 : 255;
     const medium = previous !== undefined && previous >= 1 ? 69 : 82;
     let next: Level = !auto || pixels >= full ? 2 : pixels >= medium ? 1 : 0;
+    if (this.description && this.inCloseRange(distance)) next = 2;
+    if (this.closeDetail !== undefined) next = this.closeDetail ? 2 : pixels >= medium ? 1 : 0;
     while (next > 0 && !this.#available(next)) next--;
     while (next < 2 && !this.#available(next)) next++;
     this.#level = next;
@@ -112,6 +121,7 @@ export class Exterior extends Entity {
       this.#layers[i].end = this.#edges[i+1];
       this.#sync(i, this.#layers[i]);
     }
+    if (this.closeDetail === false && this.#edges[2] === 1) this.clear(2);
     return changed;
   }
 

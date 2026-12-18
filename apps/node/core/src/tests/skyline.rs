@@ -92,7 +92,7 @@ fn a_viewer_beyond_the_limit_is_told_that_nothing_more_comes() {
     for i in 0..crate::skyline::READERS {
         let mut name = [0xee; 32];
         name[..8].copy_from_slice(&(i as u64).to_le_bytes());
-        assert!(n.skyline.watch(mv_identity::DevicePublicKey(Bytes32(name)), 32));
+        assert!(n.skyline.watch(mv_identity::DevicePublicKey(Bytes32(name)), 32, NODE_VERSION));
     }
     sign_in(&mut n, &device(2), 2, T0);
     for _ in 0..2 {
@@ -247,4 +247,65 @@ fn a_tile_holds_at_most_its_limit_with_silhouettes_before_detail() {
     assert_eq!(sets, 400, "every silhouette");
     assert!(records[sets..].iter().all(|r| matches!(r, FacadeDelta::Extend(..))));
     assert!(records.len() < 800, "not every detail");
+}
+
+#[test]
+fn detail_is_opt_in_paced_replaced_and_invisible_to_old_readers() {
+    let mut n = node();
+    let at = BlockBounds { min: [12, 12], size: [4, 4], height: 6 };
+    for id in 1..=3 {
+        sign_in(&mut n, &device(id), id.into(), T0);
+    }
+    let nonce = connect(&mut n, 4, T0);
+    n.received(ConnId(4), auth_at(1, &device(4), node_id(), nonce), T0);
+    drain(&mut n);
+    claim(&mut n, 1, at, T0);
+    let parts = [0, 128, 255, 63, 0, 255].to_vec();
+    let bytes = vec![7; mv_proto::Facade::EXTERIOR_BYTES];
+    let hash = *blake3::hash(&bytes).as_bytes();
+    let publish = |bytes| ClientToNode::PublishExterior(parts.clone(), bytes);
+    n.received(ConnId(1), publish(bytes.clone()), T0);
+    for id in 2..=4 {
+        n.received(ConnId(id), ClientToNode::WatchSkyline(4), T0);
+        announce(&mut n, id, [12., 0., 12.], T0);
+    }
+    let now = T0 + 300;
+    n.tick(now);
+    let mut readers = 0;
+    for output in drain(&mut n) {
+        if let NodeOutput::Send { conn, message: NodeToClient::Skyline(batch) } = output {
+            readers += 1;
+            let records = FacadeDelta::batch(&batch).unwrap();
+            assert_eq!(records.contains(&FacadeDelta::Detail(at.min, hash)), conn != ConnId(4));
+        }
+    }
+    assert_eq!(readers, 3);
+    let get = ClientToNode::GetExterior(at.min, hash);
+    n.received(ConnId(1), publish(vec![8; bytes.len() + 1]), now);
+    for id in [2, 2, 3] {
+        n.received(ConnId(id), get.clone(), now);
+    }
+    let sent = |n: &mut Node| {
+        drain(n)
+            .into_iter()
+            .filter(|o| matches!(o, NodeOutput::Send { message: NodeToClient::Exterior(_, b), .. } if b == &bytes))
+            .count()
+    };
+    assert_eq!(sent(&mut n), 1);
+    n.tick(now + 100);
+    assert_eq!(sent(&mut n), 0);
+    n.tick(now + 130);
+    assert_eq!(sent(&mut n), 1);
+    for id in [2, 3] {
+        n.received(ConnId(id), get.clone(), now + 130);
+    }
+    n.tick(now + 400);
+    assert_eq!(sent(&mut n), 0);
+    let tile = mv_proto::SkylineTile::of(at.district());
+    let (etag, _) = tile_of(&mut n, tile, None);
+    n.received(ConnId(1), publish(vec![8; 100]), now + 401);
+    assert_eq!(tile_of(&mut n, tile, Some(&etag)), (etag, None));
+    n.tick(now + 800);
+    assert_eq!(sent(&mut n), 0, "queued drawings expire on replacement");
+    assert_eq!(n.stats().visits, 0);
 }

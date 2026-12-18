@@ -178,7 +178,12 @@ async fn a_plain_web_request_to_a_node_is_told_its_id_its_release_and_the_versio
     // The page for people says the same.
     let answer = ask(node.local_addr(), b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").await;
     assert!(answer.contains(&format!("\nrelease  {RELEASE}\n")), "{answer}");
-    assert!(answer.contains(&format!("\nprotocol {NODE_VERSION}\n")), "{answer}");
+    let range = if NODE_VERSION_OLDEST == NODE_VERSION {
+        String::new()
+    } else {
+        format!(", and from {NODE_VERSION_OLDEST} on")
+    };
+    assert!(answer.contains(&format!("\nprotocol {NODE_VERSION}{range}\n")), "{answer}");
     node.stop().await;
 }
 

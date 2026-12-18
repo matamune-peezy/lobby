@@ -61,7 +61,8 @@ const gone = (pid) => {
 
 test('a reading that passes is no line and what was drawn, or the word that nothing is', async () => {
   const check = createCheck();
-  const { facade, ...drawn } = await check(...reading({ 'main.js': outsideOf('  mesh.box(0, 0.5, 0, 1, 1, 1);') }));
+  const { facade, exterior, ...drawn } = await check(...reading({ 'main.js': outsideOf('  mesh.box(0, 0.5, 0, 1, 1, 1);') }));
+  assert.ok(exterior.length > 0 && exterior.length <= 2048);
   assert.equal(facade.length, 6, 'one checked box is one packed solid');
   // With them, whether the program has an inside, which is whether a host runs its host half.
   assert.deepEqual(Object.keys(drawn), ['errors', 'outside', 'inside']);

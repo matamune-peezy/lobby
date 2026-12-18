@@ -414,6 +414,10 @@ pub struct ClientSpec {
     pub skyline: Option<u8>,
     /// The preview of the block it hosts (`Client::set_facade`), from the time it comes online. Default `None`.
     pub facade: Option<Vec<u8>>,
+    /// Optional compressed drawing to publish with the preview.
+    pub exterior: Vec<u8>,
+    /// A cold viewer approaching this corner requests its drawing when advertised.
+    pub approach: Option<[i32; 2]>,
     /// When it comes online, in milliseconds since the start. `None` means when it is added.
     pub join_at_ms: Option<u64>,
     /// Makes this client another device of the same person as an earlier client.
@@ -484,6 +488,8 @@ impl ClientSpec {
             nodes: None,
             skyline: None,
             facade: None,
+            exterior: Vec::new(),
+            approach: None,
             join_at_ms: None,
             same_person_as: None,
             sees: Sees::Street,

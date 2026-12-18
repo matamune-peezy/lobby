@@ -1096,25 +1096,54 @@ async function skyline(browser, node) {
   await page.evaluate(() => window.mv.world.setQuality('auto'));
   await wait('restoring the horizon', distant);
 
-  await walk(5);
-  await wait('the approach', () => window.mv.entities.blocks.size && window.mv.stage.geometry.size > 6);
+  const countDrawings = () => page.evaluate(() => {
+    window.__details = [];
+    window.mv.engine.network.on('exterior', (_bounds, hash, bytes) => window.__details.push([hash, bytes.length]));
+  });
+  await countDrawings();
+  await walk(54);
+  await wait('the approach', () => window.mv.stage.geometry.size > 6);
+  await page.waitForTimeout(350);
+  check(await page.evaluate(() => !window.__details.length && window.mv.stage.geometry.size <= 36),
+    'a drawing came from outside the close range');
+  await walk(26);
+  await wait('the full street drawing', () => window.__details.length && window.mv.stage.geometry.size > 36);
   await page.waitForTimeout(350);
   const near = await page.evaluate(() => window.mv.stage.geometry.size);
-  check(near > 6 && near <= 36 && await page.evaluate(() => window.mv.outsides.list().length === 1 &&
+  check(near > 36 && await page.evaluate(() => window.mv.outsides.list().length === 1 &&
+    window.__details.length === 1 && window.__details[0][1] <= 2048 &&
     !window.mv.engine.network.visits().size && !window.mv.content.list().length && !window.__sandboxes.made),
     'the approach duplicated a building, started a visit or downloaded a program');
+  await walk(70);
+  await wait('fading back to the preview', () => window.mv.stage.geometry.size <= 36);
+  await walk(5);
+  await wait('reusing the drawing', () => window.mv.stage.geometry.size > 36);
+  check(await page.evaluate(() => window.__details.length === 1), 'returning fetched the same drawing twice');
   await walk(-7);
   await outsideDrawn(page);
   await walk(5);
   await wait('the visit ended', () => !window.mv.content.list().length);
   check(await page.evaluate(() => window.mv.outsides.list().length === 1 && window.mv.outsides.list()[0].vertices > 0),
     'a checked exterior was lost while the claim was listed');
+  await walk(30);
+  await wait('detail after the visit', () => window.mv.stage.geometry.size > 36);
+  await page.waitForTimeout(350);
+  check(await page.evaluate(() => window.mv.stage.geometry.size > 36 && window.__details.length === 1),
+    'a visit reduced the detail in close range or fetched it again');
   await walk(260);
   await wait('back to the silhouette', distant);
+  await page.reload();
+  await wait('the page reopened', () => window.mv && !document.body.classList.contains('loading'));
+  await wait('the silhouette on reload', distant);
+  await countDrawings();
+  await walk(26);
+  await wait('the full exterior from disk', () => window.mv.stage.geometry.size > 36);
+  check(await page.evaluate(() => !window.__details.length && !window.__sandboxes.made),
+    'a reload downloaded the same drawing or ran a program');
   await host.kill();
   await wait('the owner went offline', () => !window.mv.outsides.list().length && !window.mv.stage.geometry.size);
   check(!errors.length && !complaints.length, [...errors, ...complaints].join('\n').slice(0, 800));
-  return `${far} distant solids, ${near} near, one full exterior only on visit, removed on disconnect`;
+  return `${far} distant solids, ${near} near, one full exterior before the visit, removed on disconnect`;
 }
 
 async function cache(browser, node) {

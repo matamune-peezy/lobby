@@ -468,7 +468,7 @@ impl Client {
             node.held = Some(asked.claim);
             node.refused = None;
         }
-        node.publish_due(slot, &self.facade, &mut self.outputs);
+        node.publish_due(slot, &self.facade, &self.exterior, &mut self.outputs);
         let newest = node.asked.is_empty();
         let Some(wanted) = self.wanted else { return };
         if !newest || asked.claim != wanted.claim {

@@ -304,3 +304,44 @@ test('a block that moves while one of another size takes its place keeps its bui
   assert.equal(outsides.list().length, 2);
   assert.ok(outsides.of('one') && outsides.of('two'));
 });
+
+test('the close drawing survives mixed record lengths and stays within both size limits', async () => {
+  const { compressExterior, expandExterior } = await import('../extras/block/ExteriorDetail.ts');
+  const { deflateSync } = await import('node:zlib');
+  const raw = Uint8Array.from([18,22,22,18,74].flatMap((size, kind) => {
+    const record = Array.from({ length: size }, (_, i) => kind + i);
+    record[5] = kind === 4 ? 16 : 0;
+    return record;
+  }));
+  const packed = await compressExterior(raw);
+  assert.deepEqual(await expandExterior(packed), raw);
+  assert.equal(await compressExterior(raw.slice(0, -1)), undefined);
+  assert.equal(await compressExterior(new Uint8Array(513 * 18)), undefined);
+  const noisy = new Uint8Array(512 * 18);
+  for (let i = 0; i < noisy.length; i += 18) crypto.getRandomValues(noisy.subarray(i + 6, i + 18));
+  assert.equal(await compressExterior(noisy), undefined);
+  await assert.rejects(expandExterior(new Uint8Array(2049)), /length/);
+  await assert.rejects(expandExterior(deflateSync(new Uint8Array(512 * 74 + 3))), /Oversized/);
+  await assert.rejects(expandExterior(deflateSync(Uint8Array.of(1, 0, 0, 0, 0, 0, 0, 0))), /length/);
+  await assert.rejects(expandExterior(deflateSync(Uint8Array.of(1, 0, 4, 0, 0, 0, 0, 17))), /shape/);
+});
+
+test('a passive drawing fades back to the preview and releases its full layer', () => {
+  const { world, geometry } = page();
+  const exterior = new Exterior(world, 'passive');
+  exterior.place(site());
+  exterior.shapes(0, [box()]);
+  exterior.shapes(2, [box(), box(1)]);
+  exterior.closeDetail = true;
+  exterior.choose(20, 1, true);
+  assert.equal(geometry.size, 2);
+  assert.equal(exterior.inCloseRange(54), true);
+  exterior.closeDetail = false;
+  exterior.choose(300, .095, true);
+  assert.equal(geometry.size, 3);
+  exterior.choose(300, .1, true);
+  assert.equal(geometry.size, 1);
+  assert.equal(exterior.hasFull, false);
+  assert.equal(exterior.inCloseRange(51), false);
+  assert.equal(exterior.inCloseRange(50), true);
+});

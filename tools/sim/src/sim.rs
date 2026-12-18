@@ -515,6 +515,9 @@ struct SimClient {
     skyline: Option<u8>,
     /// See [`ClientSpec::facade`].
     facade: Option<Vec<u8>>,
+    exterior: Vec<u8>,
+    approach: Option<[i32; 2]>,
+    drawings_received: usize,
     /// The fault [`ClientSpec::keeping_first_nodes`] plants.
     keeps_first_nodes: bool,
     /// The list of nodes it goes by.
@@ -1004,9 +1007,8 @@ impl Sim {
 
     /// From now on the node refuses a connection that offers a version above this one, with
     /// `RejectReason::UnsupportedVersion`, as a node does that was built before that version.
-    /// The refusal is the simulator's: the machine behind it is the one all the nodes run. Since the
-    /// oldest version a client speaks is its newest, a node set below that refuses every client, so this
-    /// shows what the rest of the world does while one node is not yet updated.
+    /// The refusal is the simulator's. The real client retries with older versions down to
+    /// NODE_VERSION_OLDEST. The node core handles every accepted session.
     pub fn set_node_version(&mut self, node: NodeHandle, newest: u16) {
         self.nodes[node.0 as usize].newest = newest;
     }
@@ -1061,6 +1063,9 @@ impl Sim {
             connects_to,
             skyline: spec.skyline,
             facade: spec.facade.clone(),
+            exterior: spec.exterior.clone(),
+            approach: spec.approach,
+            drawings_received: 0,
             keeps_first_nodes: spec.keeps_first_nodes,
             list: KnownList::default(),
             person,
@@ -1886,7 +1891,7 @@ impl Sim {
             core.watch_skyline(cells);
         }
         if let Some(parts) = &client.facade {
-            core.set_facade(parts.clone());
+            core.set_exterior(parts.clone(), client.exterior.clone());
         }
         // In a world with areas which nodes it wants depends on where it stands, which a page tells its
         // client before it connects.
@@ -2759,13 +2764,21 @@ impl Sim {
                 }
                 self.note(b'p', u64::from(c), u64::from(p), &[]);
             }
-            ClientEvent::Facade { facade } => {
-                let previews = &mut self.clients[c as usize].previews;
+            ClientEvent::Facade { facade, detail } => {
+                let client = &mut self.clients[c as usize];
+                if client.approach == Some(facade.bounds.min)
+                    && let Some(hash) = detail
+                    && let Some(core) = client.core.as_mut()
+                {
+                    core.request_exterior(facade.bounds.min, hash, false);
+                }
+                let previews = &mut client.previews;
                 match facade.parts.is_empty() {
                     true => previews.remove(&facade.bounds.min),
                     false => previews.insert(facade.bounds.min, facade.parts.len()),
                 };
             }
+            ClientEvent::Exterior { .. } => self.clients[c as usize].drawings_received += 1,
             ClientEvent::SkylineProgress { .. } | ClientEvent::Crowd { .. } => {}
             // Nobody in the simulation has a name, writes or follows anybody.
             ClientEvent::PeerAbout { .. }
@@ -3359,6 +3372,8 @@ impl Sim {
                     | ClientToNode::Speaks { .. }
                     | ClientToNode::WatchSkyline(_)
                     | ClientToNode::PublishFacade(_)
+                    | ClientToNode::PublishExterior(..)
+                    | ClientToNode::GetExterior(..)
                     | ClientToNode::Rooms(_)
                     | ClientToNode::Following { .. }
                     | ClientToNode::WatchCrowd(_) => P_NODE_OTHER,
@@ -4258,7 +4273,7 @@ impl Sim {
         let rooms = |c: u32| self.clients[c as usize].core.as_ref().map(Client::rooms);
         let (Some(a), Some(b)) = (rooms(a), rooms(b)) else { return false };
         let meet = a.street && b.street || a.block.is_some() && a.block == b.block;
-        !meet && self.nodes.iter().all(|node| node.newest >= NODE_VERSION)
+        !meet && self.nodes.iter().all(|node| node.newest >= mv_proto::NODE_VERSION_OLDEST)
     }
 
     /// How much longer than otherwise client `c` may go on believing what was so: while it takes a
@@ -5012,6 +5027,11 @@ impl ClientRef<'_> {
     /// The previews of buildings it is shown, by the corners of their boxes, with the bytes of each.
     pub fn previews(&self) -> BTreeMap<[i32; 2], usize> {
         self.state().previews.clone()
+    }
+
+    /// Compressed drawings delivered to this viewer.
+    pub fn drawings_received(&self) -> usize {
+        self.state().drawings_received
     }
 
     /// The blocks of others it is shown, sorted by host.

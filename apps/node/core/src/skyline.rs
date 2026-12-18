@@ -18,6 +18,8 @@ const CACHE: usize = 4096;
 pub(super) const READERS: usize = 2048;
 const VIEW: usize = Facade::VIEW;
 const DETAIL: usize = 50;
+const DRAWING_BYTES_PER_SECOND: u64 = 16 * 1024;
+const VIEWER_BYTES_PER_SECOND: u64 = 4 * 1024;
 const RADIUS: i32 = Facade::RADIUS as i32;
 const PAD: i32 = Facade::PAD as i32;
 type Corner = [i32; 2];
@@ -42,6 +44,13 @@ struct Record {
     revision: u64,
     prefix: Vec<u8>,
     extra: Vec<u8>,
+    drawing: Option<Drawing>,
+}
+
+struct Drawing {
+    hash: [u8; 32],
+    announcement: Vec<u8>,
+    bytes: Box<[u8]>,
 }
 
 #[derive(Default)]
@@ -90,10 +99,15 @@ pub(super) struct Skyline {
     due: BTreeSet<(u64, PeerKey)>,
     ready: VecDeque<PeerKey>,
     next: u64,
+    requests: BTreeSet<(u64, PeerKey)>,
+    next_drawing: u64,
 }
 
 #[derive(Default)]
 struct Reader {
+    requested: Option<(u64, Corner, [u8; 32])>,
+    next_drawing: u64,
+    version: u16,
     radius: i32,
     // What the first view shows near the viewer and has yet to be sent once,
     // and how much that was. Whatever comes or changes later is not waited
@@ -150,7 +164,9 @@ impl Reader {
                     continue;
                 }
                 wanted.insert(key);
-                let detail = d <= 25 && detailed < DETAIL && !record.extra.is_empty();
+                let detail = d <= 25
+                    && detailed < DETAIL
+                    && (!record.extra.is_empty() || (self.version >= 2 && record.drawing.is_some()));
                 if detail {
                     detailed += 1;
                 }
@@ -210,11 +226,17 @@ impl Reader {
                     let same = self.sent.get(&key).is_some_and(|&(v, _)| v == record.revision);
                     let prefix = if same { &[][..] } else { &record.prefix };
                     let extra = if detail { &record.extra[..] } else { &[] };
-                    if bytes.len() + prefix.len() + extra.len() > limit {
+                    let announcement = if detail && self.version >= 2 {
+                        record.drawing.as_ref().map_or(&[][..], |d| d.announcement.as_slice())
+                    } else {
+                        &[]
+                    };
+                    if bytes.len() + prefix.len() + extra.len() + announcement.len() > limit {
                         break;
                     }
                     bytes.extend_from_slice(prefix);
                     bytes.extend_from_slice(extra);
+                    bytes.extend_from_slice(announcement);
                     self.sent.insert(key, (record.revision, detail));
                     self.awaited.remove(&key);
                 }
@@ -271,16 +293,32 @@ impl Skyline {
         (etag(entry.revision), body.clone())
     }
 
+    pub(super) fn request(&mut self, peer: PeerKey, key: Corner, hash: [u8; 32], now: u64) {
+        let Some(reader) = self.readers.get_mut(&peer) else { return };
+        if !matches!(reader.sent.get(&key), Some((_, true))) || reader.requested.is_some() {
+            return;
+        }
+        let due = now.max(reader.next_drawing);
+        reader.requested = Some((due, key, hash));
+        self.requests.insert((due, peer));
+    }
+
     pub(super) fn deadline(&self) -> Option<u64> {
+        let drawing = self.requests.first().map(|(due, _)| self.next_drawing.max(*due));
+        self.preview_deadline().into_iter().chain(drawing).min()
+    }
+
+    fn preview_deadline(&self) -> Option<u64> {
         if self.dirty.is_some() { Some(self.next) } else { self.due.first().map(|(t, _)| self.next.max(*t)) }
     }
 
     /// Whether there was room for this reader.
-    pub(super) fn watch(&mut self, peer: PeerKey, radius: u8) -> bool {
+    pub(super) fn watch(&mut self, peer: PeerKey, radius: u8, version: u16) -> bool {
         if self.readers.len() >= READERS && !self.readers.contains_key(&peer) {
             return false;
         }
         let r = self.readers.entry(peer).or_default();
+        r.version = version;
         let radius = i32::from(radius).clamp(1, RADIUS);
         if r.radius != radius {
             r.radius = radius;
@@ -299,6 +337,9 @@ impl Skyline {
     pub(super) fn forget(&mut self, peer: PeerKey) {
         if let Some(r) = self.readers.remove(&peer) {
             self.due.remove(&(r.next, peer));
+            if let Some((due, ..)) = r.requested {
+                self.requests.remove(&(due, peer));
+            }
             self.ready.retain(|key| *key != peer);
         }
     }
@@ -323,7 +364,7 @@ impl Skyline {
         self.tile_changed(key, false);
     }
 
-    fn publish(&mut self, mut facade: Facade) {
+    fn publish(&mut self, mut facade: Facade, bytes: Vec<u8>) {
         let key = facade.bounds.min;
         if facade.parts.is_empty() {
             return self.clear(key);
@@ -343,19 +384,31 @@ impl Skyline {
             Vec::new()
         };
         let prefix = FacadeDelta::Set(facade).encode();
-        if old.is_some_and(|r| r.prefix == prefix && r.extra == extra) {
+        let drawing = (!bytes.is_empty()).then(|| {
+            let hash = *blake3::hash(&bytes).as_bytes();
+            Drawing { hash, announcement: FacadeDelta::Detail(key, hash).encode(), bytes: bytes.into_boxed_slice() }
+        });
+        let same_preview = old.filter(|r| r.prefix == prefix && r.extra == extra);
+        if let Some(previous) = same_preview
+            && previous.drawing.as_ref().map(|d| d.hash) == drawing.as_ref().map(|d| d.hash)
+        {
             return;
         }
+        // HTTP tiles carry only the small preview. Keep the cached body and
+        // its ETag if only the drawing on the live connection changed.
+        let refresh_tile = same_preview.is_none();
         self.revision += 1;
-        let record = Record { revision: self.revision, prefix, extra };
+        let record = Record { revision: self.revision, prefix, extra, drawing };
         self.cells.entry(cell).or_default().records.insert(key, record);
         self.sites.insert(key, cell);
         self.changed(cell);
-        self.tile_changed(key, true);
+        if refresh_tile {
+            self.tile_changed(key, true);
+        }
     }
 
     pub(super) fn tick(&mut self, now: u64) {
-        if self.deadline().is_none_or(|at| at > now) {
+        if self.preview_deadline().is_none_or(|at| at > now) {
             return;
         }
         self.next = now.saturating_add(PERIOD);
@@ -399,16 +452,17 @@ impl Node {
     /// Beyond the limit of readers a viewer gets no previews. It is told that nothing more comes, since it
     /// lets nobody in before every node has said so.
     pub(super) fn watch_skyline(&mut self, conn: ConnId, peer: PeerKey, radius: u8) {
-        if !self.skyline.watch(peer, radius) {
+        if !self.skyline.watch(peer, radius, self.sessions[&peer].version) {
             self.send(conn, NodeToClient::Skyline(FacadeDelta::Arrival(100).encode()));
         }
     }
 
-    pub(super) fn publish_facade(&mut self, peer: PeerKey, parts: Vec<u8>) {
+    pub(super) fn publish_facade(&mut self, peer: PeerKey, parts: Vec<u8>, bytes: Vec<u8>) {
         if let Some(claim) = self.claims.get(&peer)
             && Facade::valid_parts(&parts)
+            && bytes.len() <= Facade::EXTERIOR_BYTES
         {
-            self.skyline.publish(Facade { bounds: claim.bounds, parts });
+            self.skyline.publish(Facade { bounds: claim.bounds, parts }, bytes);
         }
     }
 
@@ -442,6 +496,29 @@ impl Node {
                 self.sending(conn);
                 return Some(NodeOutput::Send { conn, message: NodeToClient::Skyline(bytes) });
             }
+        }
+        // One queued key per reader, never a copy of the data. Pace the
+        // compressed payload after the first packet, even across idle ticks.
+        let now = self.now_ms;
+        while s.next_drawing <= now && s.requests.first().is_some_and(|(due, _)| *due <= now) {
+            let (_, peer) = s.requests.pop_first()?;
+            let r = s.readers.get_mut(&peer)?;
+            let (_, key, hash) = r.requested.take()?;
+            let Some(session) = self.sessions.get(&peer) else { continue };
+            let conn = session.conn;
+            let Some(record) = s.sites.get(&key).and_then(|c| s.cells.get(c)).and_then(|c| c.records.get(&key)) else {
+                continue;
+            };
+            let Some(d) = &record.drawing else { continue };
+            if r.sent.get(&key) != Some(&(record.revision, true)) || hash != d.hash || !writable(conn) {
+                continue;
+            }
+            let cost = (d.bytes.len() as u64 + 16) * 1000;
+            r.next_drawing = now.saturating_add(cost.div_ceil(VIEWER_BYTES_PER_SECOND));
+            s.next_drawing = now.saturating_add(cost.div_ceil(DRAWING_BYTES_PER_SECOND));
+            let message = NodeToClient::Exterior(key, d.bytes.to_vec());
+            self.sending(conn);
+            return Some(NodeOutput::Send { conn, message });
         }
         None
     }

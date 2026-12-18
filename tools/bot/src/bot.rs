@@ -1202,6 +1202,7 @@ impl Driver {
             | ClientEvent::PeerProgram { .. }
             | ClientEvent::SkylineProgress { .. }
             | ClientEvent::Crowd { .. }
+            | ClientEvent::Exterior { .. }
             | ClientEvent::Facade { .. }
             | ClientEvent::BlockSeen { .. }
             | ClientEvent::BlockGone { .. }
@@ -1254,7 +1255,10 @@ impl Driver {
                 return;
             }
             // The content machine has it, and reports what comes of it.
-            ClientEvent::SkylineProgress { .. } | ClientEvent::Facade { .. } | ClientEvent::PeerScene { .. } => return,
+            ClientEvent::SkylineProgress { .. }
+            | ClientEvent::Exterior { .. }
+            | ClientEvent::Facade { .. }
+            | ClientEvent::PeerScene { .. } => return,
             // A bot asks for no crowd.
             ClientEvent::Crowd { .. } => return,
             // A bot runs no block's program, so what one says to it goes nowhere.

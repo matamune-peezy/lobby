@@ -394,7 +394,8 @@ impl ClientOptions {
 /// | `peer-left` | `peer` | remove the peer |
 /// | `skyline-progress` | `node`, `bytes` | the first byte is how many percent of the first neighbourhood this node has delivered: 100 at once from one too old to have previews |
 /// | `crowd` | `whole`, `crowd` | show these people out to the view distance as dots, after [`WebClient::watch_crowd`]: with `whole` they are everybody and whoever is not among them is gone, else they are those near and the others stay as they were. An empty whole one comes when the node that was asked is lost or watching stops: the next node's numbers are its own |
-/// | `facade` | `bounds`, `bytes` | replace the preview at the minimum corner, or remove it if empty |
+/// | `exterior` | `bounds`, `text`, `bytes` | compressed exterior named by text |
+/// | `facade` | `bounds`, `bytes`, `text` | replace the preview at the minimum corner, or remove it if empty. Text names the optional exterior |
 /// | `block-seen` | `peer`, `text`, `bounds` | show the block `peer` hosts, new or changed; `text` is its owner's identity in hex |
 /// | `block-gone` | `peer` | remove the block `peer` hosted |
 /// | `people-inside` | `peer`, `people` | show that so many people are inside the block `peer` hosts: it is empty from its first `block-seen` until this says otherwise |
@@ -1046,6 +1047,26 @@ impl WebClient {
     pub fn watch_crowd(&mut self, radius: u16, now_ms: f64) {
         self.client.watch_crowd(radius);
         self.settle(time(now_ms));
+    }
+
+    /// A checked preview with an optional compressed close drawing.
+    pub fn set_exterior(&mut self, parts: &[u8], bytes: &[u8], now_ms: f64) {
+        self.client.set_exterior(parts.to_vec(), bytes.to_vec());
+        self.settle(time(now_ms));
+    }
+
+    /// Request an advertised exterior after a local cache miss.
+    pub fn request_exterior(&mut self, x: i32, z: i32, name: &str, retry: bool, now_ms: f64) {
+        if let Some(hash) = unhex(name) {
+            self.client.request_exterior([x, z], hash, retry);
+            self.settle(time(now_ms));
+        }
+    }
+
+    /// Check compressed data recalled from the browser's store.
+    pub fn matches_exterior(name: &str, bytes: &[u8]) -> bool {
+        bytes.len() <= mv_proto::Facade::EXTERIOR_BYTES
+            && BlobRef::of(bytes).is_some_and(|b| Some(b.hash) == unhex(name))
     }
 
     /// Cache a checked host preview and publish it on the live claim.
@@ -1837,6 +1858,7 @@ impl WebClient {
             | ClientEvent::PeerProgram { .. }
             | ClientEvent::SkylineProgress { .. }
             | ClientEvent::Crowd { .. }
+            | ClientEvent::Exterior { .. }
             | ClientEvent::Facade { .. }
             | ClientEvent::BlockSeen { .. }
             | ClientEvent::BlockGone { .. }
@@ -2004,9 +2026,15 @@ fn output(output: ClientOutput, claimed: Option<(BlockBounds, u16)>) -> Option<O
             });
             Output { whole, crowd: Some(numbers.collect()), ..Output::new("crowd") }
         }
-        ClientOutput::Event(ClientEvent::Facade { facade }) => {
-            Output { bounds: Some(bounds_numbers(facade.bounds, 0)), bytes: facade.parts, ..Output::new("facade") }
+        ClientOutput::Event(ClientEvent::Exterior { bounds, hash, bytes }) => {
+            Output { bounds: Some(bounds_numbers(bounds, 0)), text: hex(&hash), bytes, ..Output::new("exterior") }
         }
+        ClientOutput::Event(ClientEvent::Facade { facade, detail }) => Output {
+            text: detail.map_or_else(String::new, |hash| hex(&hash)),
+            bounds: Some(bounds_numbers(facade.bounds, 0)),
+            bytes: facade.parts,
+            ..Output::new("facade")
+        },
         ClientOutput::Event(ClientEvent::BlockSeen { block }) => Output {
             text: hex(block.owner.as_bytes()),
             bounds: Some(bounds_numbers(block.bounds, block.max_visitors)),

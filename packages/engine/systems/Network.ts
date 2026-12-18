@@ -233,7 +233,9 @@ export interface NetworkEvents {
    * numbers of `blockSeen`, and `parts` is the whole preview (extras/block/FacadePreview), or empty when there is
    * none any more.
    */
-  facade: [bounds: Int32Array, parts: Uint8Array];
+  facade: [bounds: Int32Array, parts: Uint8Array, detail: string];
+  /** A requested compressed drawing. Only the current preview's hash can answer. */
+  exterior: [bounds: Int32Array, hash: string, bytes: Uint8Array];
   /**
    * The node with this id has sent `percent` of the previews around the place where the visitor arrived. One
    * too old to have any says 100 as soon as it is signed in to. It starts again after `nodeLost`.
@@ -1100,9 +1102,9 @@ export class Network extends System<NetworkEvents> {
    * held; nothing has changed then. The scene does not depend on the claim: it can be set before the
    * block is live and stays in force while the block is suspended.
    */
-  setScene(manifest: Uint8Array, blobs: Uint8Array[], facade: Uint8Array = new Uint8Array()): string {
+  setScene(manifest: Uint8Array, blobs: Uint8Array[], facade: Uint8Array = new Uint8Array(), exterior: Uint8Array = new Uint8Array()): string {
     const name = this.#machine().set_scene(manifest, blobs, Date.now());
-    this.#machine().set_facade(facade, Date.now());
+    this.#machine().set_exterior(facade, exterior, Date.now());
     this.#pump();
     return name;
   }
@@ -1110,6 +1112,11 @@ export class Network extends System<NetworkEvents> {
   /** Has one node tell of the people on the street out to `metres` from now on (`crowd`), or of nobody with 0. */
   watchCrowd(metres: number): void {
     this.#machine().watch_crowd(Math.max(0, Math.min(65535, Math.round(metres))), Date.now());
+    this.#pump();
+  }
+
+  requestExterior(x: number, z: number, hash: string, retry: boolean): void {
+    this.#machine().request_exterior(x, z, hash, retry, Date.now());
     this.#pump();
   }
 
@@ -1557,7 +1564,10 @@ export class Network extends System<NetworkEvents> {
           this.emit('skylineProgress', this.#nodes[output.node]?.address.id ?? '', output.bytes[0]);
           break;
         case 'facade':
-          if (output.bounds) this.emit('facade', output.bounds, output.bytes);
+          if (output.bounds) this.emit('facade', output.bounds, output.bytes, output.text);
+          break;
+        case 'exterior':
+          if (output.bounds) this.emit('exterior', output.bounds, output.text, output.bytes);
           break;
         case 'crowd': {
           // Nine numbers for each person: the node's number, where their feet are, their velocity and two bytes of colour.

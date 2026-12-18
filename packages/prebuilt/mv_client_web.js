@@ -128,7 +128,8 @@ if (Symbol.dispose) ClientOptions.prototype[Symbol.dispose] = ClientOptions.prot
  * | `peer-left` | `peer` | remove the peer |
  * | `skyline-progress` | `node`, `bytes` | the first byte is how many percent of the first neighbourhood this node has delivered: 100 at once from one too old to have previews |
  * | `crowd` | `whole`, `crowd` | show these people out to the view distance as dots, after [`WebClient::watch_crowd`]: with `whole` they are everybody and whoever is not among them is gone, else they are those near and the others stay as they were. An empty whole one comes when the node that was asked is lost or watching stops: the next node's numbers are its own |
- * | `facade` | `bounds`, `bytes` | replace the preview at the minimum corner, or remove it if empty |
+ * | `exterior` | `bounds`, `text`, `bytes` | compressed exterior named by text |
+ * | `facade` | `bounds`, `bytes`, `text` | replace the preview at the minimum corner, or remove it if empty. Text names the optional exterior |
  * | `block-seen` | `peer`, `text`, `bounds` | show the block `peer` hosts, new or changed; `text` is its owner's identity in hex |
  * | `block-gone` | `peer` | remove the block `peer` hosted |
  * | `people-inside` | `peer`, `people` | show that so many people are inside the block `peer` hosts: it is empty from its first `block-seen` until this says otherwise |
@@ -916,6 +917,27 @@ export class WebClient {
         wasm.webclient_link_signal(this.__wbg_ptr, ptr0, len0, ptr1, len1, val3);
     }
     /**
+     * Check compressed data recalled from the browser's store.
+     * @param {string} name
+     * @param {Uint8Array | number[]} bytes
+     * @returns {boolean}
+     */
+    static matches_exterior(name, bytes) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.webclient_matches_exterior(ptr0, len0, ptr1, len1);
+        return ret !== 0;
+    }
+    /**
      * Makes a tab's client for the identity `root_seed` names, on a device key made from
      * `device_seed`. Both are 32 secret random bytes. The same root seed is always the same
      * person; each tab should use its own device seed.
@@ -1213,6 +1235,23 @@ export class WebClient {
         wasm.webclient_release(this.__wbg_ptr, now_ms);
     }
     /**
+     * Request an advertised exterior after a local cache miss.
+     * @param {number} x
+     * @param {number} z
+     * @param {string} name
+     * @param {boolean} retry
+     * @param {number} now_ms
+     */
+    request_exterior(x, z, name, retry, now_ms) {
+        const val2 = +x;
+        const val3 = +z;
+        const val4 = +retry;
+        const val5 = +now_ms;
+        const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.webclient_request_exterior(this.__wbg_ptr, val2, val3, ptr0, len0, val4, val5);
+    }
+    /**
      * Writes something to everybody who sees the same room as the person. Returns `sent`, or why nothing
      * was: `too-fast` or `bad-length`, which is none or more than `mv_proto::MAX_SAY_LEN` bytes of UTF-8,
      * 1,000. Poll the outputs afterwards.
@@ -1334,6 +1373,27 @@ export class WebClient {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.webclient_set_about(this.__wbg_ptr, ptr0, len0, val2);
         return ret !== 0;
+    }
+    /**
+     * A checked preview with an optional compressed close drawing.
+     * @param {Uint8Array | number[]} parts
+     * @param {Uint8Array | number[]} bytes
+     * @param {number} now_ms
+     */
+    set_exterior(parts, bytes, now_ms) {
+        const val3 = +now_ms;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passArray8ToWasm0(parts, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.webclient_set_exterior(this.__wbg_ptr, ptr0, len0, ptr1, len1, val3);
     }
     /**
      * Cache a checked host preview and publish it on the live claim.

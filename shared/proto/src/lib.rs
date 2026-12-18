@@ -97,7 +97,7 @@ pub const RELEASE: u32 = 1;
 /// offered it, and rejects the rest with [`RejectReason::UnsupportedVersion`]. A client that is so
 /// rejected connects again and offers one version lower, down to its own oldest, and begins with its
 /// newest again on the next connection. So nodes and clients are updated in any order.
-pub const NODE_VERSION: u16 = 1;
+pub const NODE_VERSION: u16 = 2;
 /// The oldest version of what a client and a node say to each other that is still spoken. See
 /// [`NODE_VERSION`].
 pub const NODE_VERSION_OLDEST: u16 = 1;
@@ -442,6 +442,9 @@ pub enum NodeToClient {
         #[serde(with = "crate::relay::short_frame")]
         frame: RelayFrame,
     },
+    /// Version 2. The compressed shape records requested at this corner. Verify
+    /// their name against the current announcement before inflating or drawing.
+    Exterior([i32; 2], Vec<u8>),
 }
 
 /// Where a friend is. See [`NodeToClient::Friends`].
@@ -711,6 +714,19 @@ pub enum ClientToNode {
         #[serde(with = "crate::relay::short_frame")]
         frame: RelayFrame,
     },
+    /// Version 2. Replace the claim's preview and close drawing together.
+    /// The first field is as in PublishFacade. The second is the checked exterior
+    /// shape stream (mv_mesh::shapes) in columns, zlib compressed, at most
+    /// [`Facade::EXTERIOR_BYTES`]. Inflate to at most 37 KiB plus two bytes:
+    /// the shape count (1..=512, little-endian u16), then byte zero of each
+    /// record in order, then byte one, and so on, skipping records shorter
+    /// than the column. The kind and point count columns determine lengths.
+    /// Nodes never inflate it. Viewers check shapes against the claim before use.
+    /// PublishFacade alone replaces both and withdraws any previous drawing.
+    PublishExterior(Vec<u8>, Vec<u8>),
+    /// Version 2. Request a drawing advertised by [`FacadeDelta::Detail`] on
+    /// this connection. Best effort, one pending corner per viewer, no visit.
+    GetExterior([i32; 2], [u8; 32]),
 }
 
 /// Which rooms a peer is in: the street, the inside of one block, both or neither.
@@ -1750,7 +1766,10 @@ mod tests {
         assert_eq!(NodeToClient::Alive.encode(), [17]);
         assert_eq!(NodeToClient::decode(&[17]), Ok(NodeToClient::Alive));
         assert_eq!(NodeToClient::Skyline(vec![]).encode(), [18, 0]);
-        assert_eq!(NodeToClient::decode(&[23]), Err(DecodeError::Malformed));
+        let exterior = NodeToClient::Exterior([i32::MIN, i32::MAX], vec![1; Facade::EXTERIOR_BYTES]);
+        assert_eq!(exterior.encode()[0], 23);
+        assert_eq!(NodeToClient::decode(&exterior.encode()), Ok(exterior));
+        assert_eq!(NodeToClient::decode(&[24]), Err(DecodeError::Malformed));
 
         assert_eq!(ClientToNode::Leave { host: peer }.encode()[0], 7);
         let speaks = ClientToNode::Speaks { version: 3, oldest: 1 };
@@ -1758,7 +1777,13 @@ mod tests {
         assert_eq!(ClientToNode::decode(&speaks.encode()), Ok(speaks));
         assert_eq!(ClientToNode::WatchSkyline(32).encode(), [10, 32]);
         assert_eq!(ClientToNode::PublishFacade(vec![]).encode(), [11, 0]);
-        assert_eq!(ClientToNode::decode(&[17]), Err(DecodeError::Malformed));
+        let publish = ClientToNode::PublishExterior(vec![1; Facade::MAX_BYTES], vec![2; Facade::EXTERIOR_BYTES]);
+        assert_eq!(publish.encode()[0], 17);
+        assert_eq!(ClientToNode::decode(&publish.encode()), Ok(publish));
+        let request = ClientToNode::GetExterior([0, 0], [3; 32]);
+        assert_eq!(request.encode()[0], 18);
+        assert_eq!(ClientToNode::decode(&request.encode()), Ok(request));
+        assert_eq!(ClientToNode::decode(&[19]), Err(DecodeError::Malformed));
 
         let refused = |reason| NodeToClient::VisitRefused { host: peer, reason }.encode().last().copied();
         assert_eq!(refused(VisitRefusal::Full), Some(2));
@@ -1769,11 +1794,11 @@ mod tests {
     fn watching_a_crowd_and_a_crowd_keep_their_indices() {
         assert_eq!(ClientToNode::WatchCrowd(1000).encode()[0], 14);
         assert_eq!(ClientToNode::decode(&ClientToNode::WatchCrowd(350).encode()), Ok(ClientToNode::WatchCrowd(350)));
-        assert_eq!(ClientToNode::decode(&[17]), Err(DecodeError::Malformed));
+        assert_eq!(ClientToNode::decode(&[19]), Err(DecodeError::Malformed));
         let crowd = NodeToClient::Crowd(Crowd { anchor: [0, 0], whole: true, people: vec![] });
         assert_eq!(crowd.encode(), [21, 0, 0, 1, 0]);
         assert_eq!(NodeToClient::decode(&crowd.encode()), Ok(crowd));
-        assert_eq!(NodeToClient::decode(&[23]), Err(DecodeError::Malformed));
+        assert_eq!(NodeToClient::decode(&[24]), Err(DecodeError::Malformed));
     }
 
     #[test]
@@ -1813,13 +1838,13 @@ mod tests {
         let inside = NodeToClient::Inside { blocks: vec![BlockCount { host, people: 5 }] };
         assert_eq!((inside.encode()[..2].to_vec(), inside.encode().len()), (vec![19, 1], 36));
         assert_eq!(NodeToClient::decode(&inside.encode()), Ok(inside));
-        assert_eq!(NodeToClient::decode(&[23]), Err(DecodeError::Malformed));
+        assert_eq!(NodeToClient::decode(&[24]), Err(DecodeError::Malformed));
 
         assert_eq!(ClientToNode::Rooms(Rooms::STREET).encode(), [12, 1, 0]);
         let rooms = ClientToNode::Rooms(Rooms { street: false, block: Some(host) });
         assert_eq!((rooms.encode()[..3].to_vec(), rooms.encode().len()), (vec![12, 0, 1], 36));
         assert_eq!(ClientToNode::decode(&rooms.encode()), Ok(rooms));
-        assert_eq!(ClientToNode::decode(&[17]), Err(DecodeError::Malformed));
+        assert_eq!(ClientToNode::decode(&[19]), Err(DecodeError::Malformed));
     }
 
     #[test]

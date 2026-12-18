@@ -11,7 +11,7 @@ export interface Shape {
 /** Pass only a private, fixed buffer taken from the sandbox. */
 export function readShapes(bytes: Uint8Array, size: number[]) {
   if (bytes.byteLength > 512 * 74 || !(bytes.buffer instanceof ArrayBuffer) ||
-      size.length !== 3 || !size.every(n => Number.isInteger(n) && n > 0 && n <= 64)) {
+      size.length !== 3 || !size.every((n,i) => Number.isInteger(n) && n > 0 && n <= (i === 1 ? 64 : 232))) {
     throw Error('Invalid exterior input');
   }
   const triangles = checkShapes(bytes, size[0], size[1], size[2]);

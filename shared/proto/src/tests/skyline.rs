@@ -65,7 +65,8 @@ fn a_tiles_body_holds_silhouettes_and_detail_only() {
     body.extend(extend.encode());
     assert_eq!(FacadeDelta::tile(&body), Some(vec![set, extend]));
     assert_eq!(FacadeDelta::tile(&[]), Some(vec![]));
-    for other in [FacadeDelta::Remove(bounds.min), FacadeDelta::Arrival(100)] {
+    for other in [FacadeDelta::Remove(bounds.min), FacadeDelta::Arrival(100), FacadeDelta::Detail(bounds.min, [1; 32])]
+    {
         let mut with = body.clone();
         with.extend(other.encode());
         assert_eq!(FacadeDelta::tile(&with), None);

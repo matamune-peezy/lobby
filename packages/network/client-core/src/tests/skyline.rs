@@ -37,13 +37,13 @@ fn send(client: &mut Client, slot: NodeSlot, items: &[FacadeDelta]) -> Vec<Clien
 }
 
 fn told(facade: Facade) -> Vec<ClientOutput> {
-    vec![event(ClientEvent::Facade { facade })]
+    vec![event(ClientEvent::Facade { facade, detail: None })]
 }
 
 /// The previews among these outputs, as the number of solids in each.
 fn previews(outputs: &[ClientOutput]) -> Vec<(BlockBounds, usize)> {
     let preview = |output: &ClientOutput| match output {
-        ClientOutput::Event(ClientEvent::Facade { facade }) => Some((facade.bounds, facade.parts.len() / 6)),
+        ClientOutput::Event(ClientEvent::Facade { facade, .. }) => Some((facade.bounds, facade.parts.len() / 6)),
         _ => None,
     };
     outputs.iter().filter_map(preview).collect()
@@ -245,4 +245,62 @@ fn a_block_the_first_node_lists_stands_in_the_way_of_the_seconds_previews() {
     let mut gone = previews(&drain(&mut c));
     gone.sort_by_key(|(bounds, _)| bounds.min);
     assert_eq!(gone, [(bounds, 0), (other, 0)]);
+}
+
+#[test]
+fn only_a_requested_drawing_from_a_matching_node_can_refine_the_current_preview() {
+    let bounds = bounds_between(N0, N1, 0);
+    let mut c = watcher(&[N0, N1], bounds);
+    let bytes = vec![5; 2048];
+    let hash = mv_proto::BlobRef::of(&bytes).unwrap().hash;
+    let get = |node| ClientOutput::SendNode { node, message: ClientToNode::GetExterior(bounds.min, hash) };
+    for node in [N0, N1] {
+        send(&mut c, node, &[set(bounds, 1), FacadeDelta::Detail(bounds.min, hash)]);
+    }
+    let answer = NodeToClient::Exterior(bounds.min, bytes.clone());
+    c.node_received(N0, answer.clone(), T);
+    assert!(drain(&mut c).is_empty());
+    c.request_exterior(bounds.min, hash, false);
+    assert_eq!(drain(&mut c), [get(N0)]);
+    c.node_received(N1, answer.clone(), T);
+    c.node_received(N0, NodeToClient::Exterior(bounds.min, vec![4; 2048]), T);
+    assert!(drain(&mut c).is_empty());
+    c.request_exterior(bounds.min, hash, true);
+    assert_eq!(drain(&mut c), [get(N1)]);
+    c.node_received(N1, answer.clone(), T);
+    assert_eq!(drain(&mut c), [event(ClientEvent::Exterior { bounds, hash, bytes })]);
+    c.node_received(N0, answer.clone(), T);
+    assert!(drain(&mut c).is_empty());
+    c.request_exterior(bounds.min, hash, false);
+    assert_eq!(drain(&mut c), [get(N0)]);
+    for node in [N0, N1] {
+        send(&mut c, node, &[set(bounds, 1)]);
+    }
+    c.node_received(N0, answer, T);
+    c.request_exterior(bounds.min, hash, false);
+    assert!(drain(&mut c).is_empty());
+}
+
+#[test]
+fn a_host_sends_only_the_preview_at_an_older_node() {
+    let mut c = client(1);
+    c.set_world(World::plain(world_of_three()));
+    let bounds = bounds_between(N0, N1, 0);
+    c.offers.insert(challenge(N0).0, 1);
+    for slot in [N0, N1, N2] {
+        welcome(&mut c, slot, PARAMS, T);
+    }
+    c.set_exterior(SOLID.to_vec(), vec![5; 2048]);
+    c.claim(bounds, 4, T);
+    drain(&mut c);
+    c.node_received(N1, NodeToClient::Claimed { bounds }, T);
+    let out = drain(&mut c);
+    c.node_received(N0, NodeToClient::Claimed { bounds }, T);
+    assert_eq!(published(&drain(&mut c), &SOLID), [N0]);
+    assert!(out.contains(&ClientOutput::SendNode {
+        node: N1,
+        message: ClientToNode::PublishExterior(SOLID.to_vec(), vec![5; 2048])
+    }));
+    c.set_exterior(SOLID.to_vec(), vec![5; 2049]);
+    assert_eq!(published(&drain(&mut c), &SOLID), [N0, N1]);
 }

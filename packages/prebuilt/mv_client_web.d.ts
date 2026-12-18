@@ -87,7 +87,8 @@ export class ClientOptions {
  * | `peer-left` | `peer` | remove the peer |
  * | `skyline-progress` | `node`, `bytes` | the first byte is how many percent of the first neighbourhood this node has delivered: 100 at once from one too old to have previews |
  * | `crowd` | `whole`, `crowd` | show these people out to the view distance as dots, after [`WebClient::watch_crowd`]: with `whole` they are everybody and whoever is not among them is gone, else they are those near and the others stay as they were. An empty whole one comes when the node that was asked is lost or watching stops: the next node's numbers are its own |
- * | `facade` | `bounds`, `bytes` | replace the preview at the minimum corner, or remove it if empty |
+ * | `exterior` | `bounds`, `text`, `bytes` | compressed exterior named by text |
+ * | `facade` | `bounds`, `bytes`, `text` | replace the preview at the minimum corner, or remove it if empty. Text names the optional exterior |
  * | `block-seen` | `peer`, `text`, `bounds` | show the block `peer` hosts, new or changed; `text` is its owner's identity in hex |
  * | `block-gone` | `peer` | remove the block `peer` hosted |
  * | `people-inside` | `peer`, `people` | show that so many people are inside the block `peer` hosts: it is empty from its first `block-seen` until this says otherwise |
@@ -462,6 +463,10 @@ export class WebClient {
      */
     link_signal(peer: string, payload: Uint8Array | number[], now_ms: number): void;
     /**
+     * Check compressed data recalled from the browser's store.
+     */
+    static matches_exterior(name: string, bytes: Uint8Array | number[]): boolean;
+    /**
      * Makes a tab's client for the identity `root_seed` names, on a device key made from
      * `device_seed`. Both are 32 secret random bytes. The same root seed is always the same
      * person; each tab should use its own device seed.
@@ -563,6 +568,10 @@ export class WebClient {
      */
     release(now_ms: number): void;
     /**
+     * Request an advertised exterior after a local cache miss.
+     */
+    request_exterior(x: number, z: number, name: string, retry: boolean, now_ms: number): void;
+    /**
      * Writes something to everybody who sees the same room as the person. Returns `sent`, or why nothing
      * was: `too-fast` or `bad-length`, which is none or more than `mv_proto::MAX_SAY_LEN` bytes of UTF-8,
      * 1,000. Poll the outputs afterwards.
@@ -614,6 +623,10 @@ export class WebClient {
      * there are more than `mv_proto::MAX_ABOUT_LEN` of them, 2,048. Poll the outputs afterwards.
      */
     set_about(statement: Uint8Array | number[], now_ms: number): boolean;
+    /**
+     * A checked preview with an optional compressed close drawing.
+     */
+    set_exterior(parts: Uint8Array | number[], bytes: Uint8Array | number[], now_ms: number): void;
     /**
      * Cache a checked host preview and publish it on the live claim.
      */
@@ -929,6 +942,7 @@ export interface InitOutput {
     readonly webclient_link_opened: (a: number, b: number, c: number, d: number) => void;
     readonly webclient_link_reliable: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly webclient_link_signal: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly webclient_matches_exterior: (a: number, b: number, c: number, d: number) => number;
     readonly webclient_new: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly webclient_next_deadline: (a: number) => [number, number];
     readonly webclient_node_connected: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -949,12 +963,14 @@ export interface InitOutput {
     readonly webclient_relay_start: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly webclient_relay_voice: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly webclient_release: (a: number, b: number) => void;
+    readonly webclient_request_exterior: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly webclient_say: (a: number, b: number, c: number, d: number) => [number, number];
     readonly webclient_says_empty: (a: number, b: number, c: number) => number;
     readonly webclient_scene: (a: number, b: number, c: number) => number;
     readonly webclient_scenes_sent: (a: number) => number;
     readonly webclient_send_program: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly webclient_set_about: (a: number, b: number, c: number, d: number) => number;
+    readonly webclient_set_exterior: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly webclient_set_facade: (a: number, b: number, c: number, d: number) => void;
     readonly webclient_set_following: (a: number, b: number, c: number, d: number) => void;
     readonly webclient_set_inside: (a: number, b: number, c: number, d: number) => void;

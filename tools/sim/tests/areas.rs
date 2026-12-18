@@ -251,3 +251,22 @@ fn previews_of_far_areas_come_over_http_from_the_nodes_that_hold_them_without_a_
     let fetches = report.traffic.tile_fetches.max * report.window_ms as f64 / 1000.0;
     assert!(fetches >= 4.0, "{report}");
 }
+
+#[test]
+fn a_nearby_viewer_fetches_one_drawing_across_two_nodes_without_visiting() {
+    let (mut sim, _) = two_areas(19);
+    let bounds = BlockBounds { min: [1300, 600], size: [24, 24], height: 30 };
+    let mut host = ClientSpec::at([1312., 0., 612.]).hosting(bounds).publishing([0, 128, 255, 63, 0, 255].repeat(36));
+    host.exterior = vec![8; 2048];
+    sim.add_client(host);
+    let mut cold = ClientSpec::at([1270., 0., 612.]).watching_skyline(16);
+    let distant = sim.add_client(ClientSpec::at([1450., 0., 612.]).watching_skyline(16));
+    cold.approach = Some(bounds.min);
+    let viewer = sim.add_client(cold);
+    sim.run_until(15_000);
+    assert_clean(&sim.report());
+    assert!(sim.client(distant).previews().contains_key(&bounds.min));
+    assert_eq!(sim.client(distant).drawings_received(), 0);
+    assert_eq!(sim.client(viewer).drawings_received(), 1);
+    assert!(sim.client(viewer).visits().is_empty());
+}

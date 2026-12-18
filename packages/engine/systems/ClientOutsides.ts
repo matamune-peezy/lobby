@@ -29,7 +29,9 @@ export class ClientOutsides extends System {
   #skyline?: ClientSkyline;
 
   init(options: WorldOptions): void {
-    if (!options.safemode) this.#skyline = new ClientSkyline(this.world);
+    if (options.safemode && !options.forgetOutsides) return;
+    const skyline = new ClientSkyline(this.world, options.forgetOutsides);
+    if (!options.safemode) this.#skyline = skyline;
   }
 
   start(): void {
@@ -71,6 +73,7 @@ export class ClientOutsides extends System {
   withdraw(host: string): void {
     const exterior = this.#exteriors.get(host);
     if (!exterior) return;
+    if (exterior.closeDetail !== undefined) exterior.clear(2);
     exterior.previewSite = undefined;
     exterior.clear(0);
     exterior.clear(1);
@@ -154,6 +157,7 @@ export class ClientOutsides extends System {
   /** Called by the stage once the view is final. */
   prepare(view: PerspectiveCamera, height: number, delta: number, auto = true): boolean {
     const eye = view.getWorldPosition(this.#eye);
+    this.#skyline?.prepare(view, eye, this.#exteriors);
     if (this.#trim) {
       this.#trim = false;
       const kept = [...this.#exteriors.values()].filter(item => item.retained);
@@ -175,10 +179,11 @@ export class ClientOutsides extends System {
       const distance = exterior.bounds.distanceToPoint(eye);
       if (distance > this.world.graphics.viewDistance) {
         if (exterior.hide()) changed = true;
+        if (exterior.closeDetail !== undefined) exterior.clear(2);
         continue;
       }
       const pixels = focal * span / Math.max(.01, distance);
-      if (exterior.choose(pixels, delta, auto)) changed = true;
+      if (exterior.choose(pixels, delta, auto, distance)) changed = true;
     }
     return changed;
   }

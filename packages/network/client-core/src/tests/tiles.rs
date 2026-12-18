@@ -64,7 +64,7 @@ fn fetched_at(client: &mut Client, now: u64) -> Vec<(NodeId, SkylineTile, Option
 /// The previews among these outputs, as their boxes and the number of solids in each.
 fn previews(outputs: &[ClientOutput]) -> Vec<(BlockBounds, usize)> {
     let preview = |output: &ClientOutput| match output {
-        ClientOutput::Event(ClientEvent::Facade { facade }) => Some((facade.bounds, facade.parts.len() / 6)),
+        ClientOutput::Event(ClientEvent::Facade { facade, .. }) => Some((facade.bounds, facade.parts.len() / 6)),
         _ => None,
     };
     outputs.iter().filter_map(preview).collect()
