@@ -1089,6 +1089,8 @@ async function auras(browser, node) {
   check(await page.evaluate(() => !window.glow.visible && document.getElementById('load-map').hidden), 'a distant aura or the diagnostics appeared');
   await move(25, 14);
   await wait(() => window.glow.visible && window.glow.geometry.instanceCount === 2);
+  check(await page.evaluate(() => !mv.world.blockOutlines && [...mv.entities.blocks.values()].every(b => !b.object.visible)),
+    'the loading auras need to work with the boxes hidden');
   await page.waitForTimeout(900);
   if (shots) await page.screenshot({ path: join(shots, 'auras.png') });
   const version = () => page.evaluate(() => window.glow.geometry.attributes.aura.version);
@@ -3335,7 +3337,11 @@ async function tablet(browser, node) {
   await page.keyboard.press('Enter');
   check(await page.isVisible('#settings'), 'keyboard could not reach Settings');
   await settled(page);
+  check(await page.evaluate(() => !mv.world.blockOutlines &&
+    document.querySelector('[data-outlines=off]').getAttribute('aria-pressed') === 'true'), 'block outlines started on');
   await shot(page, 'settings');
+  await page.click('[data-outlines=on]');
+  check(await page.evaluate(() => mv.world.blockOutlines && localStorage.getItem('lobby.outlines') === 'on'), 'outlines did not turn on');
   await page.focus('#volume');
   await page.keyboard.press('ArrowLeft');
   check(await page.evaluate(() => Math.abs(window.mv.engine.audio.voice.gain.value - .99) < .001), 'the slider does not set how loud voices are');
@@ -3370,6 +3376,9 @@ async function tablet(browser, node) {
   check(await page.isVisible('#hud') && !await menu.isVisible(), 'diagnostics not visible');
   await page.keyboard.press('i');
   check(!await page.isVisible('#hud'), 'diagnostics shortcut');
+  await page.reload();
+  await page.waitForFunction(() => window.mv?.world.blockOutlines &&
+    document.querySelector('[data-outlines=on]').getAttribute('aria-pressed') === 'true');
   await context.close();
   const phone = await openPage(browser, node, { phone: true });
   const p = phone.page;

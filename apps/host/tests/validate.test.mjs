@@ -70,13 +70,15 @@ test('the block folders of the repository pass, each with the counts of its outs
   }
 });
 
-test('validate explains the preview fallback without failing a valid block', async (t) => {
+test('validate refuses a drawing above the compressed limit and says how much to remove', async (t) => {
   const result = await validate(t, { 'main.js': outsideOf(`
     for (let i = 0; i < 512; i++) {
       mesh.box(block.random() * 8 - 4, block.random() * 2 + 1, block.random() * 8 - 4, 1, 1, 1, Math.floor(block.random() * 0x1000000));
     }`) });
-  assert.deepEqual([result.status, result.err], [0, ''], result.out);
-  assert.match(result.out, /Compressed exterior is \d+ bytes, over the 2048-byte limit\. Nodes can only share the preview/);
+  assert.deepEqual([result.status, result.err], [1, ''], result.out);
+  assert.equal(result.lines[0], 'outside: REFUSED after building (exterior-size)');
+  const [, size, excess] = /Compressed exterior is (\d+) bytes, over the 2048-byte limit\. Reduce it by at least (\d+) bytes/.exec(result.out);
+  assert.equal(Number(size) - Number(excess), 2048);
 });
 
 test('a program that draws is ok, with its counts, its reach and what its main file exports', async (t) => {
@@ -87,7 +89,7 @@ test('a program that draws is ok, with its counts, its reach and what its main f
   assert.deepEqual([drawn.lines[0], drawn.lines[2], ...drawn.lines.slice(4)], [
     'outside: ok',
     '  reaches 1 x 1 x 1 m of its 10 x 4 x 10 m box',
-    'program: 1 file, 73 bytes; main.js exports outside',
+    'program: 2 files, 99 bytes; main.js exports outside',
     '  main.js exports no init: the block has no inside',
   ]);
 
@@ -98,7 +100,7 @@ test('a program that draws is ok, with its counts, its reach and what its main f
     'parts/lamp.js': 'export function lamp(mesh) {\n  mesh.box(0, 0.5, 0, 1, 1, 1);\n}\n',
   });
   assert.equal(both.status, 0, both.out);
-  assert.match(both.lines[4], /^program: 2 files, \d+ bytes; main\.js exports outside and init$/);
+  assert.match(both.lines[4], /^program: 3 files, \d+ bytes; main\.js exports outside and init$/);
   assert.deepEqual(both.lines.slice(5), [
     '  this check runs the outside alone: init, enter, frame and leave were not run',
     '  log: drawing 1',
@@ -111,7 +113,7 @@ test('a program with an inside and no outside is said to draw none, and passes',
   assert.deepEqual([none.status, none.err, none.lines], [0, '', [
     'outside: none',
     '  main.js exports no outside: the block has no look from the street',
-    'program: 1 file, 26 bytes; main.js exports init',
+    'program: 2 files, 52 bytes; main.js exports init',
     '  this check runs the outside alone: init, enter, frame and leave were not run',
   ]]);
 });

@@ -28,7 +28,7 @@ function reading(files, size = [10, 4, 10]) {
   for (const [path, text] of Object.entries(files)) given.set(path, bytesOf(text));
   const read = format.load(given);
   assert.deepEqual(read.errors, []);
-  given.delete('block.json');
+  if (!read.files.includes('block.json')) given.delete('block.json');
   return [read, given];
 }
 
@@ -77,16 +77,16 @@ test('a reading that passes is no line and what was drawn, or the word that noth
   await check.stop();
 });
 
-test('a large drawing keeps its preview and size but sends no detail', async (t) => {
+test('an oversized drawing is refused before publishing even the preview', async (t) => {
   const check = createCheck();
   t.after(() => check.stop());
   const drawn = await check(...reading({ 'main.js': outsideOf(`
     for (let i = 0; i < 512; i++) {
       mesh.box(block.random() * 8 - 4, block.random() * 2 + 1, block.random() * 8 - 4, 1, 1, 1, Math.floor(block.random() * 0x1000000));
     }`) }));
-  assert.deepEqual(drawn.errors, []);
-  assert.ok(drawn.outside.compressedBytes > 2048);
-  assert.ok(drawn.facade.length > 0);
+  assert.match(drawn.errors[0], /REFUSED.*Compressed exterior is \d+ bytes, over the 2048-byte limit/);
+  assert.equal(drawn.outside, undefined);
+  assert.equal(drawn.facade, undefined);
   assert.equal(drawn.exterior, undefined);
 });
 
@@ -252,7 +252,8 @@ test('the child of a check is given nothing of the host: its arguments are the e
   assert.deepEqual([told.start.job, told.start.seed, told.start.main, told.start.size], ['outside', '', 'main.js', [10, 4, 10]]);
   assert.equal(Buffer.from(told.start.name, 'base64').toString('hex'), said.name, 'the name is the manifest\'s');
   assert.deepEqual(told.others, [{ t: 'go' }]);
-  assert.deepEqual(told.files, { 'main.js': told.files['main.js'] });
+  assert.equal(told.start.api, PROGRAM_API);
+  assert.deepEqual(Object.keys(told.files).sort(), ['block.json', 'main.js']);
   const everything = JSON.stringify(told);
   for (const secret of secrets) {
     const bytesOfIt = Buffer.from(secret, 'hex');

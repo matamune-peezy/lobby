@@ -1,5 +1,5 @@
 {
-  "api": 1,
+  "api": 2,
   "size": [6, 3, 6],
   "main": "main.js",
   "files": ["floor.js", "main.js", "parts/lamp.js", "parts/palette.js", "parts/sign.js", "pillar.js"]

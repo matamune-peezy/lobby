@@ -192,7 +192,7 @@ test('the numbers the contract repeats in its sentences are the code\'s', () => 
   said(/is limited: ([\d,]+) ms at a visitor and ([\d,]+) ms at the host\./, RULE.visitorOutsideMs, RULE.hostOutsideMs);
   said(/one mesh of at most ([\d,]+) vertices and ([\d,]+) triangles\./, RULE.maxMeshVertices, RULE.maxMeshTriangles);
   const exteriorBytes = constant(read('../extras/block/ExteriorDetail.ts'), 'LIMIT');
-  said(/fits in ([\d,]+) bytes after compression\./, exteriorBytes);
+  said(/compressed exterior must fit in ([\d,]+) bytes\./, exteriorBytes);
   assert.match(read('../../../shared/proto/src/skyline.rs'), new RegExp(`const EXTERIOR_BYTES: usize = ${exteriorBytes};`));
   said(/A side is at most ([\d,]+) texels\./, wire.LIMITS.textureSide);
   said(/`console\.log`, `warn` and `error` go to the author's tools, (\d+) lines a second at most and (\d+) characters a line\./, wire.MAX_LOGS_A_SECOND, wire.MAX_TEXT_CHARS);

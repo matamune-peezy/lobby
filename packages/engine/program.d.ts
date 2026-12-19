@@ -28,9 +28,9 @@
  *
  * A folder holds a file named block.json and the files it names:
  *
- *     { "api": 1, "size": [6, 4, 6], "main": "main.js", "files": ["lantern.js", "main.js"] }
+ *     { "api": 2, "size": [6, 4, 6], "main": "main.js", "files": ["lantern.js", "main.js"] }
  *
- * - `api` is the version of this contract the program is written for, which is 1 here. The host tells
+ * - `api` is the version of this contract the program is written for, which is 2 here. The host tells
  *   the author of an older one what to read (docs/versions.md), and refuses one newer than itself.
  *   Without it nobody can tell, and the host says so.
  * - `size` is needed: the box the program is written for, along x, y (up) and z, in whole metres.
@@ -177,9 +177,9 @@
  * - The full exterior fits in one mesh of at most 65,535 vertices and 32,768 triangles.
  *   The host and visitor check every shape against the box and recompute the full costs.
  *   A refused drawing cannot be served. The visitor can still enter if its own drawing failed.
- * - Nodes can share the full exterior before a visit if it fits in 2,048 bytes after compression.
- *   A larger drawing still passes. Nodes share only the preview until the host supplies the full
- *   block on a visit. Check the size in block-status.txt or with mv-host validate.
+ * - The compressed exterior must fit in 2,048 bytes. A larger drawing fails the host check.
+ *   Nodes can share the full exterior before a visit. Check the size in block-status.txt or
+ *   with mv-host validate. A failed edit leaves the last working version live.
  *
  * DRAWING WITH THE MESH WRITER
  *
@@ -1221,7 +1221,7 @@
  *
  * block.json:
  *
- *     { "api": 1, "size": [6, 4, 6], "main": "main.js", "files": ["lantern.js", "main.js"] }
+ *     { "api": 2, "size": [6, 4, 6], "main": "main.js", "files": ["lantern.js", "main.js"] }
  *
  * lantern.js:
  *

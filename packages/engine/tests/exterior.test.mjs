@@ -317,10 +317,12 @@ test('the close drawing survives mixed record lengths and stays within both size
   }));
   const { exterior: packed, compressedBytes } = await compressExterior(raw);
   assert.equal(compressedBytes, packed.length);
-  assert.equal(exteriorReport(2048).warning, false);
-  assert.equal(exteriorReport(2049).warning, true);
+  assert.equal(exteriorReport(2048).refused, false);
+  assert.equal(exteriorReport(2049).refused, true);
   assert.equal(exteriorReport(undefined), undefined);
   assert.equal(exteriorReport(0), undefined);
+  assert.match(exteriorReport(2049).text, /at least 1 byte\./);
+  assert.equal(exteriorReport(null).refused, true);
   assert.match(exteriorReport(null).text, /unavailable/);
   assert.deepEqual(await expandExterior(packed), raw);
   assert.deepEqual(await compressExterior(raw.slice(0, -1)), { compressedBytes: null });

@@ -196,11 +196,11 @@ test('a host that has signed in nowhere yet says who it is, answers status and r
   assert.deepEqual(Object.keys(loaded), ['ok', 'manifest', 'changed']);
   await until(() => reported.some((event) => event.event === 'scene-loaded'));
   assert.deepEqual(reported.filter((event) => event.event === 'scene-loaded'), [
-    { event: 'scene-loaded', manifest: loaded.manifest, files: 1, outside: { drawn: false } },
+    { event: 'scene-loaded', manifest: loaded.manifest, files: 2, outside: { drawn: false } },
   ]);
   assert.deepEqual(await host.reload(), { ok: true, manifest: loaded.manifest, changed: false });
   const second = host.status();
-  assert.deepEqual([second.scene, second.files, second.outside, second.folderErrors, second.counters.sceneLoads], [loaded.manifest, 1, null, [], 1]);
+  assert.deepEqual([second.scene, second.files, second.outside, second.folderErrors, second.counters.sceneLoads], [loaded.manifest, 2, null, [], 1]);
 
   // A block file that is none leaves the scene in force, and the outcome and the event both name it.
   await writeFile(join(folder, 'block.json'), '{"size":');
@@ -244,13 +244,23 @@ test('a host with its check serves a folder once its outside was run, says what 
   // from the block's corner: from 4.5 to 5.5 along x and z, and one metre up.
   assert.deepEqual(Object.keys(loaded), ['event', 'manifest', 'files', 'outside']);
   assert.deepEqual({ ...loaded, outside: { ...loaded.outside, ms: 0 } }, {
-    event: 'scene-loaded', manifest: good.manifest, files: 1,
+    event: 'scene-loaded', manifest: good.manifest, files: 2,
     outside: { drawn: true, compressedBytes: loaded.outside.compressedBytes, vertices: 24, triangles: 12, ms: 0, reach: [4.5, 0, 4.5, 5.5, 1, 5.5] },
   });
   assert.ok(loaded.outside.compressedBytes > 0 && loaded.outside.compressedBytes <= 2048);
   assert.ok(loaded.outside.ms > 0 && loaded.outside.ms < 500, `it took ${loaded.outside.ms} ms`);
   const served = host.status();
-  assert.deepEqual([served.scene, served.files, served.outside, served.folderErrors], [good.manifest, 1, loaded.outside, []]);
+  assert.deepEqual([served.scene, served.files, served.outside, served.folderErrors], [good.manifest, 2, loaded.outside, []]);
+
+  // An oversized replacement must never displace the published drawing.
+  await write('main.js', `export function outside(mesh, block) {
+    for (let i = 0; i < 512; i++) mesh.box(block.random() * 8 - 4, block.random() * 2 + 1, block.random() * 8 - 4, 1, 1, 1);
+  }`);
+  const large = await host.reload();
+  assert.equal(large.ok, false);
+  assert.match(large.errors[0], /over the 2048-byte limit/);
+  assert.equal(large.inForce, good.manifest);
+  assert.deepEqual(host.status().outside, served.outside);
 
   // An edit whose outside throws: one line, and the scene, its files and its outside stay as they were.
   await write('main.js', 'export function outside(mesh) {\n  mesh.box(0, 0.5, 0, 1, 1, 1);\n  throw new Error("no lamp");\n}\n');
@@ -270,10 +280,10 @@ test('a host with its check serves a folder once its outside was run, says what 
     inForce: good.manifest,
   });
   const still = host.status();
-  assert.deepEqual([still.scene, still.files, still.outside, still.folderErrors], [good.manifest, 1, loaded.outside, resized.errors]);
+  assert.deepEqual([still.scene, still.files, still.outside, still.folderErrors], [good.manifest, 2, loaded.outside, resized.errors]);
   assert.deepEqual(still.block, { box: BOX, maxVisitors: 4, live: false, firstMissing: null, secondMissing: null, refused: null, place: null });
   assert.deepEqual(reported.filter((event) => event.event === 'folder-failed').map((event) => [event.lines, event.inForce]), [
-    [failed.errors, good.manifest], [refused.errors, good.manifest], [resized.errors, good.manifest],
+    [large.errors, good.manifest], [failed.errors, good.manifest], [refused.errors, good.manifest], [resized.errors, good.manifest],
   ]);
 
   // Mended, with a program that draws nothing from the street: served, and said to draw none.
@@ -281,7 +291,7 @@ test('a host with its check serves a folder once its outside was run, says what 
   await write('main.js', 'export function init() {}\n');
   const mended = await host.reload();
   assert.deepEqual([mended.ok, mended.changed], [true, true], JSON.stringify(mended));
-  assert.deepEqual(reported.filter((event) => event.event === 'scene-loaded').at(-1), { event: 'scene-loaded', manifest: mended.manifest, files: 1, outside: { drawn: false } });
+  assert.deepEqual(reported.filter((event) => event.event === 'scene-loaded').at(-1), { event: 'scene-loaded', manifest: mended.manifest, files: 2, outside: { drawn: false } });
   assert.deepEqual(host.status().outside, { drawn: false });
   noSeed(JSON.stringify([reported, served, still, failed, refused, resized, mended]), 'what the host reported or answered');
 });
@@ -309,9 +319,9 @@ test('a host whose check could not be made serves nothing, says why, and makes t
   settings.proc = '/proc';
   await until(() => reported.some((event) => event.event === 'scene-loaded'), 12_000);
   const loaded = reported.find((event) => event.event === 'scene-loaded');
-  assert.deepEqual([loaded.files, loaded.outside.vertices, loaded.outside.triangles], [1, 24, 12]);
+  assert.deepEqual([loaded.files, loaded.outside.vertices, loaded.outside.triangles], [2, 24, 12]);
   const served = host.status();
-  assert.deepEqual([served.scene, served.files, served.folderErrors], [loaded.manifest, 1, []]);
+  assert.deepEqual([served.scene, served.files, served.folderErrors], [loaded.manifest, 2, []]);
 });
 
 test('a transport that cannot be made is a refusal with status 2, and a host that does not start leaves nothing running', async (t) => {

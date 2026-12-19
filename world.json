@@ -1,6 +1,6 @@
 {
   "page": "https://lobby.ws/",
-  "api": 1,
+  "api": 2,
   "nodes": [
     { "id": "f165c2faf1736a60de9056c9881cab696cc4f7620c9be07aa35ad0debf2b8ada", "url": "wss://node-ohio.lobby.ws" },
     { "id": "5dcc25f699b8bedea9f2a114b43aa90011fb29e3fa52448cfaa7849c984df6af", "url": "wss://node.drama.haus" }

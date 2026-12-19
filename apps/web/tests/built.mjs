@@ -175,7 +175,7 @@ async function startNode(port) {
   return child;
 }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png' };
 
 /**
  * Serves the files of a directory, `dir` of what this gives, which a case may change, with the headers above,
@@ -336,13 +336,19 @@ async function visit() {
   // Everybody looks through their own eyes: their avatar, which is drawn anew in every picture, is in none.
   const eyes = ({ page }) => page.keyboard.press('v');
   startHost();
-  const at = `node=${web.node}&at=32,27,180`;
-  const ann = await open(at);
-  await drawn(ann.page, 'ann');
+  // Look through the open front from six metres away, before starting a visit.
+  const at = `node=${web.node}&at=32,22,180`;
+  const boxes = { before: () => { if (window === top) localStorage.setItem('lobby.outlines', 'on'); } };
+  const ann = await open(`${at}&heatmap`, boxes);
+  await ann.page.waitForSelector('#arrival', { state: 'detached', timeout: WAIT_MS });
+  await ann.page.waitForFunction(() => document.getElementById('load-level').textContent === 'Full detail');
+  await ann.page.keyboard.press('h');
   await eyes(ann);
-  const plain = await open(`${at}&safemode`);
-  await reads(plain.page, 'the page in safe mode', /safe mode/);
+  const plain = await open(`${at}&safemode`, boxes);
+  await reads(plain.page, 'the page in safe mode', /^blocks +1 near$/m);
+  await plain.page.waitForSelector('#arrival', { state: 'detached', timeout: WAIT_MS });
   await eyes(plain);
+  await sleep(500);
   // The left half of the box.
   const box = { x: 430, y: 295, width: 130, height: 110 };
   const outside = await picture(ann.page, 'outside', box);

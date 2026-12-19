@@ -34,8 +34,8 @@ const PLACED = {
   text: 'The block stands at 25,25, where --corner puts it. That is its corner with the lowest x and z; it is 6 m along x, 6 m along z and 3 m high. '
     + 'Its -z side faces the start of the world, 40 m away: that is the side for the door. To stand in front of it, open http://localhost:7701/?at=28,18,180',
 };
-/** How many files the sample folder's block.json names: three at its top and three in `parts`. */
-const FILES = 6;
+/** The sample sends its six program files and the API 2 manifest. */
+const FILES = 7;
 /** What the sample's outside draws. */
 const DRAWN = { vertices: 1071, triangles: 800 };
 const HEX = /^[0-9a-f]{64}$/;

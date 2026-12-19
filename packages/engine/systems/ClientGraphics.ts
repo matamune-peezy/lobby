@@ -111,8 +111,8 @@ export class ClientGraphics extends System<GraphicsEvents> {
    */
   covered = false;
 
-  /** Whether the boxes of blocks are drawn on the street (../entities/Block): a person may turn them off with ../ui/Tablet. */
-  blockOutlines = true;
+  /** Whether the boxes of blocks are drawn on the street (../entities/Block): a person may turn them on with ../ui/Tablet. */
+  blockOutlines = false;
 
   /** How many device pixels of the canvas one CSS pixel is to have. Inside a block ./ClientInteriors holds the renderer to fewer. */
   pixelRatio = 1;

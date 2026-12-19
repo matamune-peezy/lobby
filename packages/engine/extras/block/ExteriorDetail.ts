@@ -11,22 +11,25 @@ function length(kind: number, points: number): number {
   throw Error('Invalid shape');
 }
 
-/** Keep the measurement even when only the preview can be published. */
+/** Report the compressed size even when the drawing is too large to publish. */
 interface Compression {
   compressedBytes: number | null;
   exterior?: Uint8Array;
 }
 
-export function exteriorReport(bytes: number | null | undefined): { text: string; warning: boolean } | undefined {
+export function exteriorReport(bytes: number | null | undefined): { text: string; refused: boolean } | undefined {
   if (bytes === undefined || bytes === 0) return;
   if (bytes !== null && bytes <= LIMIT) {
-    return { text: `Compressed exterior uses ${bytes} of ${LIMIT} bytes.`, warning: false };
+    return { text: `Compressed exterior uses ${bytes} of ${LIMIT} bytes.`, refused: false };
   }
-  const reason = bytes === null ? 'Exterior compression unavailable.' : `Compressed exterior is ${bytes} bytes, over the ${LIMIT}-byte limit.`;
-  return { text: `${reason} Nodes can only share the preview. Visitors get full detail when they connect to the host.`, warning: true };
+  if (bytes === null) return { text: 'Exterior compression unavailable. The host cannot check its size.', refused: true };
+  return {
+    text: `Compressed exterior is ${bytes} bytes, over the ${LIMIT}-byte limit. Reduce it by at least ${bytes - LIMIT} ${bytes - LIMIT === 1 ? 'byte' : 'bytes'}.`,
+    refused: true,
+  };
 }
 
-/** Only called on an already checked outside. Failure leaves the ordinary preview intact. */
+/** Only called on an already checked outside. A host must refuse a drawing it cannot measure. */
 export async function compressExterior(raw: Uint8Array): Promise<Compression> {
   if (!raw.length) return { compressedBytes: 0 };
   try {
@@ -47,7 +50,6 @@ export async function compressExterior(raw: Uint8Array): Promise<Compression> {
     const packed = new Uint8Array(await new Response(stream).arrayBuffer());
     return { compressedBytes: packed.length, exterior: packed.length <= LIMIT ? packed : undefined };
   } catch {
-    // Compression is optional on older browsers.
     return { compressedBytes: null };
   }
 }

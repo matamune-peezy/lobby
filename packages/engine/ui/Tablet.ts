@@ -116,13 +116,13 @@ export class Tablet {
       get('distance-value').textContent = `${world.graphics.viewDistance} m`;
       save('distance', String(world.graphics.viewDistance));
     };
-    // The boxes of blocks on the street, on unless turned off here.
+    // Only draw the boxes of blocks when the person has turned them on.
     const outlines = this.dialog.querySelectorAll('button[data-outlines]');
     const outline = (on: boolean) => {
       world.graphics.blockOutlines = on;
       for (const option of outlines) option.setAttribute('aria-pressed', String((option.getAttribute('data-outlines') === 'on') === on));
     };
-    outline(read('outlines') !== 'off');
+    outline(read('outlines') === 'on');
     for (const option of outlines) option.addEventListener('click', () => {
       const value = option.getAttribute('data-outlines')!;
       outline(value === 'on');

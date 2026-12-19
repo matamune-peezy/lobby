@@ -82,7 +82,7 @@ export function report(
   const { verdict } = result;
   const main = reading.main ?? '';
   const lines: string[] = [];
-  const wrong = notPassed(verdict);
+  const wrong = notPassed(verdict, compressedBytes);
   if (wrong) {
     lines.push(wrong.verdict, `  ${wrong.reason}`);
   } else {
@@ -150,5 +150,5 @@ export async function validateFolder(
   for (const line of report(reading, bytes, result, most, detail?.compressedBytes)) out(line);
   const note = apiNote(reading.api);
   if (note !== undefined) out(`note: ${note}`);
-  return notPassed(result.verdict) ? 1 : 0;
+  return notPassed(result.verdict, detail?.compressedBytes) ? 1 : 0;
 }

@@ -129,7 +129,7 @@ export class ClientAuras extends System {
     const eye = view.position;
     let index = 0;
     let batch = this.#batches[index];
-    if (graphics.blockOutlines && !interiors.drawn) {
+    if (!interiors.drawn) {
       this.#frustum.setFromProjectionMatrix(this.#matrix.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse),
         view.coordinateSystem, view.reversedDepth);
       for (const block of entities.blocks.values()) {

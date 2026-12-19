@@ -825,7 +825,7 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
         : state === 'up' ? 'OK: this version is served' : 'WAITING: the block does not stand yet',
       ...wrong.map((line) => `  ${line}`),
       ...(inside ? [`  inside: ${inside}`] : []),
-      ...(exterior ? [exterior.text] : []),
+      ...(exterior && !wrong.length ? [exterior.text] : []),
       ...(box && state === 'up' ? [`stands at: x ${box[0]} to ${box[0] + box[2]}, z ${box[1]} to ${box[1] + box[3]}, ${box[4]} m high`, `the start of the world is towards: ${sideFacingStart(box)}`] : []),
       ...(this.#lines.length ? ['the program at the host said:', ...this.#lines.map((line) => `  ${line}`)] : []),
       ...(this.#previews?.takes.said ? [this.#previews.takes.said] : []),

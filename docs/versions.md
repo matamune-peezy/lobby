@@ -26,6 +26,10 @@ For a coding agent whose block was written for an older version of the contract:
 
 Each release that raises `PROGRAM_API` adds its part here, newest first, under a heading `### Release R, version N: what changed`.
 
+### Upcoming release, version 2 — exterior size
+
+The host checks the compressed size of the full exterior before publishing a block or a change. The maximum is 2,048 bytes, including for programs marked version 1. Blocks without an exterior still work. Check the Block panel, `block-status.txt` or `mv-host validate` for the measured size. If the drawing is too large, simplify the outside, repeat dimensions and colours where possible, and measure again. The last working version stays live after a rejected edit. Once the block passes, set `"api"` to 2 and check it again.
+
 ### Release 1, version 1: versions start again
 
 Version 1 is the contract as release 1 has it, and nothing before it is described here. A block written before release 1 may say `"api"` 2 to 5, which a copy of release 1 refuses as newer than it knows: whatever it says, set its `"api"` to 1, then check it and look at it again.

@@ -346,8 +346,7 @@ export class OwnBlockPanel {
     this.#wrong.hidden = lines.length === 0;
     text(this.#wrong, lines.join('\n'));
     const exterior = get('own-exterior');
-    exterior.hidden = !status.exterior;
-    exterior.dataset.tone = status.exterior?.warning ? 'warning' : '';
+    exterior.hidden = !status.exterior || wrong.length > 0;
     text(exterior, status.exterior?.text ?? '');
   }
 

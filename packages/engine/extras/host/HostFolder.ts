@@ -60,7 +60,7 @@ export const API_UNSAID = 1;
  * a part in docs/versions.md that says what to change, and world.json has the same number in `api`, by which
  * hosts that run hear of it. What is only added does not change it. Each release names it (docs/versions.md).
  */
-export const PROGRAM_API = 1;
+export const PROGRAM_API = 2;
 
 /**
  * The newest version of the contract before versions started again at 1 with release 1. A block written before then

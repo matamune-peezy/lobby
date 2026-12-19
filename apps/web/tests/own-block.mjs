@@ -385,20 +385,22 @@ async function folder() {
   await write('main.js', main.replace('const LINE = 0xffc478', 'const LINE = 0xff2200'));
   await until(bob, 'a change reaches the visitor', (before) => mv.content.list()[0]?.scene?.manifest !== before && mv.content.list()[0]?.complete, before);
 
-  // Change only the outside so the visitor can still enter the last good version after a bad edit.
-  await write('main.js', main.replace('export function outside(mesh, block) {', `export function outside(mesh, block) {
+  const working = await bob.evaluate(() => mv.content.list()[0].scene.manifest);
+  const oversized = main.replace('export function outside(mesh, block) {', `export function outside(mesh, block) {
     for (let i = 0; i < 512; i++) {
       mesh.box(block.random() * 8 - 4, block.random() * 4 + 1, block.random() * 8 - 4, 1, 1, 1);
     }
     return;
-  `));
-  await told('that the live drawing exceeds the cache limit', /^OK[\s\S]*Compressed exterior is \d+ bytes, over the 2048-byte limit/);
-  await until(ann, 'the tablet warns without rejecting the edit', () => {
-    const notice = document.getElementById('own-exterior');
-    return notice.dataset.tone === 'warning' && !notice.hidden && notice.textContent.includes('preview') &&
-      document.getElementById('own-state').dataset.tone === 'live' && !mv.engine.ownBlock.status().wrong.length;
+  `);
+  await write('main.js', oversized);
+  await told('that the edit exceeds the cache limit', /^NOT IN ORDER: the version before is still served[\s\S]*Compressed exterior is \d+ bytes, over the 2048-byte limit/);
+  await until(ann, 'the tablet explains why the last working version is still live', () => {
+    const notice = document.getElementById('own-wrong');
+    return !notice.hidden && notice.textContent.includes('2048-byte limit') &&
+      document.getElementById('own-state').dataset.tone === 'warning' && mv.engine.ownBlock.status().serving;
   });
-  await ann.locator('#own-exterior').scrollIntoViewIfNeeded();
+  check(await bob.evaluate(() => mv.content.list()[0].scene.manifest) === working, 'oversized edit reached the visitor');
+  await ann.locator('#own-wrong').scrollIntoViewIfNeeded();
   await shot(ann, 'exterior');
   await write('main.js', `${main}\nthis is no program`);
   await told('that it is broken', /^NOT IN ORDER[\s\S]*main\.js: /);
@@ -409,7 +411,7 @@ async function folder() {
   await told('that it is in order again', /^OK[\s\S]*Compressed exterior uses \d+ of 2048 bytes/);
   await until(ann, 'the smaller exterior clears the warning', () => {
     const notice = document.getElementById('own-exterior');
-    return !notice.dataset.tone && notice.textContent.includes('of 2048 bytes');
+    return !notice.hidden && notice.textContent.includes('of 2048 bytes') && !mv.engine.ownBlock.status().wrong.length;
   });
 
   await write('block.json', (await read('block.json')).replace('[12, 6, 12]', '[16, 8, 10]'));
@@ -423,6 +425,18 @@ async function folder() {
   await up(ann);
   check(/const FRONT = '-x'/.test(await read('main.js')), 'the side people come from was not written into the folder');
   await seen(bob, [24, 30, 16, 10, 8]);
+
+  // With no good version in memory the host must leave the ground free.
+  await ann.click('#own-down');
+  await gone(bob);
+  await write('main.js', oversized);
+  await ann.click('#own-up');
+  await told('that the first upload was refused', /^NOT IN ORDER: no version is served[\s\S]*2048-byte limit/);
+  check(!(await status(ann)).serving, 'oversized first upload went live');
+  check(await bob.evaluate(() => !mv.entities.blocks.size), 'oversized first upload claimed ground');
+  await write('main.js', main);
+  await up(ann);
+  await seen(bob, (await status(ann)).box);
 }
 
 async function library() {
@@ -566,7 +580,7 @@ async function recovery() {
   await api(3);
   await until(ann, 'the last good version is identified', () => document.getElementById('own-wrong').textContent.includes('last working version'));
   await seen(bob, box);
-  await api(1);
+  await api(2);
   await until(ann, 'reverting to the same version clears the warning', () => !mv.engine.ownBlock.status().wrong.length);
   await ann.click('#own-down');
   await gone(bob);
@@ -580,7 +594,7 @@ async function recovery() {
     document.getElementById('holder').scrollTo(0, 0);
   });
   await shot(ann, 'recovery');
-  await api(1);
+  await api(2);
   await up(ann);
   await seen(bob, box);
   await ann.click('#own-down');
