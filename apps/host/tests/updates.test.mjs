@@ -103,9 +103,15 @@ async function street(t, corner, page) {
   const list = (nodes) => writeFile(file, listOf(nodes, page));
 
   /** Starts the block's host, always with the same key, and waits until its block is live. */
-  const host = async (tree = NEW) => {
+  const host = async (tree = NEW, { unsupported = false } = {}) => {
     const control = join(top, 'host.sock');
     const started = start(t, tree.host, ['run', folder, '--world', file, '--corner', corner.join(), '--key', join(top, 'host.key'), '--control', control, '--json'], { HOME: top });
+    if (unsupported) {
+      await wait('both nodes refuse the standalone host', started, () => new Set(told(started, 'node-lost').map(({ node }) => node)).size === 2);
+      assert.ok(nodesLost(started).every((reason) => reason === 'rejected: UnsupportedVersion'), words(started));
+      assert.equal(told(started, 'node-ready').length, 0);
+      return started;
+    }
     await wait('the block is live', started, () => told(started, 'block-live').length === 1 && told(started, 'scene-loaded').length === 1);
     return started;
   };
@@ -115,12 +121,17 @@ async function street(t, corner, page) {
    * Starts a visitor in the block and waits until it visits, is linked to the host and has the block's files, and both nodes
    * know of it. `only` is the list it goes by, if not everybody's.
    */
-  const visitor = async (tree = NEW, { only, relayed = false } = {}) => {
+  const visitor = async (tree = NEW, { only, relayed = false, incompatible = false } = {}) => {
     const mine = join(top, `world-${count}.json`);
     if (only) await writeFile(mine, listOf(only));
     const [x, z] = PLACES[count % PLACES.length];
     count += 1;
-    const started = start(t, VISITOR, [tree.top, only ? mine : file, `${corner[0] + x},${corner[1] + z}`, ...(relayed ? ['--no-direct'] : [])], {});
+    const started = start(t, VISITOR, [tree.top, only ? mine : file, `${corner[0] + x},${corner[1] + z}`, ...(relayed ? ['--relay-players'] : [])], {});
+    if (incompatible) {
+      await wait('an old visitor is refused the direct visit', started, () => last(started, 'visit')?.status === 'incompatible');
+      assert.equal(told(started, 'scene').length, 0);
+      return started;
+    }
     await wait('it visits the block', started, () => visits(started) && told(started, 'scene').length === 1);
     await sleep(SETTLE_MS);
     return started;
@@ -144,7 +155,7 @@ const isLoss = ({ event, status, bytes }) => ['block-gone', 'left', 'late', 'blo
   || (event === 'visit' && status !== 'visiting') || (event === 'preview' && bytes === 0);
 
 /**
- * How soon a link that went with the node that relayed it is back through another. Every link goes through a node, so
+ * How soon a link that went with the node that relayed it is back through another. For relayed links,
  * a node that goes away ends the links it carried, and each opens again at once through the next node the two share:
  * that is no loss, as long as nothing else goes with it.
  */
@@ -421,12 +432,22 @@ for (const [name, nodesOf, firstIs] of [
   ['a first node of this version and a second of the version before', [NEW, OLD], 0],
 ]) {
   for (const [by, hostOf] of [['this version', NEW], ['the version before', OLD]]) {
-    test(`with ${name}, a host of ${by} is visited by both versions, directly and through a node`, { skip: noOld }, async (t) => {
+    test(`with ${name}, a host of ${by} admits only compatible visitors`, { skip: noOld }, async (t) => {
       const nodes = await startNodes(t, nodesOf);
       const ids = nodes.map((node) => node.id);
       const corner = firstIs === undefined ? [20, 20] : cornerWhere(ids, (first) => first === ids[firstIs]);
       const { list, host, visitor } = await street(t, corner);
       await list(nodes);
+      if (hostOf === NEW && await versionOf(OLD) < 3) {
+        const unsupported = nodesOf.every((tree) => tree === OLD);
+        const hosting = await host(NEW, { unsupported });
+        if (!unsupported) {
+          await visitor(OLD, { incompatible: true });
+          await visitor(NEW, { relayed: true });
+          assert.equal(told(hosting, 'node-ready').length, nodesOf.filter((tree) => tree === NEW).length);
+        }
+        return;
+      }
       const hosting = await host(hostOf);
       const people = [];
       for (const tree of [NEW, OLD]) for (const relayed of [false, true]) people.push(await visitor(tree, { relayed }));
@@ -449,7 +470,7 @@ test('two nodes of the version before are replaced one after the other, the one 
   const nodes = await startNodes(t, [OLD, OLD]);
   const { list, host, visitor } = await street(t, [20, 20]);
   await list(nodes);
-  const hosting = await host();
+  const hosting = await host(OLD);
   const people = [await visitor(NEW), await visitor(OLD)];
   const [first, second] = district_nodes(nodes.map((node) => node.id), 20, 20).map((id) => nodes.find((node) => node.id === id));
   const everybody = [hosting, ...people];

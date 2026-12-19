@@ -62,9 +62,7 @@ async function held(pid) {
 }
 
 /**
- * A host on the sample folder at `node`: the child, its key, and `status()`, asked through its control socket. It tries
- * the direct way (`--direct`), since what a stranger may make it keep with signals is what these tests are about: a host
- * that links through nodes alone takes no signal at all.
+ * A host on the sample folder at `node`: the child, its key, and `status()`, asked through its control socket.
  */
 async function host(t, node) {
   const top = await tempDir(t);
@@ -76,7 +74,7 @@ async function host(t, node) {
   await writeFile(join(top, 'host.key'), `root ${hex(rootSeed)}\ndevice ${hex(deviceSeed)}\n`, { mode: 0o600 });
   const running = start(t, BIN, [
     'run', folder, '--node', `${node.id}@${node.url}`, '--corner', CORNER.join(','), '--key', join(top, 'host.key'),
-    '--rtc-bind', '127.0.0.1', '--direct', '--json', '--control', control,
+    '--rtc-bind', '127.0.0.1', '--json', '--control', control,
   ], { HOME: top });
   const started = JSON.parse(await running.line((line) => JSON.parse(line).event === 'started', 15_000));
   assert.equal(started.key, SEEDS.host.key);

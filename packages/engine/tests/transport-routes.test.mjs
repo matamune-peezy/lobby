@@ -31,6 +31,7 @@ function setup(t, overrides = {}, nodeBuffered = () => 0, { direct: both = true,
     takeBlobQueues() {},
     stop() {},
   }, {
+    direct_only: () => false,
     relay_routes: () => Uint16Array.of(3, 0, 1),
     relay_start(key, node) { log.push(['start', node]); return true; },
     relay_close: record('close'),
@@ -52,6 +53,29 @@ function setup(t, overrides = {}, nodeBuffered = () => 0, { direct: both = true,
   const relay = (what, bytes = new Uint8Array()) => transport.relayEvent(peer, 'relay-' + what, bytes);
   transport.openLink(peer, true);
   return { transport, direct, log, relay };
+}
+
+for (const direct of [false, true]) {
+  test(`standalone host links never fall back or accept a relay, direct switch ${direct}`, (t) => {
+    const { transport, direct: rtc, log, relay } = setup(t, { direct_only: () => true }, undefined, { direct });
+    t.mock.timers.tick(60000);
+    relay('open');
+    rtc.linkClosed(peer);
+    t.mock.timers.tick(60000);
+    assert.deepEqual(log, [['probe', peer, true], ['closed', peer]]);
+    transport.openLink(peer, false);
+    transport.signal(peer, end);
+    rtc.linkSignal(peer, end);
+    rtc.linkOpened(peer);
+    transport.sendBlob(peer, end);
+    transport.sendReliable(peer, end);
+    transport.sendDatagram(peer, end);
+    assert.equal(transport.peerRoute(peer), 'direct');
+    assert.deepEqual(log.slice(2), [
+      ['probe', peer, false], ['signal', peer, end], ['outgoing', peer, end], ['opened', peer],
+      ['blob', peer, end], ['control', peer, end], ['pose', peer, end],
+    ]);
+  });
 }
 
 test('direct wins before the relay deadline and closing cancels all probes', (t) => {

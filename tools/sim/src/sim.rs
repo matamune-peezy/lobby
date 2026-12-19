@@ -3370,6 +3370,7 @@ impl Sim {
                     | ClientToNode::Route { .. }
                     | ClientToNode::RelayOn { .. }
                     | ClientToNode::Speaks { .. }
+                    | ClientToNode::DirectHost { .. }
                     | ClientToNode::WatchSkyline(_)
                     | ClientToNode::PublishFacade(_)
                     | ClientToNode::PublishExterior(..)

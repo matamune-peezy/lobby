@@ -372,3 +372,56 @@ fn a_session_that_is_over_is_owed_no_sign_of_life() {
     sign_in(&mut node, &device(1), 2, T0 + 200);
     assert_eq!(run(&mut node, T0 + 200 + ALIVE).0, [(T0 + 200 + ALIVE, send(2, NodeToClient::Alive))]);
 }
+
+#[test]
+fn only_granted_visitors_can_signal_a_standalone_host_and_neither_side_can_relay() {
+    let mut node = node();
+    let (host, visitor, old) = (device(1), device(2), device(3));
+    sign_in(&mut node, &host, 1, T0);
+    node.received(ConnId(1), ClientToNode::DirectHost { version: 1, oldest: 1 }, T0);
+    sign_in(&mut node, &visitor, 2, T0);
+    let nonce = connect(&mut node, 3, T0);
+    node.received(ConnId(3), auth_at(2, &old, node_id(), nonce), T0);
+    drain(&mut node);
+    claim(&mut node, 1, bounds([12, 12], [10, 10]), T0);
+    for conn in [1, 2] {
+        announce(&mut node, conn, [16., 0., 16.], T0);
+    }
+    node.tick(T0 + 250);
+    assert!(
+        !drain(&mut node).iter().any(|out| matches!(out, NodeOutput::Send { message: NodeToClient::Peers { .. }, .. }))
+    );
+    visit(&mut node, 2, &host, T0 + 250);
+    assert_eq!(
+        drain(&mut node),
+        [send(2, NodeToClient::VisitingDirect { host: key(&host) }), visitor_joined(1, &visitor)]
+    );
+    announce(&mut node, 3, [16., 0., 16.], T0 + 250);
+    node.tick(T0 + 500);
+    drain(&mut node);
+    visit(&mut node, 3, &host, T0 + 500);
+    assert_eq!(drain(&mut node), [visit_refused(3, &host, VisitRefusal::Incompatible)]);
+    for (conn, other, from, to) in [(1, 2, &host, &visitor), (2, 1, &visitor, &host)] {
+        let offer = signal(from, to, T0, b"offer".to_vec());
+        send_signal(&mut node, conn, to, &offer, T0 + 500);
+        assert_eq!(drain(&mut node), [send(other, NodeToClient::Signal { from: key(from), signal: offer })]);
+        let relay = signal(from, to, T0 + 1, [mv_proto::RELAY_PREFIX, &[1, 1], &[0; 32]].concat());
+        send_signal(&mut node, conn, to, &relay, T0 + 500);
+        assert_eq!(drain(&mut node), []);
+    }
+}
+
+#[test]
+fn direct_host_requires_version_three_and_must_be_first() {
+    for version in [2, 3] {
+        let mut node = node();
+        let nonce = connect(&mut node, 1, T0);
+        node.received(ConnId(1), auth_at(version, &device(1), node_id(), nonce), T0);
+        drain(&mut node);
+        if version == 3 {
+            speak(&mut node, 1, ONE, T0);
+        }
+        node.received(ConnId(1), ClientToNode::DirectHost { version: 1, oldest: 1 }, T0);
+        assert_eq!(drain(&mut node), [bye(1, ByeReason::ProtocolError), close(1)]);
+    }
+}

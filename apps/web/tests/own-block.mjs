@@ -459,6 +459,10 @@ async function online() {
   await panel(ann);
   await ann.click('#own-folder');
   await until(ann, 'the folder is open', () => mv.engine.ownBlock.status().folder?.open === 'open');
+  const tabHost = await ann.evaluate(() => mv.engine.ownBlock.key);
+  await seen(bob, box);
+  const route = (peer) => bob.evaluate((key) => mv.engine.network.peerRoute(key), peer);
+  if (!new URL(bob.url()).searchParams.has('direct')) check(await route(tabHost) === 'relay', 'the tab host was not relayed');
   const [download] = await Promise.all([ann.waitForEvent('download'), ann.click('#own-online')]);
   check(download.suggestedFilename() === 'lobby-host.key', `the key file is called ${download.suggestedFilename()}`);
   const message = await ann.locator('#own-online-message').inputValue();
@@ -498,6 +502,11 @@ async function online() {
     if (shots) await ann.locator('#own-online-part').scrollIntoViewIfNeeded();
     await shot(ann, 'kept-online');
     await seen(bob, box);
+    const standalone = await bob.evaluate(() => mv.content.list().find(({ complete }) => complete)?.host);
+    check(standalone && standalone !== tabHost && await route(standalone) === 'direct', 'the standalone host was not direct');
+    if (!new URL(bob.url()).searchParams.has('direct')) {
+      check(await route(await ann.evaluate(() => mv.engine.network.key)) === 'relay', 'the players stopped using the relay');
+    }
   } finally {
     host.kill('SIGINT');
     rmSync(dir, { recursive: true, force: true });

@@ -150,10 +150,8 @@ export interface Transport {
   readonly relay?: true;
 
   /**
-   * With `relay`: whether a link is also tried directly, which tells the peer this machine's addresses, and moves
-   * from the relay to the direct way once that opens. Left out, every link goes through a node and nothing that
-   * names an address is ever made or sent: no connection to the peer, no offer, answer or candidate, and none of
-   * the peer's is answered. It is for tests and for comparing the two ways.
+   * Also try direct links for players and tab hosts, exposing addresses to those peers.
+   * Standalone host links always use WebRTC regardless of this test option.
    */
   readonly direct?: boolean;
   /** Explicit node list when supplied by the transport itself. */

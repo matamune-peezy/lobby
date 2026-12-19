@@ -45,7 +45,7 @@ export interface HostWorldOptions extends WorldOptions {
   identity: GivenIdentity;
 
   /** Says that the client is a host: it visits no block, keeps content by a host's budgets and holds a certificate for thirty days. */
-  client: 'host';
+  client: 'host' | 'standalone';
 
   /** The nodes of the world, each by its id in hex and its WebSocket address. They are the world's whole list, until `Network.setNodes` gives another. */
   nodes: NodeAddress[];

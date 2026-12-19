@@ -191,6 +191,9 @@
 //! sends them [`ClientToNode::Leave`]. [`ClientEvent::VisitStarted`], [`ClientEvent::VisitRefused`] and
 //! [`ClientEvent::VisitOver`] say how each visit goes, and [`Client::visits`] where each stands.
 //!
+//! * **Standalone hosts.** A [`NodeToClient::VisitingDirect`] grant for a requested visit means
+//!   the link in the following introduction uses only WebRTC. Both sides can learn the other's
+//!   address before the avatar enters. The driver checks [`Client::direct_only`] on every attempt.
 //! * **A little ahead.** What a block shows inside takes a while to arrive and to build, so the
 //!   client asks early for an avatar that is on its way: one that will come within
 //!   `visit_enter_m` in the next [`VISIT_AHEAD_S`], at the velocity of its pose, counts as there
@@ -606,6 +609,9 @@ pub struct NodeSlot(pub u16);
 /// [`SessionParams`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClientConfig {
+    /// A standalone host requires version 3 nodes and connects only by WebRTC.
+    /// Browser tabs leave this false, including when they serve a block.
+    pub direct_host: bool,
     /// How long a link may take, counted from [`ClientOutput::OpenLink`], to open and deliver a
     /// valid [`PeerReliable::Hello`]. After that the client gives the attempt up. On the side that
     /// takes the offer, the time to open is counted again, once, from the first signal the offering
@@ -649,6 +655,7 @@ pub struct ClientConfig {
 impl Default for ClientConfig {
     fn default() -> Self {
         Self {
+            direct_host: false,
             link_timeout_ms: 15_000,
             link_retry_ms: 2_000,
             announce_epsilon: 0.05,
@@ -1068,6 +1075,7 @@ pub enum VisitStatus {
 pub struct Client {
     /// Durations from [`ClientConfig`], with zeros raised to one millisecond.
     timing: Timing,
+    direct_host: bool,
     /// This device's key and certificate.
     identity: DeviceIdentity,
     /// This device's public key: the client's own [`PeerKey`].
@@ -1257,16 +1265,20 @@ struct Visit {
 enum VisitAt {
     /// [`ClientToNode::Visit`] is sent and not answered.
     Asked,
-    /// The node answered [`NodeToClient::Visiting`].
-    In,
+    /// Whether the grant was VisitingDirect.
+    In { direct: bool },
     /// The node refused, and has not been asked again since.
     Refused(VisitRefusal),
 }
 
 impl VisitAt {
+    fn granted(&self) -> bool {
+        matches!(self, Self::In { .. })
+    }
+
     /// Whether the client holds the visit at this node: it is asked for or admitted.
     fn held(self) -> bool {
-        matches!(self, Self::Asked | Self::In)
+        matches!(self, Self::Asked | Self::In { .. })
     }
 }
 
@@ -1334,6 +1346,8 @@ struct Flags {
 
 /// One introduced peer.
 struct Peer {
+    /// Fixed until the last introduction ends, including during link retries.
+    direct_only: bool,
     /// The flags, each true if any signed-in node says so.
     flags: Flags,
     /// Where the link stands.
@@ -1648,13 +1662,14 @@ impl Client {
     pub fn new(config: ClientConfig, identity: DeviceIdentity) -> Self {
         let key = identity.key.public();
         Self {
+            direct_host: config.direct_host,
             timing: Timing {
                 link_timeout_ms: u64::from(config.link_timeout_ms).max(1),
                 link_retry_ms: u64::from(config.link_retry_ms).max(1),
                 announce_epsilon: config.announce_epsilon,
                 visit_enter_m: config.visit_enter_m,
                 visit_leave_m: config.visit_leave_m.max(config.visit_enter_m),
-                max_visits: config.max_visits.min(MAX_VISITS),
+                max_visits: if config.direct_host { 0 } else { config.max_visits.min(MAX_VISITS) },
                 visit_retry_ms: u64::from(config.visit_retry_ms).max(1),
                 host_pose_m: config.host_pose_m.map(|(at, away)| (at, away.max(at))),
             },
@@ -1738,7 +1753,8 @@ impl Client {
         state.heard_ms = now_ms;
         match (message, state.stage) {
             (NodeToClient::Reject(RejectReason::UnsupportedVersion), Stage::AwaitingWelcome)
-                if state.version > NODE_VERSION_OLDEST =>
+                if state.version
+                    > (if self.direct_host { mv_proto::DIRECT_HOST_VERSION } else { NODE_VERSION_OLDEST }) =>
             {
                 self.offers.insert(state.id, state.version - 1);
                 self.lose_node(node, NodeLostReason::Older, true, now_ms);
@@ -1757,7 +1773,11 @@ impl Client {
             }
             (NodeToClient::Welcome(params), Stage::AwaitingWelcome) => {
                 state.stage = Stage::Ready(params);
-                let message = ClientToNode::Speaks { version: PEER_VERSION, oldest: PEER_VERSION_OLDEST };
+                let message = if self.direct_host {
+                    ClientToNode::DirectHost { version: PEER_VERSION, oldest: PEER_VERSION_OLDEST }
+                } else {
+                    ClientToNode::Speaks { version: PEER_VERSION, oldest: PEER_VERSION_OLDEST }
+                };
                 self.outputs.push_back(ClientOutput::SendNode { node, message });
                 self.outputs.push_back(ClientOutput::Event(ClientEvent::NodeReady { node }));
                 // Before the first announce, so that nobody is introduced from another room.
@@ -1800,9 +1820,14 @@ impl Client {
                 self.apply_blocks(node, updates, gone);
                 self.service_visits(now_ms);
             }
-            (NodeToClient::Visiting { host }, Stage::Ready(_)) => self.visit_answered(node, host, None, now_ms),
+            (NodeToClient::Visiting { host }, Stage::Ready(_)) => self.visit_answered(node, host, Ok(false), now_ms),
+            (NodeToClient::VisitingDirect { host }, Stage::Ready(_))
+                if state.version >= mv_proto::DIRECT_HOST_VERSION =>
+            {
+                self.visit_answered(node, host, Ok(true), now_ms);
+            }
             (NodeToClient::VisitRefused { host, reason }, Stage::Ready(_)) => {
-                self.visit_answered(node, host, Some(reason), now_ms);
+                self.visit_answered(node, host, Err(reason), now_ms);
             }
             (NodeToClient::VisitEnded { host }, Stage::Ready(_)) => self.visit_ended(node, host, now_ms),
             (NodeToClient::VisitorJoined { peer }, Stage::Ready(_)) => {
@@ -1845,6 +1870,7 @@ impl Client {
                 | NodeToClient::Claimed { .. }
                 | NodeToClient::ClaimRefused { .. }
                 | NodeToClient::Visiting { .. }
+                | NodeToClient::VisitingDirect { .. }
                 | NodeToClient::VisitRefused { .. }
                 | NodeToClient::VisitEnded { .. }
                 | NodeToClient::VisitorJoined { .. }
@@ -2606,7 +2632,7 @@ impl Client {
         self.reconcile_blocks(hosts.keys().copied().collect(), hosts.values().map(|block| block.bounds.district()));
         self.reconcile_previews(node.facades.values().map(|facade| facade.bounds).collect());
         for (host, at) in node.visits {
-            if at == VisitAt::In && !self.is_visiting(host) {
+            if at.granted() && !self.is_visiting(host) {
                 self.outputs.push_back(ClientOutput::Event(ClientEvent::VisitOver { host }));
             }
         }
@@ -2780,7 +2806,7 @@ impl Client {
             let asked: Vec<PeerKey> = self.nodes[&slot].visits.keys().copied().collect();
             for host in asked {
                 let counts = |slot: &NodeSlot| counted(&self.nodes, &self.world, *slot, &host).is_some();
-                let granted = |slot: &NodeSlot| self.nodes[slot].visits.get(&host) == Some(&VisitAt::In);
+                let granted = |slot: &NodeSlot| self.nodes[slot].visits.get(&host).is_some_and(VisitAt::granted);
                 let shown = self.blocks.contains_key(&host) && self.nodes[&slot].blocks.contains_key(&host);
                 let stays = shown && granted(&slot) && !self.nodes.keys().any(|other| counts(other) && granted(other));
                 if counts(&slot) || stays {
@@ -2793,7 +2819,7 @@ impl Client {
                 if let (Some(_), Some(now_ms)) = (left, now_ms) {
                     node.ask_at_ms.insert(host, now_ms.saturating_add(self.timing.visit_retry_ms));
                 }
-                if left == Some(VisitAt::In) && !self.is_visiting(host) {
+                if left.is_some_and(|at| at.granted()) && !self.is_visiting(host) {
                     self.outputs.push_back(ClientOutput::Event(ClientEvent::VisitOver { host }));
                 }
             }
@@ -2845,26 +2871,31 @@ impl Client {
         }
     }
 
-    /// Handles a node's answer to a visit: [`NodeToClient::Visiting`], or with a `refusal`
+    /// Handles a node's answer to a visit: a grant (direct or ordinary), or
     /// [`NodeToClient::VisitRefused`]. Answers come in the order the visits were asked for, so
     /// this one must be for the oldest not yet answered; if it is not, the node broke the
     /// protocol. An answer to a visit the client has left since changes no visit, but a refusal
     /// starts the wait for that host at this node all the same.
-    fn visit_answered(&mut self, slot: NodeSlot, host: PeerKey, refusal: Option<VisitRefusal>, now_ms: u64) {
+    fn visit_answered(&mut self, slot: NodeSlot, host: PeerKey, answer: Result<bool, VisitRefusal>, now_ms: u64) {
         let Some(node) = self.nodes.get_mut(&slot) else { return };
         let Some(asked) = node.visits_asked.pop_front().filter(|asked| asked.host == host) else {
             return self.lose_node(slot, NodeLostReason::ProtocolError, true, now_ms);
         };
         // The wait counts from every refusal, also of a visit the client has left since: the
         // node would refuse the next one for the same reason.
-        if refusal.is_some() {
+        if answer.is_err() {
             node.ask_at_ms.insert(host, now_ms.saturating_add(self.timing.visit_retry_ms));
         }
         if !asked.left {
-            node.visits.insert(host, refusal.map_or(VisitAt::In, VisitAt::Refused));
-            match refusal {
-                None => self.visit_granted(slot, host),
-                Some(_) => self.visit_turned_away(host),
+            match answer {
+                Ok(direct) => {
+                    node.visits.insert(host, VisitAt::In { direct });
+                    self.visit_granted(slot, host);
+                }
+                Err(reason) => {
+                    node.visits.insert(host, VisitAt::Refused(reason));
+                    self.visit_turned_away(host);
+                }
             }
         }
         // Whatever the answer changes, it makes room for a visit that was held back, and a visit
@@ -2875,8 +2906,10 @@ impl Client {
     /// The node on `slot` has admitted the client: the visit has started, unless another node had
     /// admitted it already.
     fn visit_granted(&mut self, slot: NodeSlot, host: PeerKey) {
-        let already =
-            self.nodes.iter().any(|(other, node)| *other != slot && node.visits.get(&host) == Some(&VisitAt::In));
+        let already = self
+            .nodes
+            .iter()
+            .any(|(other, node)| *other != slot && node.visits.get(&host).is_some_and(VisitAt::granted));
         if let Some(visit) = self.visits.get_mut(&host)
             && !already
         {
@@ -2893,7 +2926,7 @@ impl Client {
         }
         let refusals = self.nodes.iter().filter_map(|(slot, node)| match node.visits.get(&host)? {
             VisitAt::Refused(reason) => Some((counted(&self.nodes, &self.world, *slot, &host)?.0, *slot, *reason)),
-            VisitAt::Asked | VisitAt::In => None,
+            VisitAt::Asked | VisitAt::In { .. } => None,
         });
         let told = refusals.min_by_key(|(word, slot, _)| (*word, *slot)).map(|(_, _, reason)| reason);
         if let (Some(reason), Some(visit)) = (told, self.visits.get_mut(&host))
@@ -2910,7 +2943,7 @@ impl Client {
     /// wait started then.
     fn visit_ended(&mut self, slot: NodeSlot, host: PeerKey, now_ms: u64) {
         let Some(node) = self.nodes.get_mut(&slot) else { return };
-        if node.visits.get(&host) != Some(&VisitAt::In) {
+        if !node.visits.get(&host).is_some_and(VisitAt::granted) {
             return;
         }
         node.visits.remove(&host);
@@ -3051,7 +3084,12 @@ impl Client {
             None => {
                 // Where the two stood when the peer was forgotten, if that is remembered.
                 let allowance = self.allowances.remove(&peer).unwrap_or_else(|| Allowance::full(now_ms));
+                let direct_only = self.direct_host
+                    || self.nodes.values().any(|node| {
+                        node.introduces(&peer) && node.visits.get(&peer) == Some(&VisitAt::In { direct: true })
+                    });
                 let mut entry = Peer {
+                    direct_only,
                     flags,
                     link: Link::Backoff { retry_at_ms: now_ms },
                     signal_sent: self.signal_floor,
@@ -3118,7 +3156,9 @@ impl Client {
         }
         let Some(entry) = self.peers.get_mut(&from) else { return };
         if signal.payload.starts_with(mv_proto::RELAY_PREFIX) {
-            self.accept_relay_signal(node, from, signal, now_ms);
+            if !entry.direct_only {
+                self.accept_relay_signal(node, from, signal, now_ms);
+            }
             return;
         }
         if entry.signal_accepted.is_some_and(|last| signal.counter <= last) || signal.verify(&from, &self.key).is_err()
@@ -3502,7 +3542,7 @@ fn off_list(world: &[NodeId], node: NodeId) -> bool {
 
 /// Whether a node of `nodes` has admitted the client to the block of `host`.
 fn visiting(nodes: &BTreeMap<NodeSlot, Node>, host: &PeerKey) -> bool {
-    nodes.values().any(|node| node.visits.get(host) == Some(&VisitAt::In))
+    nodes.values().any(|node| node.visits.get(host).is_some_and(VisitAt::granted))
 }
 
 /// How much a node's word about a block counts: the first node of a district is believed before the

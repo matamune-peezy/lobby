@@ -37,14 +37,11 @@ OPTIONS:
                              where it has walked to; 0 keeps it for good [default: 0]
     --max-visitors <n>       The most visitors a hosting bot says it will serve; the node admits no
                              more to its block [default: 16]
-    --direct                 Link with peers directly, over WebRTC, as bots did before every link went
-                             through a node. Without it every link goes through a node, as a page's and
-                             a host's do, and a bot makes no connection to a peer and tells nobody an
-                             address. A bot that links directly has no relay at all, so it meets only
-                             peers that try the direct way too (a page with ?direct, mv-host --direct)
-    --rtc-bind <addr:port>   With --direct, where each bot binds the UDP socket for its peer links; port 0
+    --direct                 Use WebRTC for all peers, which can reveal the bot's address. By default
+                             only standalone hosts use WebRTC and the other links go through a node.
+    --rtc-bind <addr:port>   Where each bot binds the UDP socket for its peer links. Port 0
                              gives each bot a port of its own [default: 127.0.0.1:0]
-    --rtc-advertise <addr>   With --direct, the address peers are told to send to, if it is not the bound one
+    --rtc-advertise <addr>   The address peers are told to send to, if it is not the bound one
 ";
 
 #[derive(Debug)]
@@ -501,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn every_bot_links_through_nodes_unless_direct_is_given() {
+    fn bots_try_direct_player_links_only_with_direct() {
         assert!(bot_configs(&parse(&["--count", "2"]).unwrap()).iter().all(|config| !config.direct));
         assert!(bot_configs(&parse(&["--count", "2", "--direct"]).unwrap()).iter().all(|config| config.direct));
         assert!(USAGE.contains("--direct "), "the usage names the flag");

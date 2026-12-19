@@ -299,7 +299,7 @@ test('a host of a world with a page is told where its list is published and whic
   const listed = { id: ID, url: 'wss://node.example' };
   const start_ = async (page, ...rest) => {
     await writeFile(worldFile, JSON.stringify({ ...(page ? { page } : {}), nodes: [listed] }));
-    const host = start(t, FAKE_HOST, rest.length ? rest : ['run', folder, '--world', worldFile, '--key', key], env);
+    const host = start(t, FAKE_HOST, rest.length ? rest : ['run', folder, '--world', worldFile, '--key', key, '--rtc-bind', '127.0.0.1'], env);
     await host.line((line) => line.includes('block-live'));
     host.child.kill('SIGTERM');
     await host.ended;
@@ -317,7 +317,6 @@ test('a host of a world with a page is told where its list is published and whic
   assert.deepEqual([reach.nodes, reach.reach], [[listed], [near, nowhere]]);
   assert.deepEqual(reach.err.filter((line) => line.startsWith('mv-host: --')), [
     `mv-host: --reach: the node ${nowhere.id} is not on the list of nodes. Its address is used if it comes onto it`,
-    'mv-host: --rtc-bind auto: the links to visitors use 127.0.0.1',
   ]);
 });
 
@@ -357,7 +356,7 @@ test('--rtc-bind auto goes by the next node of the list if the name of the first
   await writeFile(worldFile, JSON.stringify({ nodes: [{ id: ID, url: 'wss://gone.invalid' }, { id: 'cd'.repeat(32), url: 'ws://127.0.0.1:7700' }] }));
   const host = start(t, FAKE_HOST, ['run', folder, '--world', worldFile, '--key', key, '--rtc-bind', 'auto'], env);
   await host.line((line) => line.includes('block-live'));
-  assert.ok(host.err.includes('mv-host: --rtc-bind auto: the links to visitors use 127.0.0.1'), host.err.join('\n'));
+  assert.equal(handed(host).rtc.bind, '127.0.0.1');
 });
 
 test('a terminal that is closed stops the host as a terminate signal does', async (t) => {

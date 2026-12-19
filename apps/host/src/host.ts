@@ -116,7 +116,7 @@ export interface HostOptions {
    * bound anywhere else instead. `announce` is the address that leads to that port from outside, if the
    * owner named one.
    */
-  rtc: { bind: string; port: number | undefined; announce?: string; direct?: boolean };
+  rtc: { bind: string; port: number | undefined; announce?: string };
   /** The most content the host sends, in bytes a second, or `undefined` for the engine's own limit. */
   uploadBytesPerSecond: number | undefined;
   /**
@@ -470,7 +470,7 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
       transport,
       wasm,
       identity: options.identity,
-      client: 'host',
+      client: 'standalone',
       nodes: reached(options.nodes, reach),
       ...(options.areas?.length ? { areas: options.areas } : {}),
       ...(options.uploadBytesPerSecond === undefined ? {} : { uploadBytesPerSecond: options.uploadBytesPerSecond }),

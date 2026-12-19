@@ -103,6 +103,14 @@ export class ClientOptions {
     set upload_bytes_per_s(bytes) {
         wasm.clientoptions_set_upload_bytes_per_s(this.__wbg_ptr, bytes);
     }
+    /**
+     * Options for mv-host. A browser hosting a folder uses host() instead.
+     * @returns {ClientOptions}
+     */
+    static standalone() {
+        const ret = wasm.clientoptions_standalone();
+        return ClientOptions.__wrap(ret);
+    }
 }
 if (Symbol.dispose) ClientOptions.prototype[Symbol.dispose] = ClientOptions.prototype.free;
 
@@ -714,6 +722,17 @@ export class WebClient {
      */
     clear_scene(now_ms) {
         wasm.webclient_clear_scene(this.__wbg_ptr, now_ms);
+    }
+    /**
+     * A standalone host and its visitor must link directly, even on retries.
+     * @param {string} peer
+     * @returns {boolean}
+     */
+    direct_only(peer) {
+        const ptr0 = passStringToWasm0(peer, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.webclient_direct_only(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
     }
     /**
      * The block the client hosts or is asking for, as nine whole numbers: the six of

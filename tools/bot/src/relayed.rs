@@ -1,8 +1,7 @@
 //! Peer links through nodes: the encrypted relay of `mv-client-core`, driven as the engine's
 //! `TransportRoutes` drives it for a transport that does not say `direct`
-//! (`packages/engine/extras/transport/TransportRoutes.ts`). A bot that is not given
-//! [`BotConfig::direct`](crate::BotConfig::direct) has its links here and none in `mv-rtc`: it makes
-//! no connection to a peer, signals nothing that names an address and answers no signal of a peer.
+//! (`packages/engine/extras/transport/TransportRoutes.ts`).
+//! Standalone host links always use `mv-rtc` and never come through here.
 //!
 //! * **Opening.** The client says `OpenLink`, and the relay is begun at once, at either end: the end
 //!   that sends the request asks at the first node of [`Client::relay_routes`], or at the next one

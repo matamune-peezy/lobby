@@ -1,9 +1,8 @@
 // One logical link per peer. The Rust client owns introductions, signed signals,
 // Noise, deadlines and upload pacing. This adapter races the physical channels.
 //
-// Unless the transport says `direct`, there is one channel only: every link goes through a node, the relay is
-// begun as soon as the link is asked for, and the links beneath are never asked for a connection. A signal of a
-// peer that still tries the direct way is not answered, and that peer goes over to the relay by itself.
+// A standalone host and its visitors use WebRTC alone. The client decides this for each introduction.
+// Other links go through a node unless the transport says `direct` to try WebRTC beside the relay.
 //
 // The channel for voice goes along: on a relayed link a voice message is sealed on relay control behind the byte
 // RELAY_VOICE (shared/proto), and one that arrives so is handed to voice and never to the client's decoder.
@@ -30,6 +29,7 @@ const marker = (bytes: Uint8Array) => bytes.length === 1 && bytes[0] === END[0];
 interface Path {
   peer: string;
   initiator: boolean;
+  directOnly: boolean;
   active?: 'direct' | 'relay';
   attempting?: number;
   probing?: boolean;
@@ -138,15 +138,17 @@ export function routes(raw: Transport, client: WebClient, pump: () => void): Rou
     clearTimeout(path.probe);
     path.probing = true;
     raw.openLink(path.peer, path.initiator);
-    if (!path.initiator || paths.get(path.peer) !== path || path.active === 'direct' || path.switching) return;
+    if (path.directOnly || !path.initiator || paths.get(path.peer) !== path || path.active === 'direct' || path.switching) return;
     path.probe = setTimeout(() => probe(path), PROBE_MS);
   }
 
   function openLink(peer: string, initiator: boolean): void {
     closeLink(peer);
     for (const [key, value] of retry) if (value.until <= Date.now()) retry.delete(key);
-    const path: Path = { peer, initiator, pendingBlobBytes: 0, ended: new Set(), pending: [], bytes: 0, voiceSince: 0, voiceMessages: 0 };
+    const path: Path = { peer, initiator, directOnly: client.direct_only(peer), pendingBlobBytes: 0, ended: new Set(), pending: [], bytes: 0, voiceSince: 0, voiceMessages: 0 };
     paths.set(peer, path);
+    // No fallback timer. The client owns the connection deadline and any later attempts.
+    if (path.directOnly) return probe(path);
     // Two that spoke through a node that is gone begin a relay at another at once, beside the direct
     // attempt: the direct way did not serve them before. It is begun once this call has returned, since the
     // client may still have to say that the old relay is closed, which must not end the new one.
@@ -248,7 +250,7 @@ export function routes(raw: Transport, client: WebClient, pump: () => void): Rou
     if (!path) return;
     path.probing = false;
     path.directReady = false;
-    if (path.active === 'direct' || path.switching || path.ended.size) return fail(path);
+    if (path.directOnly || path.active === 'direct' || path.switching || path.ended.size) return fail(path);
     fallback(path);
   }
 
@@ -362,7 +364,7 @@ export function routes(raw: Transport, client: WebClient, pump: () => void): Rou
         linkDatagram: (peer, bytes) => receive(peer, POSE, bytes, true),
         linkBlob: (peer, bytes) => receive(peer, BLOB, bytes, true),
         linkSignal(peer, bytes) {
-          if (direct && paths.get(peer)?.probing) events.linkSignal(peer, bytes);
+          if (paths.get(peer)?.probing) events.linkSignal(peer, bytes);
         },
       }, settings);
     },
@@ -371,7 +373,7 @@ export function routes(raw: Transport, client: WebClient, pump: () => void): Rou
     signal(peer, bytes) {
       const path = paths.get(peer);
       // Without the direct way a peer's offer, answer or candidate is not answered, and nothing is made for it.
-      if (!direct || !path) return;
+      if (!path || (!path.directOnly && !direct)) return;
       if (!path.probing && !path.initiator) probe(path);
       if (path.probing) raw.signal(peer, bytes);
     },

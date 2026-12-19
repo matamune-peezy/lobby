@@ -261,6 +261,7 @@ pub struct ClientOptions {
     cert_lifetime_ms: u64,
     /// Whether a person is at the client.
     person: bool,
+    direct_host: bool,
 }
 
 #[wasm_bindgen]
@@ -279,6 +280,7 @@ impl ClientOptions {
             recall_wait_ms: ContentConfig::default().recall_wait_ms,
             cert_lifetime_ms: CERT_LIFETIME_MS,
             person: true,
+            direct_host: false,
         }
     }
 
@@ -298,7 +300,13 @@ impl ClientOptions {
             recall_wait_ms: content.recall_wait_ms,
             cert_lifetime_ms: HOST_CERT_LIFETIME_MS,
             person: false,
+            direct_host: false,
         }
+    }
+
+    /// Options for mv-host. A browser hosting a folder uses host() instead.
+    pub fn standalone() -> ClientOptions {
+        ClientOptions { direct_host: true, ..Self::host() }
     }
 
     /// The most blocks the client visits at once, the nearest ones
@@ -357,7 +365,7 @@ impl Default for ClientOptions {
 impl ClientOptions {
     /// The client's settings with these options: its own but for how many blocks it visits.
     fn client(&self) -> ClientConfig {
-        ClientConfig { max_visits: self.max_visits as usize, ..ClientConfig::default() }
+        ClientConfig { direct_host: self.direct_host, max_visits: self.max_visits as usize, ..ClientConfig::default() }
     }
 
     /// The content machine's settings with these options: its own but for the upload rate, the
@@ -1200,6 +1208,11 @@ impl WebClient {
     pub fn node_disconnected(&mut self, node: u16, now_ms: f64) {
         self.client.node_disconnected(NodeSlot(node), time(now_ms));
         self.settle(time(now_ms));
+    }
+
+    /// A standalone host and its visitor must link directly, even on retries.
+    pub fn direct_only(&self, peer: &str) -> bool {
+        peer_key(peer).is_some_and(|key| self.client.direct_only(key))
     }
 
     /// Live introducing nodes in deterministic order, preferring a verified incoming request. A node that

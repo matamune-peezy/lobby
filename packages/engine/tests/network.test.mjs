@@ -1295,7 +1295,7 @@ function noDirect(transport) {
 }
 
 // These cases replace the fake transport with real WebSockets, WebRTC and Noise.
-test('a page that cannot connect directly visits a native host and downloads through the node', { skip: NO_NODE }, async (t) => {
+test('a page that cannot connect directly downloads from a tab host through the node', { skip: NO_NODE }, async (t) => {
   const node = await startNode(t);
   stub(t, { window: new EventTarget(), location: { search: '' } });
   const native = noDirect(createNodeTransport({ bind: '127.0.0.1' }));
@@ -1313,6 +1313,37 @@ test('a page that cannot connect directly visits a native host and downloads thr
   assert.equal(served.network.sendProgram(visitor.network.key, Uint8Array.of(7, 8)), 'queued');
   await until('the program message arrives', () => programs.length === 1);
   assert.deepEqual(programs, [['peerProgram', served.network.key, [7, 8]]]);
+});
+
+test('a standalone host delivers files and program messages directly and fails closed when UDP is blocked', { skip: NO_NODE }, async (t) => {
+  const node = await startNode(t);
+  const socket = () => {
+    const transport = createNodeTransport({ bind: '127.0.0.1' });
+    t.after(() => transport.close());
+    return transport;
+  };
+  const files = { 'block.json': blockFile('lamp.js'), 'lamp.js': '// ' + 'x'.repeat(350000) };
+  const served = await host(t, { nodes: [node], files, options: { transport: socket(), client: 'standalone' } });
+  const key = served.network.key;
+  const visitor = await client(t, { nodes: [node], at: INSIDE, n: 1, options: { transport: socket() } });
+  await until('the direct download completes', () => heard(visitor.log, 'sceneComplete').length === 1);
+  assert.equal(visitor.network.peerRoute(key), 'direct');
+  assert.equal(served.network.peerRoute(visitor.network.key), 'direct');
+  const programs = record(visitor.network, ['peerProgram']);
+  assert.equal(served.network.sendProgram(visitor.network.key, Uint8Array.of(7)), 'queued');
+  await until('the program message arrives directly', () => programs.length === 1);
+  assert.deepEqual(programs, [['peerProgram', key, [7]]]);
+
+  const blocked = socket();
+  let attempts = 0;
+  blocked.openLink = () => { attempts++; };
+  blocked.signal = () => {};
+  const other = await client(t, { nodes: [node], at: INSIDE, n: 2, options: { transport: blocked } });
+  await until('the other player joins over the relay', () => other.network.peerRoute(visitor.network.key) === 'relay' && attempts > 0);
+  await sleep(2500);
+  assert.equal(other.network.peerRoute(key), undefined);
+  assert.equal(served.network.peerRoute(other.network.key), undefined);
+  assert.equal(heard(other.log, 'sceneComplete').length, 0);
 });
 
 test('two that speak through a node that dies speak through another within a second, beside the direct attempt', { skip: NO_NODE }, async (t) => {
@@ -1461,9 +1492,34 @@ test('two relay-only pages speak on the channel for voice through the node, and 
   assert.equal(made, 0, 'a relay-only page makes no RTCPeerConnection');
 });
 
-test('bots that link only through nodes join a relay-only page and a peer on the host\'s transport, and each other', { skip: NO_NODE }, async (t) => {
+function twoBots(t, node, expected) {
   const bot = built('mv-bot', 'MV_BOT');
   assert.ok(bot, 'the built mv-bot (cargo build --release -p mv-bot), or MV_BOT');
+  const bots = spawn(bot, [
+    '--node', `${node.id}@${node.url}`, '--count', '2', '--seed', '77', '--area', '0', '--speed', '0',
+    '--center', INSIDE.join(','), '--seconds', '12', '--stats', '0', '--expect-joined', String(expected),
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const said = [];
+  bots.stdout.on('data', (bytes) => said.push(String(bytes)));
+  bots.stderr.on('data', (bytes) => said.push(String(bytes)));
+  const exited = new Promise((done) => bots.on('exit', done));
+  t.after(() => bots.kill('SIGKILL'));
+  return { exited, said };
+}
+
+test('default bots visit a standalone host directly and stay linked to each other', { skip: NO_NODE }, async (t) => {
+  const node = await startNode(t);
+  const transport = createNodeTransport({ bind: '127.0.0.1' });
+  t.after(() => transport.close());
+  const files = { 'block.json': blockFile('lamp.js'), 'lamp.js': '// a block' };
+  const served = await host(t, { nodes: [node], files, options: { transport, client: 'standalone' } });
+  const { exited, said } = twoBots(t, node, 2);
+  await until('both bots join the host', () => heard(served.log, 'peerJoined').length === 2);
+  for (const [peer] of heard(served.log, 'peerJoined')) assert.equal(served.network.peerRoute(peer), 'direct');
+  assert.equal(await exited, 0, said.join(''));
+});
+
+test('default bots reach players over the relay', { skip: NO_NODE }, async (t) => {
   const node = await startNode(t);
   let made = 0;
   const RTCPeerConnection = class { constructor() { made += 1; throw new Error('no connection is made'); } };
@@ -1477,15 +1533,7 @@ test('bots that link only through nodes join a relay-only page and a peer on the
   const hostAt = [INSIDE[0] + 1, INSIDE[1]];
   const host = await client(t, { nodes: [node], n: 1, at: hostAt, options: { transport: native } });
   // Two bots stand where the two are, and stay, and say at the end whether each had all three joined.
-  const bots = spawn(bot, [
-    '--node', `${node.id}@${node.url}`, '--count', '2', '--seed', '77', '--area', '0', '--speed', '0',
-    '--center', INSIDE.join(','), '--seconds', '12', '--stats', '0', '--expect-joined', '3',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const said = [];
-  bots.stdout.on('data', (bytes) => said.push(String(bytes)));
-  bots.stderr.on('data', (bytes) => said.push(String(bytes)));
-  const exited = new Promise((done) => bots.on('exit', done));
-  t.after(() => bots.kill('SIGKILL'));
+  const { exited, said } = twoBots(t, node, 3);
   await until('the page and the host each join both bots and each other', () =>
     [page, host].every(({ log }) => heard(log, 'peerJoined').length === 3), 20_000);
   for (const { log, network } of [page, host]) {

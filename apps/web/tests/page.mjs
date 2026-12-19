@@ -61,7 +61,7 @@
 //             store nothing of what it has. And what the store holds of one owner and of all of them is
 //             bounded, what was used longest ago going first, also with two tabs.
 //   safemode  With `?safemode` no program runs: no worker, no frame, no mesh, and the panel says why.
-//   relayed   Two pages: one as every page is, which links through nodes alone and makes no connection (held to
+//   relayed   Two pages: one that relays player links and makes no direct connection (held to
 //             that by ./no-direct.mjs), and one with ?direct, which offers as an older page does and gets no answer.
 //             They are linked over the node, and the link lasts, also when direct links are due to be tried again.
 //   plate     The two ends of a block's program talk. A real host serves the plate (packages/engine/tests/blocks/plate)
@@ -1199,8 +1199,7 @@ function contentOf(host) {
 /**
  * Loads the page anew with its person standing at `at`, beside one block alone, waits until that block's program is
  * whole, and gives what its host sent for that and was sent, in bytes, how many bytes the manifest has and
- * how many it has with the files (`all`), and how many links the page has then: it makes no connection of its own,
- * since every link goes through a node.
+ * how many it has with the files (`all`), and how many links the page has then.
  */
 async function visitAnew({ page, href }, host, at, { forget = false } = {}) {
   const before = contentOf(host);
@@ -1468,7 +1467,7 @@ async function safemode(browser, node) {
 }
 
 async function relayed(browser, node) {
-  // One page as every page is unless it is told otherwise, linked through nodes alone, and one that tries the direct
+  // One page that relays player links by default, and one that tries the direct
   // way too (`?direct`), as a page of an older version does. The first answers none of its offers.
   const one = await openPage(browser, node, { direct: false });
   const two = await openPage(browser, node, { query: 'direct' });

@@ -32,7 +32,7 @@ import init, { ClientOptions, WebClient, skyline_path } from '../wasm/mv_client_
 
 /**
  * Why the nodes refused a visit to a block (`mv_proto::VisitRefusal`), as packages/network/client-web spells it.
- * `incompatible` is a block whose host speaks no version of the protocol between peers that this client speaks.
+ * `incompatible` covers both mismatched peer versions and a visitor too old for a direct host.
  */
 export type VisitRefusal = 'full' | 'too-many' | 'no-block' | 'incompatible';
 
@@ -543,7 +543,7 @@ export class Network extends System<NetworkEvents> {
   #seed: Uint8Array | (() => Uint8Array) | undefined;
 
   /** Whether the state machine is made with a host's settings, and its upload rate if the world named one. */
-  #host = false;
+  #role: 'page' | 'host' | 'standalone' = 'page';
   #uploadBytesPerSecond: number | undefined;
 
   /** What keeps blobs for the next time, if the world has it. */
@@ -802,7 +802,7 @@ export class Network extends System<NetworkEvents> {
       throw new Error("a transport that connects when it is told needs a network that is given 'nodes'");
     }
     this.#transport = transport;
-    this.#host = options.client === 'host';
+    this.#role = options.client ?? 'page';
     this.#uploadBytesPerSecond = options.uploadBytesPerSecond;
     this.#kept = options.keptBlobs;
     this.#signInMs = options.signInMs ?? SIGN_IN_MS;
@@ -1284,7 +1284,7 @@ export class Network extends System<NetworkEvents> {
    */
   #make(identity: GivenIdentity): WebClient {
     let client: WebClient;
-    const settings = this.#host ? ClientOptions.host() : new ClientOptions();
+    const settings = this.#role === 'standalone' ? ClientOptions.standalone() : this.#role === 'host' ? ClientOptions.host() : new ClientOptions();
     try {
       if (this.#uploadBytesPerSecond !== undefined) settings.upload_bytes_per_s = this.#uploadBytesPerSecond;
       if (this.#kept) settings.recall_wait_ms = RECALL_WAIT_MS;
@@ -1845,10 +1845,11 @@ declare module '../World' {
     identity?: GivenIdentity;
     /**
      * Which settings the state machine is made with. `host` is a block's host: it visits no block, keeps
-     * content by a host's budgets and holds a certificate for thirty days. `page`, or nothing, is a
+     * content by a host's budgets and holds a certificate for thirty days. `standalone` does the same
+     * with direct-only links. `page`, or nothing, is a
      * visitor's page: it visits the blocks its figure is near and holds a certificate for a day.
      */
-    client?: 'page' | 'host';
+    client?: 'page' | 'host' | 'standalone';
     /**
      * How many bytes of content a second the client sends to all its visitors together. The state
      * machine's own rate if left out.

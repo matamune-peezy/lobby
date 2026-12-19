@@ -34,7 +34,7 @@ if (asked.has('forget')) {
 // The page's own I/O to the node and the peers, made anew for each client: the visitor's, and that of the host
 // when the person hosts a block from here.
 // `?direct` in the address also tries every link directly, which tells the peers this machine's addresses: for tests
-// and for comparing the two ways. Without it every link goes through a node.
+// and for comparing the two ways. By default only standalone hosts use direct links.
 const connect = () => browserTransport({ nodes: devWorld ? undefined : nodes, areas, ...(asked.has('direct') ? { direct: true } : {}) });
 
 export const world = createClientWorld();

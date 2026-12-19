@@ -1,6 +1,6 @@
 # metaverse
 
-A metaverse nobody owns. Open a link and walk around with other people, among blocks: places that people build in code and serve from their own computers. Volunteer nodes introduce people to each other and keep small previews of distant buildings, and hold nothing a restart would lose. Nodes also pass on what people and hosts send each other, encrypted end to end, so nobody learns another's internet address.
+A metaverse nobody owns. Open a link and walk around with other people, among blocks: places that people build in code and serve from their own computers. Volunteer nodes introduce people to each other and keep small previews of distant buildings, and hold nothing a restart would lose. By default nodes relay encrypted traffic between players and for blocks hosted in browser tabs. Blocks served by `mv-host` use direct WebRTC. Walking near one can reveal your IP address to its host before you enter.
 
 Try it at **https://lobby.ws**.
 

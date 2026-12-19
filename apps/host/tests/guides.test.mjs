@@ -107,7 +107,7 @@ async function run(t, folder, act) {
   await writeFile(worldFile, JSON.stringify({ page: 'https://world.example', nodes: [{ id: 'ab'.repeat(32), url: 'wss://node.example' }] }));
   const err = [];
   let handed;
-  const status = await main(['run', folder, '--world', worldFile, '--key', join(top, 'host.key'), '--corner', '12,12', '--no-host-half'], {
+  const status = await main(['run', folder, '--world', worldFile, '--key', join(top, 'host.key'), '--corner', '12,12', '--rtc-bind', '127.0.0.1', '--no-host-half'], {
     env: { XDG_RUNTIME_DIR: runtime, HOME: top },
     out: () => {},
     err: (line) => err.push(line),

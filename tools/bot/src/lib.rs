@@ -31,12 +31,9 @@
 //!   The nodes a bot is given are taken to be the world's whole list. That list decides which node
 //!   the bot claims a block at and whose word about a block it takes, so a bot must be given
 //!   every node of its world (see [`BotConfig::nodes`]).
-//! * **Links.** Every link goes through a node, as a page's and a host's do: the encrypted relay of
-//!   `mv-client-core`, driven as the engine drives it (the private `relayed` module). A bot makes no
-//!   connection to a peer and signals no address. With [`BotConfig::direct`] it links directly
-//!   instead, over one UDP socket for all links, and has no relay: `mv-rtc` and `mv-client-core`
-//!   expect slightly different things of each other; the private `links` module sits between them
-//!   and its docs list every difference.
+//! * **Links.** Standalone hosts use direct WebRTC through the `links` module. All other links
+//!   use the encrypted relay through the `relayed` module unless [`BotConfig::direct`] is set,
+//!   in which case they also use WebRTC. Direct links share one UDP socket.
 //! * **Time.** Unix milliseconds from the wall clock at start plus the time elapsed since, so the
 //!   client never sees time go backwards.
 //! * **Hosting.** A bot given a [`HostPlan`] claims a block around where it stands, and if the

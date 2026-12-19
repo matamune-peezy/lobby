@@ -90,17 +90,20 @@ pub use world::*;
 ///
 /// It is no protocol version, and no message carries it. Each release's node, peer and program API
 /// versions are listed in `docs/versions.md`.
-pub const RELEASE: &str = "1.1";
+pub const RELEASE: &str = "1.2";
 
 /// The newest version of what a client and a node say to each other, which a client offers in
 /// [`ClientToNode::Auth`]. Version 1 is everything this crate describes as of [`RELEASE`] 1, and version 2,
 /// of release 1.1, adds what says "Version 2": a block's exterior kept and handed out by its nodes.
+/// Version 3 adds direct-only standalone hosts. These hosts require at least version 3.
 ///
 /// A node speaks every version from [`NODE_VERSION_OLDEST`] to this one, each with the sessions that
 /// offered it, and rejects the rest with [`RejectReason::UnsupportedVersion`]. A client that is so
 /// rejected connects again and offers one version lower, down to its own oldest, and begins with its
-/// newest again on the next connection. So nodes and clients are updated in any order.
-pub const NODE_VERSION: u16 = 2;
+/// newest again on the next connection. Upgrade nodes before starting a standalone host.
+pub const NODE_VERSION: u16 = 3;
+/// First node version with [`ClientToNode::DirectHost`] and [`NodeToClient::VisitingDirect`].
+pub const DIRECT_HOST_VERSION: u16 = 3;
 /// The oldest version of what a client and a node say to each other that is still spoken. See
 /// [`NODE_VERSION`].
 pub const NODE_VERSION_OLDEST: u16 = 1;
@@ -448,6 +451,14 @@ pub enum NodeToClient {
     /// Version 2. The compressed shape records requested at this corner. Verify
     /// their name against the current announcement before inflating or drawing.
     Exterior([i32; 2], Vec<u8>),
+    /// Version 3. Replaces [`Self::Visiting`] on admission to a [`ClientToNode::DirectHost`].
+    /// Only a requested, granted visit authorizes a direct link. The two ends exchange
+    /// WebRTC signals through the node and can learn each other's addresses. All peer
+    /// channels use this direct link. If it fails, retry directly, never through a relay.
+    VisitingDirect {
+        /// The standalone host that was asked for.
+        host: PeerKey,
+    },
 }
 
 /// Where a friend is. See [`NodeToClient::Friends`].
@@ -581,10 +592,10 @@ pub enum ClientToNode {
     /// The peer asks to visit the block `host` hosts: to be linked to the host and served what
     /// is in the block. A peer asks when it comes near a block; how near is its own choice.
     ///
-    /// The node answers every `Visit` with [`NodeToClient::Visiting`] or
+    /// The node answers every `Visit` with [`NodeToClient::Visiting`], [`NodeToClient::VisitingDirect`] or
     /// [`NodeToClient::VisitRefused`], at once and in the order they arrived. A peer may
     /// therefore take a node that answers out of order to have broken the protocol. A peer that is a
-    /// visitor of the block already is answered `Visiting` again, whatever has become of the block since: the visit stands until the node
+    /// visitor of the block already is given the same grant again, whatever has become of the block since: the visit stands until the node
     /// ends it. Otherwise the node refuses with the first of these that applies:
     ///
     /// 1. [`VisitRefusal::NoBlock`] unless all three of these hold: `host` holds a claim at
@@ -593,7 +604,8 @@ pub enum ClientToNode {
     ///    now lies in the peer's view as the node last worked it out (see
     ///    [`NodeToClient::Blocks`]);
     /// 2. [`VisitRefusal::Incompatible`] if the peer and the host are not compatible (see
-    ///    [`PEER_VERSION`]);
+    ///    [`PEER_VERSION`]), the visitor is a standalone host, or the host is standalone and
+    ///    the visitor speaks a node version below [`DIRECT_HOST_VERSION`];
     /// 3. [`VisitRefusal::TooMany`] if the peer is a visitor of [`MAX_VISITS`] blocks at this
     ///    node;
     /// 4. [`VisitRefusal::Full`] if the block has [`Block::max_visitors`] visitors or more;
@@ -644,7 +656,7 @@ pub enum ClientToNode {
     /// Which versions of [`PEER_VERSION`] the peer speaks.
     ///
     /// The peer sends it once, as its first message after [`NodeToClient::Welcome`]. If the first
-    /// message is another, the peer speaks version 1 and nothing else. A second one, or one that is not the first message, is a protocol error, and so
+    /// message is another (except [`Self::DirectHost`]), the peer speaks version 1 and nothing else. A second one, or one that is not the first message, is a protocol error, and so
     /// is one with `oldest` above `version`.
     Speaks {
         /// The newest it speaks.
@@ -730,6 +742,18 @@ pub enum ClientToNode {
     /// Version 2. Request a drawing advertised by [`FacadeDelta::Detail`] on
     /// this connection. Best effort, one pending corner per viewer, no visit.
     GetExterior([i32; 2], [u8; 32]),
+    /// Version 3. In place of [`Self::Speaks`], with the same timing and version rules.
+    /// This session only hosts. It cannot visit, and is introduced only to admitted
+    /// visitors, never on proximity alone. Visitors below version 3 get
+    /// [`VisitRefusal::Incompatible`]. The node sends [`NodeToClient::VisitingDirect`]
+    /// before introducing the host, and never relays peer traffic for this session.
+    /// Claims, previews and direct connection signalling still go through nodes.
+    DirectHost {
+        /// Newest peer protocol supported.
+        version: u16,
+        /// Oldest peer protocol supported.
+        oldest: u16,
+    },
 }
 
 /// Which rooms a peer is in: the street, the inside of one block, both or neither.
@@ -1772,7 +1796,10 @@ mod tests {
         let exterior = NodeToClient::Exterior([i32::MIN, i32::MAX], vec![1; Facade::EXTERIOR_BYTES]);
         assert_eq!(exterior.encode()[0], 23);
         assert_eq!(NodeToClient::decode(&exterior.encode()), Ok(exterior));
-        assert_eq!(NodeToClient::decode(&[24]), Err(DecodeError::Malformed));
+        let visit = NodeToClient::VisitingDirect { host: peer };
+        assert_eq!(visit.encode()[0], 24);
+        assert_eq!(NodeToClient::decode(&visit.encode()), Ok(visit));
+        assert_eq!(NodeToClient::decode(&[25]), Err(DecodeError::Malformed));
 
         assert_eq!(ClientToNode::Leave { host: peer }.encode()[0], 7);
         let speaks = ClientToNode::Speaks { version: 3, oldest: 1 };
@@ -1786,7 +1813,10 @@ mod tests {
         let request = ClientToNode::GetExterior([0, 0], [3; 32]);
         assert_eq!(request.encode()[0], 18);
         assert_eq!(ClientToNode::decode(&request.encode()), Ok(request));
-        assert_eq!(ClientToNode::decode(&[19]), Err(DecodeError::Malformed));
+        let host = ClientToNode::DirectHost { version: 1, oldest: 1 };
+        assert_eq!(host.encode(), [19, 1, 1]);
+        assert_eq!(ClientToNode::decode(&host.encode()), Ok(host));
+        assert_eq!(ClientToNode::decode(&[20]), Err(DecodeError::Malformed));
 
         let refused = |reason| NodeToClient::VisitRefused { host: peer, reason }.encode().last().copied();
         assert_eq!(refused(VisitRefusal::Full), Some(2));
@@ -1797,11 +1827,11 @@ mod tests {
     fn watching_a_crowd_and_a_crowd_keep_their_indices() {
         assert_eq!(ClientToNode::WatchCrowd(1000).encode()[0], 14);
         assert_eq!(ClientToNode::decode(&ClientToNode::WatchCrowd(350).encode()), Ok(ClientToNode::WatchCrowd(350)));
-        assert_eq!(ClientToNode::decode(&[19]), Err(DecodeError::Malformed));
+        assert_eq!(ClientToNode::decode(&[20]), Err(DecodeError::Malformed));
         let crowd = NodeToClient::Crowd(Crowd { anchor: [0, 0], whole: true, people: vec![] });
         assert_eq!(crowd.encode(), [21, 0, 0, 1, 0]);
         assert_eq!(NodeToClient::decode(&crowd.encode()), Ok(crowd));
-        assert_eq!(NodeToClient::decode(&[24]), Err(DecodeError::Malformed));
+        assert_eq!(NodeToClient::decode(&[25]), Err(DecodeError::Malformed));
     }
 
     #[test]
@@ -1841,13 +1871,13 @@ mod tests {
         let inside = NodeToClient::Inside { blocks: vec![BlockCount { host, people: 5 }] };
         assert_eq!((inside.encode()[..2].to_vec(), inside.encode().len()), (vec![19, 1], 36));
         assert_eq!(NodeToClient::decode(&inside.encode()), Ok(inside));
-        assert_eq!(NodeToClient::decode(&[24]), Err(DecodeError::Malformed));
+        assert_eq!(NodeToClient::decode(&[25]), Err(DecodeError::Malformed));
 
         assert_eq!(ClientToNode::Rooms(Rooms::STREET).encode(), [12, 1, 0]);
         let rooms = ClientToNode::Rooms(Rooms { street: false, block: Some(host) });
         assert_eq!((rooms.encode()[..3].to_vec(), rooms.encode().len()), (vec![12, 0, 1], 36));
         assert_eq!(ClientToNode::decode(&rooms.encode()), Ok(rooms));
-        assert_eq!(ClientToNode::decode(&[19]), Err(DecodeError::Malformed));
+        assert_eq!(ClientToNode::decode(&[20]), Err(DecodeError::Malformed));
     }
 
     #[test]

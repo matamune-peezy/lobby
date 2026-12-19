@@ -8,19 +8,23 @@ import { Refusal, codeOf, messageOf } from './errors.ts';
 
 /**
  * The address of the interface this machine reaches a node through, given the addresses of several (ws:// or
- * wss://): the first of them that leads anywhere says it. A node may have been taken off the world's list and its
+ * wss://): prefer the first non-loopback route, then loopback for a local world. A node may have been taken off the world's list and its
  * name given up, while the file that a host begins with still has it. It gives one address of one interface, and
  * throws a `Refusal` if none of them leads anywhere.
  */
 export async function addressTowards(...urls: string[]): Promise<string> {
   const missed: string[] = [];
+  let loopback: string | undefined;
   for (const url of urls) {
     try {
-      return await ownAddress(new URL(url));
+      const address = await ownAddress(new URL(url));
+      if (address !== '::1' && !address.startsWith('127.')) return address;
+      loopback ??= address;
     } catch (error) {
       missed.push(`${new URL(url).hostname} (${error instanceof Refusal ? messageOf(error) : codeOf(error)})`);
     }
   }
+  if (loopback) return loopback;
   throw new Refusal(`--rtc-bind auto: no address of this machine is known to lead to ${missed.join(' or ')}: name one of its addresses in place of auto`);
 }
 

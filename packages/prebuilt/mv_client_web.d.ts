@@ -31,6 +31,10 @@ export class ClientOptions {
      */
     constructor();
     /**
+     * Options for mv-host. A browser hosting a folder uses host() instead.
+     */
+    static standalone(): ClientOptions;
+    /**
      * How many bytes of blobs the client keeps beyond the scenes in force: its own, and those
      * of the blocks it visits (`ContentConfig::cache_budget_bytes`).
      */
@@ -396,6 +400,10 @@ export class WebClient {
      * missing: poll the outputs afterwards. A client with no scene in force is left as it is.
      */
     clear_scene(now_ms: number): void;
+    /**
+     * A standalone host and its visitor must link directly, even on retries.
+     */
+    direct_only(peer: string): boolean;
     /**
      * The block the client hosts or is asking for, as nine whole numbers: the six of
      * [`Output::bounds`] (the lowest corner's x and z, the size along x and along z, the
@@ -894,6 +902,7 @@ export interface InitOutput {
     readonly clientoptions_set_recall_wait_ms: (a: number, b: number) => void;
     readonly clientoptions_set_scene_budget_bytes: (a: number, b: number) => void;
     readonly clientoptions_set_upload_bytes_per_s: (a: number, b: number) => void;
+    readonly clientoptions_standalone: () => number;
     readonly district_nodes: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly district_nodes_in: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number, number];
     readonly output_blobs: (a: number) => [number, number];
@@ -931,6 +940,7 @@ export interface InitOutput {
     readonly webclient_certificate_expires: (a: number) => number;
     readonly webclient_claim: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly webclient_clear_scene: (a: number, b: number) => void;
+    readonly webclient_direct_only: (a: number, b: number, c: number) => number;
     readonly webclient_hosting: (a: number) => [number, number];
     readonly webclient_id: (a: number) => [number, number];
     readonly webclient_key: (a: number) => [number, number];

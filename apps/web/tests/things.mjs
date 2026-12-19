@@ -27,9 +27,8 @@
 //            the shots.
 //   restart  The process the host half runs in is killed in the middle of it all. The next one has the wall
 //            whole, and the ball and the car as they were declared, for both, and both are still inside.
-//   relayed  `ball` and `wall` again with pages as they are by default, which link through the node alone, and
-//            could make no direct connection if they tried (./no-direct.mjs): none tries, and everything goes through
-//            the node.
+//   relayed  `ball` and `wall` with the default routes. Each player connects directly to the host
+//            and reaches the other players through the node.
 //
 // Run from the repository root, after building the node and what the page runs as WebAssembly, and with a dev
 // server of this very tree (./web-url.mjs):
@@ -48,7 +47,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { noDirect } from './no-direct.mjs';
 import { webUrl } from './web-url.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -102,7 +100,7 @@ function startHost(node) {
   const own = mkdtempSync(join(tmpdir(), 'mv-things-host-'));
   const child = spawn(process.execPath, [
     resolve(root, 'apps/host/bin/mv-host.mjs'), 'run', YARD, '--node', node, '--corner', CORNER.join(), '--max-visitors', '8',
-    '--key', join(own, 'host.key'), '--rtc-bind', '127.0.0.1', '--direct', '--control', join(own, 'control.sock'),
+    '--key', join(own, 'host.key'), '--rtc-bind', '127.0.0.1', '--control', join(own, 'control.sock'),
   ], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
   started.push(() => { child.kill(); rmSync(own, { recursive: true, force: true }); });
   return child;
@@ -125,11 +123,9 @@ function halfProcess({ pid }) {
  *   outs     how often the person was not inside though they had been
  *   gap      the longest time in which the copy answered nothing while its person was inside, in ms, and
  *            `silent`, whether the page ever counted it as a silence
- *   direct   how many direct connections the page has tried to make
  */
 function watch() {
-  const seen = (window.seen = { frames: [], outs: 0, gap: 0, silent: false, direct: 0 });
-  window.RTCPeerConnection = class extends RTCPeerConnection { constructor(...all) { super(...all); seen.direct += 1; } };
+  const seen = (window.seen = { frames: [], outs: 0, gap: 0, silent: false });
   let last, said, entered = false;
   const look = () => {
     const { interiors } = window.mv;
@@ -171,8 +167,7 @@ function watch() {
 }
 
 /**
- * A person: a browser of their own, with the page in it, standing at [x, z] of the yard. A page that is `relayed`
- * can make no direct connection.
+ * A browser of their own, standing at [x, z] of the yard. `relayed` refers to player links.
  */
 async function person(name, node, [x, z], relayed = false) {
   const browser = await chromium.launch({ args: (process.env.CHROMIUM_ARGS ?? '').split(' ').filter(Boolean) });
@@ -182,11 +177,9 @@ async function person(name, node, [x, z], relayed = false) {
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
   await page.addInitScript(watch);
-  if (relayed) await page.addInitScript(noDirect);
   const url = new URL(web);
   url.searchParams.set('node', node);
   url.searchParams.set('at', `${MIDDLE[0] + x},${MIDDLE[1] + z}`);
-  // One that is not relayed tries the direct way, as the host does.
   if (!relayed) url.searchParams.set('direct', '');
   await page.goto(url.href);
   const one = {
@@ -330,7 +323,7 @@ async function ball(node, relayed = false) {
   const last = await still();
   const tried = await Promise.all([ann, bob].map((one) => one.seen()));
   check(tried.every(({ outs }) => outs === 0), `ann was out of the yard ${tried[0].outs} times and bob ${tried[1].outs}`);
-  if (relayed) await allRelayed([ann, bob], tried);
+  if (relayed) await checkRoutes([ann, bob]);
   await fine(ann, bob);
   return `kicked, it went ${went.toFixed(1)} m and at most ${Math.max(...steps).toFixed(2)} m from one picture to the next (pictures ${JSON.stringify(numbers(frames.map(({ ms }) => ms), 0))} ms apart), and lies ${(first * 1000).toFixed(1)} mm apart; of 50 kicks in one moment ann had ${anns} and bob ${50 - anns}, both believed it was theirs for a while in ${contested}, and both agreed each time; ${(last * 1000).toFixed(1)} mm apart at the end`;
 }
@@ -441,7 +434,7 @@ async function wall(node, relayed = false) {
   await cat.shoot('wall');
   const heard = await Promise.all([ann, bob, cat].map((one) => one.seen()));
   for (const [n, { gap, silent }] of heard.entries()) check(gap < 250 && !silent, `the copy of ${['ann', 'bob', 'cat'][n]} answered nothing for ${gap.toFixed(0)} ms`);
-  if (relayed) await allRelayed([ann, bob, cat], heard);
+  if (relayed) await checkRoutes([ann, bob, cat]);
   await fine(ann, bob, cat);
   return `2,000 shots were on both walls ${(took / 1000).toFixed(1)} s later; cat had all of them ${((all.at - came.at) / 1000).toFixed(1)} s after her first picture, and the longest her copy was silent was ${heard[2].gap.toFixed(0)} ms (the others ${heard.slice(0, 2).map(({ gap }) => gap.toFixed(0)).join(' and ')}); three equal walls, also after two more shots`;
 }
@@ -476,10 +469,16 @@ async function restart(node) {
   return `the wall whole, the ball and the car as declared for both ${back.map(({ at }) => `${((at - gone) / 1000).toFixed(1)} s`).join(' and ')} after the host half was killed, both inside all the while, and the ball goes again`;
 }
 
-/** Checks that each of `people`, whose pages link through nodes alone, neither tried a direct connection nor made one. */
-async function allRelayed(people, seen) {
-  const refused = await Promise.all(people.map(({ page }) => page.evaluate(() => window.__refused)));
-  check(refused.every((n) => n === 0) && seen.every(({ direct }) => direct === 0), `the pages were refused ${refused} direct connections and made ${seen.map(({ direct }) => direct)}`);
+async function checkRoutes(people) {
+  const keys = await Promise.all(people.map(({ page }) => page.evaluate(() => mv.engine.network.key)));
+  for (const { page } of people) {
+    const routes = await page.evaluate((keys) => {
+      const network = mv.engine.network;
+      const host = mv.interiors.list().find(({ state }) => state === 'entered').host;
+      return [network.peerRoute(host), ...keys.filter((key) => key !== network.key).map((key) => network.peerRoute(key))];
+    }, keys);
+    check(routes[0] === 'direct' && routes.slice(1).every((route) => route === 'relay'), `routes to host and players: ${routes}`);
+  }
 }
 
 async function relayed(node) {

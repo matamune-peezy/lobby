@@ -313,3 +313,35 @@ fn with_every_pair_relayed_poses_and_sections_still_arrive_eight_times_a_second(
         assert!((238..=242).contains(poses) && sections == poses, "{pair:?}: {poses} poses, {sections} sections");
     }
 }
+
+#[test]
+fn standalone_visits_have_no_relay_route_at_either_end() {
+    let id = NodeId(Bytes32([1; 32]));
+    let mut route = Route { node: Node::new(NodeConfig::new(id), [1; 32]), slots: [A, A] };
+    let mut clients = [0, 1].map(|i| {
+        let config = ClientConfig { direct_host: i == 0, ..ClientConfig::default() };
+        let mut client = Client::new(config, mv_sim::device_identity(780, i, 0));
+        client.set_world(World::plain(vec![id]));
+        let at = [205., 0., 210.];
+        client.set_pose(
+            Pose { position: at, velocity: [0.; 3], head: Transform::at(at), left_hand: None, right_hand: None },
+            T,
+        );
+        client
+    });
+    clients[0].claim(BlockBounds { min: [200, 200], size: [20, 20], height: 8 }, 8, T);
+    route.join(&mut clients, 0);
+    route.join(&mut clients, 1);
+    for client in &mut clients {
+        client.tick(T + 1000);
+    }
+    route.pump(&mut clients, T + 1000);
+    route.pump(&mut clients, T + 1250);
+    assert!(clients[1].is_visiting(clients[0].key()));
+    for i in 0..2 {
+        let other = clients[i ^ 1].key();
+        assert!(clients[i].direct_only(other));
+        assert!(clients[i].relay_routes(other).is_empty());
+        assert!(!clients[i].start_relay(other, A, T + 1250));
+    }
+}

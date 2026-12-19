@@ -115,14 +115,17 @@ What is often wanted, how it is done, and where the contract says more.
 
 ## Host it with mv-host
 
-A page serves a block while it is open. For one that is to stay up day and night, `mv-host` serves the folder from a Linux computer that stays on: the person's, or a small rented server. Do the typing yourself, from the top of a clone of the repository.
+A page serves a block through a relay by default while it is open. For one that is to stay up day and night, `mv-host` serves the folder from a Linux computer that stays on: the person's, or a small rented server. Do the typing yourself, from the top of a clone of the repository.
+
+**Tell the owner before starting.** Visitors connect directly to `mv-host` over WebRTC. Both sides can learn each other's IP address, even before a visitor enters. Hosting at home can expose the home's public address. If UDP cannot get through, visitors may see the exterior but cannot load the block. There is no relay fallback.
 
 ### Get ready
 
 1. **Linux.** The host watches the program through `/proc`, which macOS and Windows do not have. On a Mac or Windows, offer the page, or a rented server (below). WSL2 should do, but nobody has tried it yet: say so.
 2. **Node 26.** `node --version` says `v26` or more. A distribution's own package is often older: get it from [nodejs.org](https://nodejs.org/en/download), or with [nvm](https://github.com/nvm-sh/nvm) and `nvm install 26`.
 3. **The clone and its packages.** Clone the repository, then `npm install -g pnpm` if there is no `pnpm`, and `(cd apps/web && pnpm install)`. No Rust and no build is needed.
-4. **The world.** `world.json` names the world at https://lobby.ws, and there is nothing to do. For another world, add `--world <its world.json>` wherever the host is started.
+4. **The world.** `world.json` names the world at https://lobby.ws, and there is nothing to do. For another world, add `--world <its world.json>` wherever the host is started. Standalone hosting needs nodes and visitors that speak node protocol 3 or later.
+5. **UDP.** The host binds one socket on the interface it uses to reach a node and asks a node for its public address. To use a fixed port, add e.g. `--rtc-bind 192.168.1.20:47700` to each `run` command, using the host's actual interface address. Allow that UDP port through the firewall and forward the same port on the router if needed. With a fixed public IP that reaches this port, add `--rtc-public <public-IP>`. Give each host its own port.
 
 ### Take the ground
 
@@ -136,7 +139,7 @@ node apps/host/bin/mv-host.mjs run blocks/garden > blocks/garden.log 2>&1 &
 node apps/host/bin/mv-host.mjs status blocks/garden
 ```
 
-Without a wish it takes the free ground nearest to the start of the world. `--near <x,z>` takes the free ground nearest to a place they walked to (the tablet's **Place** shows it as `X 12.0 · Z -30.5`), and `--corner <x,z>` one place and no other. A few seconds after the start `status` says `live` on its `block` line, and on its `place` line where the block stands, which side faces the start of the world, and a link that starts somebody in front of it. A block is never turned: set `FRONT` in `main.js` to that side. From now on the part "`mv-host` serves the folder" above is yours.
+Without a wish it takes the free ground nearest to the start of the world. `--near <x,z>` takes the free ground nearest to a place they walked to (the tablet's **Place** shows it as `X 12.0 · Z -30.5`), and `--corner <x,z>` one place and no other. A few seconds after the start `status` says `live` on its `block` line, and on its `place` line where the block stands, which side faces the start of the world, and a link that starts somebody in front of it. Test the link from another network and check that the inside loads. A live claim alone does not verify UDP. A block is never turned: set `FRONT` in `main.js` to that side. From now on the part "`mv-host` serves the folder" above is yours.
 
 ### Keep it running
 
@@ -189,7 +192,7 @@ A key file from the page (**Keep it online** on the Block page) makes the host t
 | `status` says `not ready: no connection` | The node is off or cannot be reached. The host goes on trying, and the block's other node holds it meanwhile if `block` still ends with `live`. |
 | `held by    the second node only`, `the first node only` | The block hangs on one of its two nodes. Right after the list of nodes changed that settles in a minute. If the line stays, the block is lost when that node restarts: tell the person, and give it another place. |
 | `world-changed ...`, `node-lost ... removed`, `unwanted` or `older` | Nothing is wrong: the world's list of nodes changed, or a node is of an older version, and the host follows. |
-| `rejected: UnsupportedVersion` | The clone and the node are too far apart in version: `git pull`, then start the host again. |
+| `rejected: UnsupportedVersion` | Check both versions. Update older nodes to protocol 3 or later before starting this host. |
 | `folder-failed ... FAILED while running` | The program threw. The line names the file and the line in it. |
 | `REFUSED after building (mesh-outside)` | Something is drawn outside the box. It says which shape, counted from 1, and how far. |
 | `to do ...` in `status` | The block is written for another version of the contract than the clone, or the world is newer than the clone. Do what the line says. Until then visitors may see an empty box. |

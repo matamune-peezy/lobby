@@ -24,10 +24,10 @@ export type HostTransport = Transport & {
 /**
  * Makes the transport of a host. `bind` is the address of one of this machine's interfaces and never one
  * that stands for all of them, and `port` is the UDP port to bind there, or `undefined` for a free one the
- * transport takes. `announce` is the address that leads to that port from outside, where it is known. With `direct` the
- * links to visitors are also tried directly; without it every link goes through a node. Nothing is bound anywhere else instead. It throws if the socket cannot be bound there.
+ * transport takes. `announce` is the address that leads to that port from outside, where it is known. The standalone host links
+ * directly to visitors. It throws if the socket cannot be bound there.
  */
-export type MakeTransport = (rtc: { bind: string; port: number | undefined; announce?: string; direct?: boolean }) => HostTransport | Promise<HostTransport>;
+export type MakeTransport = (rtc: { bind: string; port: number | undefined; announce?: string }) => HostTransport | Promise<HostTransport>;
 
 /**
  * The transport of `mv-host run`: the engine's transport for Node, with its one UDP socket bound at

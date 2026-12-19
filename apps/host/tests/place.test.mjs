@@ -146,6 +146,7 @@ test('--rtc-bind auto is the address of the interface that leads to a node, and 
   // Towards an address of this machine's own the way is that address. Nothing is sent to find that out.
   for (const address of thisMachine().addresses.filter((each) => /^\d+\./.test(each))) {
     assert.equal(await addressTowards(`wss://${address}/`), address);
+    if (!address.startsWith('127.')) assert.equal(await addressTowards('ws://127.0.0.1', `wss://${address}/`), address);
   }
   // A name that leads nowhere any more is passed over.
   assert.equal(await addressTowards('wss://nobody.invalid/', 'ws://127.0.0.1:7700'), '127.0.0.1');

@@ -156,7 +156,7 @@ export class OwnBlockPanel {
     text(this.#online, state === 'own-host' ? 'A new key for your host' : 'Keep it online');
     text(this.#onlineNote, state === 'own-host'
       ? 'A computer of yours serves your block, also while this page is closed. Its key lasts 90 days from the day you made it: before then, make a new one here and have your agent put it in place.'
-      : 'Your block is up only while this page is open. A computer of yours that stays on can serve it instead: a Linux computer, or a small rented server for about $5 a month, which also keeps your IP address from visitors. You get a key file and a message for your agent, who sets it up. Then you take it down here, and that computer takes over.');
+      : 'Your block is up only while this page is open. A Linux computer that stays on can serve it directly over UDP. Visitors can see its IP address. A rented server keeps your home address private. You get a key file and a message for your agent, who sets it up. Then you take it down here, and that computer takes over.');
     this.#down.hidden = !here && !elsewhere;
     text(this.#down, elsewhere ? 'Do not wait for it' : 'Take it down');
     // What is to be done next is the one that stands out.

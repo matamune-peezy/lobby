@@ -109,17 +109,15 @@ OPTIONS:
                              A program writes {{NAME}} where one goes, and it is put there only in a
                              request to its site. One that cannot be read stops the start. Keep the
                              file at mode 0600 [default: none]
-    --direct                 Also link with visitors directly, which tells them this machine's
-                             addresses. Without it every link goes through a node, and the two
-                             options below only bind a socket that carries nothing. For tests and
-                             for comparing the two ways
+    --direct                 Accepted for compatibility. All visitor links use direct WebRTC.
+                             Both sides can learn each other's IP address. If UDP fails, visitors
+                             cannot connect. There is no relay fallback.
     --rtc-bind auto | <address>[:<port>]
                              Where the one UDP socket for the links to visitors is bound: an
                              address of one of this machine's interfaces, never every interface at
                              once. Without a port the host takes a free one. auto is the address
                              of the interface that leads to the first node whose name is known,
-                             which is what visitors on other machines need [default: 127.0.0.1,
-                             this machine alone]
+                             preferring a non-loopback route [default: auto]
     --rtc-public <address>   The address this machine has from outside, where it is fixed and leads to the
                              port of --rtc-bind under the same number, as on many rented servers. Visitors
                              are told it at once. Without it the host asks a node how it is seen
@@ -181,8 +179,6 @@ export interface RunCall {
   rtcBind: Bind | 'auto';
   /** The address that leads to the port of `rtcBind` from outside, if the owner named one. */
   announce?: string;
-  /** `--direct`: links to visitors are also tried directly. Without it every link goes through a node. */
-  direct: boolean;
   /** `--upload` in bytes a second, or `undefined` if it was not given. */
   uploadBytesPerSecond: number | undefined;
   /** Whether the host runs the host half of its block's program: true unless `--no-host-half` was given. */
@@ -511,7 +507,7 @@ function parseRun(sorted: Sorted, machine: Machine): RunCall {
   const at = atText === undefined ? undefined : parsePoint('--at', atText);
   if (at && !corner) throw new Refusal('--at needs --corner: a host that finds the place for its block stands in the middle of it');
 
-  const bindText = value(sorted, '--rtc-bind') ?? '127.0.0.1';
+  const bindText = value(sorted, '--rtc-bind') ?? 'auto';
   const rtcBind = bindText === 'auto' ? 'auto' : parseBind(bindText, machine);
   const announce = value(sorted, '--rtc-public');
   if (announce !== undefined) {
@@ -558,7 +554,6 @@ function parseRun(sorted: Sorted, machine: Machine): RunCall {
     secrets: pathOf(sorted, '--secrets'),
     ...(announce !== undefined ? { announce } : {}),
     rtcBind,
-    direct: sorted.values.has('--direct'),
     uploadBytesPerSecond,
     hostHalf: !sorted.values.has('--no-host-half'),
     json: sorted.values.has('--json'),

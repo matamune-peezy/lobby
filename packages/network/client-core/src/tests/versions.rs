@@ -251,3 +251,15 @@ fn a_connection_that_is_still_signing_in_is_not_timed_here() {
     assert_eq!(client.next_deadline_ms(), None);
     assert_eq!(run(&mut client, T, T + 60_000), []);
 }
+
+#[test]
+fn standalone_hosts_never_downgrade_to_a_node_that_cannot_identify_them() {
+    let mut client = Client::new(ClientConfig { direct_host: true, ..ClientConfig::default() }, device(1));
+    let unsupported = RejectReason::UnsupportedVersion;
+    for version in (3..=NODE_VERSION).rev() {
+        assert_eq!(offered(&mut client, N0, T), version);
+        let reason = if version == 3 { NodeLostReason::Rejected(unsupported) } else { NodeLostReason::Older };
+        assert_eq!(reject(&mut client, N0, unsupported), lost(N0, reason));
+    }
+    assert_eq!(offered(&mut client, N0, T), NODE_VERSION);
+}

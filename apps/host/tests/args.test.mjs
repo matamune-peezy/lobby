@@ -45,8 +45,7 @@ test('run with only what it needs gets every default', () => {
     key: undefined,
     store: undefined,
     secrets: undefined,
-    rtcBind: { address: '127.0.0.1', port: undefined },
-    direct: false,
+    rtcBind: 'auto',
     uploadBytesPerSecond: undefined,
     hostHalf: true,
     json: false,
@@ -98,7 +97,6 @@ test('run reads every flag, in any order, with the folder anywhere', () => {
     store: 'keys/a.store',
     secrets: 'keys/secrets.json',
     rtcBind: { address: '100.100.10.20', port: 47711 },
-    direct: false,
     uploadBytesPerSecond: 524288,
     hostHalf: true,
     json: true,
@@ -298,7 +296,7 @@ test('--upload is KiB a second, more than 0, and is handed on in bytes', () => {
 });
 
 test('--rtc-bind is an address of one of this machine\'s interfaces, with a port or without', () => {
-  assert.deepEqual(run().rtcBind, { address: '127.0.0.1', port: undefined });
+  assert.equal(run().rtcBind, 'auto');
   assert.deepEqual(run('--rtc-bind', '100.100.10.20').rtcBind, { address: '100.100.10.20', port: undefined });
   assert.deepEqual(run('--rtc-bind', '127.0.0.1:47700').rtcBind, { address: '127.0.0.1', port: 47700 });
   assert.deepEqual(run('--rtc-bind', '127.0.0.1:0').rtcBind, { address: '127.0.0.1', port: undefined });
@@ -311,10 +309,9 @@ test('--rtc-bind is an address of one of this machine\'s interfaces, with a port
   assert.deepEqual(run('--rtc-bind', '0:0:0:0:0:0:0:1').rtcBind, { address: '::1', port: undefined });
 });
 
-test('--direct also links with visitors directly; without it every link goes through a node', () => {
-  assert.equal(run().direct, false);
-  assert.equal(run('--direct').direct, true);
-  assert.equal(run('--direct', '--rtc-bind', '127.0.0.1:47700').direct, true);
+test('--direct is accepted for existing services and changes nothing', () => {
+  assert.deepEqual(run('--direct'), run());
+  assert.deepEqual(run('--direct', '--rtc-bind', '127.0.0.1:47700'), run('--rtc-bind', '127.0.0.1:47700'));
 });
 
 test('--rtc-public is the address from outside, for a port the owner named', () => {
@@ -360,9 +357,9 @@ test('--rtc-bind refuses every interface at once, an empty value and an address 
   }
 });
 
-test('the default bind address is one this machine has', () => {
+test('the host can still be explicitly bound to loopback', () => {
   assert.ok(thisMachine().addresses.includes('127.0.0.1'));
-  assert.deepEqual(parseArgs(['run', 'b', '--node', NODE, '--corner', '2,2']).rtcBind, {
+  assert.deepEqual(parseArgs(['run', 'b', '--node', NODE, '--corner', '2,2', '--rtc-bind', '127.0.0.1']).rtcBind, {
     address: '127.0.0.1',
     port: undefined,
   });

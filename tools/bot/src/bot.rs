@@ -120,13 +120,9 @@ pub struct BotConfig {
     pub rooms: bool,
     /// Whether the bot looks at the skyline as a page does, and gives a preview of its block if it hosts one.
     pub skyline: bool,
-    /// Whether the bot links with peers directly, over WebRTC (`mv-rtc`), as it did before every link went
-    /// through a node. Without it, which is the default as it is for a page and a host, every link goes through a
-    /// node (see the `relayed` module): the bot makes no connection to a peer, signals nothing that names an
-    /// address, and answers no such signal. A bot that links directly has no relay at all, so it meets only peers
-    /// that try the direct way too.
+    /// Use WebRTC for every link. By default only standalone hosts use WebRTC.
     pub direct: bool,
-    /// Where to bind the UDP socket peer links use, with [`BotConfig::direct`]. Port 0 lets the system choose.
+    /// Where to bind the UDP socket peer links use. Port 0 lets the system choose.
     pub rtc_bind: SocketAddr,
     /// The address peers are told to send to, if the one `mv-rtc` would guess is wrong.
     pub rtc_advertise: Option<IpAddr>,
@@ -574,7 +570,7 @@ struct Driver {
     /// What the bot is doing about its block, if it hosts.
     host: Option<Host>,
     clock: Clock,
-    /// The direct links, with [`BotConfig::direct`].
+    /// Direct links to standalone hosts, and to all peers with [`BotConfig::direct`].
     links: PeerLinks,
     /// The links through nodes, without [`BotConfig::direct`].
     relayed: Relayed,
@@ -932,7 +928,11 @@ impl Driver {
 
     /// How many bytes the `blob` channel of the link to `peer` holds, sent and not yet acknowledged.
     fn blob_queued(&self, peer: PeerKey) -> usize {
-        if self.config.direct { self.links.blob_queued(peer.0.0) } else { self.relayed.queued(&self.client, peer) }
+        if self.config.direct || self.client.direct_only(peer) {
+            self.links.blob_queued(peer.0.0)
+        } else {
+            self.relayed.queued(&self.client, peer)
+        }
     }
 
     /// The relay of the link to `peer` failed or ended, and with it the link, while the bot acts on what the client
@@ -1003,7 +1003,7 @@ impl Driver {
                 ContentOutput::SendBlob { peer, .. }
                     if !self.client.is_joined(peer) || round.link_errors.contains(&peer) => {}
                 ContentOutput::SendBlob { peer, bytes } => {
-                    let sent = if self.config.direct {
+                    let sent = if self.config.direct || self.client.direct_only(peer) {
                         self.links.send_blob(peer.0.0, &bytes)
                     } else {
                         self.relayed.send(&mut self.client, peer, RelayClass::Blob, &bytes, now) == Sent::Yes
@@ -1108,7 +1108,7 @@ impl Driver {
                 }
                 ClientOutput::OpenLink { peer, initiator } => {
                     self.stats.link_opens += 1;
-                    if self.config.direct {
+                    if self.config.direct || self.client.direct_only(peer) {
                         self.links.open(peer.0.0, initiator);
                     } else {
                         self.relayed.open(&mut self.client, peer, initiator, self.clock.now_ms());
@@ -1123,14 +1123,12 @@ impl Driver {
                             self.stats.link_timeouts += 1;
                         }
                     }
-                    if self.config.direct {
-                        self.links.close(peer.0.0);
-                    } else {
-                        self.relayed.close(&mut self.client, peer, self.clock.now_ms());
-                    }
+                    // The last introduction may already be gone, along with its route choice.
+                    self.links.close(peer.0.0);
+                    self.relayed.close(&mut self.client, peer, self.clock.now_ms());
                 }
                 // Through nodes alone a peer's signal for a direct link is not answered, and nothing is made for it.
-                ClientOutput::Signal { .. } if !self.config.direct => {}
+                ClientOutput::Signal { peer, .. } if !self.config.direct && !self.client.direct_only(peer) => {}
                 ClientOutput::Signal { peer, payload } => {
                     if self.links.signal(peer.0.0, &payload) == Signalled::Closed {
                         // The peer started the link over. The client's outputs so far stay in
@@ -1165,7 +1163,7 @@ impl Driver {
     /// Sends one message on the reliable channel (`Control`) or as a datagram (`Pose`) of the link to `peer`. A
     /// relay that cannot take it is broken: its link has ended, and the client is told so here.
     fn send(&mut self, peer: PeerKey, channel: RelayClass, bytes: &[u8]) -> bool {
-        if self.config.direct {
+        if self.config.direct || self.client.direct_only(peer) {
             return match channel {
                 RelayClass::Control => self.links.send_reliable(peer.0.0, bytes),
                 RelayClass::Pose => self.links.send_datagram(peer.0.0, bytes),

@@ -237,7 +237,6 @@ async function run(call: RunCall, surroundings: Surroundings): Promise<number> {
     if (!world.nodes.some((node) => node.id === id)) warn(`--reach: the node ${id} is not on the list of nodes. Its address is used if it comes onto it`);
   }
   const rtcBind = call.rtcBind === 'auto' ? { address: await addressTowards(...reached(world.nodes, reach).map(({ url }) => url)), port: undefined } : call.rtcBind;
-  if (call.rtcBind === 'auto') warn(`--rtc-bind auto: the links to visitors use ${rtcBind.address}`);
   const keyFile = await loadKey(call.key ?? defaultKeyPath(surroundings.env));
   if (keyFile.made) warn(`made the key file ${keyFile.path}`);
   const names = 'certificate' in keyFile.seeds ? await certified(keyFile.path, keyFile.seeds, surroundings) : undefined;
@@ -321,7 +320,7 @@ async function run(call: RunCall, surroundings: Surroundings): Promise<number> {
       ...ground,
       maxVisitors: call.maxVisitors,
       identity: keyFile.seeds,
-      rtc: { bind: rtcBind.address, port: rtcBind.port, ...(call.announce !== undefined ? { announce: call.announce } : {}), ...(call.direct ? { direct: true } : {}) },
+      rtc: { bind: rtcBind.address, port: rtcBind.port, ...(call.announce !== undefined ? { announce: call.announce } : {}) },
       uploadBytesPerSecond: call.uploadBytesPerSecond,
       hostHalf: call.hostHalf,
       ...(store === undefined ? {} : { store }),

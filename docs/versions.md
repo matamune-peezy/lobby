@@ -14,6 +14,7 @@ A deploy adds its row here.
 |---|---|---|---|---|---|
 | 2026-12-18 | 1 | 1 | 1 | 1 | Versions start again at 1. |
 | 2026-12-18 | 1.1 | 2 | 1 | 1 | The page runs only its own files, a spare sandbox starts a block's program sooner, and the nodes keep the exteriors of blocks and hand them to whoever is near, without a visit. |
+| Pending | 1.2 | 3 | 1 | 1 | Standalone hosts use direct WebRTC for all visitor traffic. Update nodes and the page before switching hosts. Older pages can still visit browser-hosted blocks. |
 
 ## What an author changes
 

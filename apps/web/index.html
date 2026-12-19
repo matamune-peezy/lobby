@@ -372,7 +372,7 @@
       <button id="placing-cancel">Cancel</button>
     </div>
     <pre id="hud" aria-label="Diagnostics" tabindex="0" hidden></pre>
-    <div id="privacy" role="status" hidden>People nearby and block hosts can learn your IP address.</div>
+    <div id="privacy" role="status" hidden>Nearby standalone block hosts can learn your IP address before you enter.</div>
     <div id="stick" aria-hidden="true"><div id="stick-knob"></div></div>
     <button id="jump" class="pad" aria-label="Jump, double-tap to fly">A</button>
     <button id="crouch" class="pad" aria-label="Hold to crouch or descend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M4 21h16"/></svg></button>
@@ -443,7 +443,7 @@
               <div class="pair"><button id="own-online"></button></div>
               <div id="own-online-said" role="status"></div>
             </div>
-            <small>Visitors can learn this computer's IP address. To keep it from them, use a VPN or host from a server.</small>
+            <small>This tab serves your block through a relay by default. Visitors connect directly to a Linux host.</small>
           </section>
           <section id="people" aria-label="People" hidden>
             <div id="signed-out">
@@ -538,7 +538,7 @@
               <p>Remove cached block files and previews from this browser? Your identity and settings will stay. Lobby will reload.</p>
               <div class="pair"><button id="cancel">Cancel</button><button id="forget">Clear and reload</button></div>
             </div>
-            <p id="privacy-detail">People nearby and block hosts can learn your IP address.</p>
+            <p id="privacy-detail">When you walk near a block served by a standalone host, your browser connects directly. You and the host can learn each other’s IP address before you enter. Nodes can learn your IP address when you connect. Player and browser-hosted links use relays by default.</p>
             <p id="release" hidden></p>
           </section>
         </div>

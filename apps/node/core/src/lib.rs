@@ -282,6 +282,7 @@ struct Place {
 /// One signed-in device.
 struct Session {
     version: u16,
+    direct_host: bool,
     /// Its name in interest. Mirrors its entry in `Node::members`.
     id: SessionId,
     /// The connection it signed in on.
@@ -492,7 +493,7 @@ impl Node {
             (Conn::SignedIn { peer, .. }, ClientToNode::WatchCrowd(radius)) => self.watch_crowd(peer, radius, now),
             (Conn::SignedIn { peer, .. }, ClientToNode::Following { people }) => self.follow(conn, peer, people, now),
             // `in_turn` has taken note of it.
-            (Conn::SignedIn { .. }, ClientToNode::Speaks { .. }) => {}
+            (Conn::SignedIn { .. }, ClientToNode::Speaks { .. } | ClientToNode::DirectHost { .. }) => {}
             // See `ClientToNode::Bye`: the session is dropped at once. There is nothing left to
             // say on the connection, so it is closed too.
             (Conn::SignedIn { .. }, ClientToNode::Bye) => self.end_connection(conn, None, now),
@@ -628,6 +629,7 @@ impl Node {
                 id,
                 conn,
                 identity,
+                direct_host: false,
                 speaks: SPEAKS_UNTOLD,
                 rooms: Rooms::STREET,
                 inside: None,
@@ -672,7 +674,11 @@ impl Node {
         let Some(session) = self.sessions.get_mut(&peer) else { return true };
         let first = !std::mem::replace(&mut session.heard, true);
         match *message {
-            ClientToNode::Speaks { version, oldest } => {
+            ClientToNode::Speaks { version, oldest } | ClientToNode::DirectHost { version, oldest } => {
+                session.direct_host = matches!(message, ClientToNode::DirectHost { .. });
+                if session.direct_host && session.version < mv_proto::DIRECT_HOST_VERSION {
+                    return false;
+                }
                 session.speaks = Versions { newest: version, oldest };
                 first && oldest <= version
             }
@@ -725,7 +731,7 @@ impl Node {
             return;
         }
         let passes = if signal.payload.starts_with(mv_proto::RELAY_PREFIX) {
-            self.route_signal(from, to, &signal)
+            !self.sessions[&from].direct_host && !self.sessions[&to].direct_host && self.route_signal(from, to, &signal)
         } else {
             self.pay_for_signal(from, to, &signal)
         };
@@ -812,8 +818,13 @@ impl Node {
     /// Handles [`ClientToNode::Visit`] from a signed-in peer: decides it at once and answers.
     fn visit(&mut self, conn: ConnId, peer: PeerKey, host: PeerKey, now: u64) {
         let Some(session) = self.sessions.get(&peer) else { return };
+        let granted = if self.sessions.get(&host).is_some_and(|s| s.direct_host) {
+            NodeToClient::VisitingDirect { host }
+        } else {
+            NodeToClient::Visiting { host }
+        };
         if session.visiting.contains(&host) {
-            return self.send(conn, NodeToClient::Visiting { host });
+            return self.send(conn, granted);
         }
         if let Err(reason) = self.check_visit(session, &host) {
             return self.send(conn, NodeToClient::VisitRefused { host, reason });
@@ -827,7 +838,7 @@ impl Node {
         if self.sessions[&peer].inside == Some(host) {
             self.count_again(host, now);
         }
-        self.send(conn, NodeToClient::Visiting { host });
+        self.send(conn, granted);
         if let Some(host_conn) = self.sessions.get(&host).map(|session| session.conn) {
             self.send(host_conn, NodeToClient::VisitorJoined { peer });
         }
@@ -848,7 +859,12 @@ impl Node {
         let Some(block) = self.claims.get(host).filter(|block| told && in_view(block)) else {
             return Err(VisitRefusal::NoBlock);
         };
-        if !self.sessions.get(host).is_some_and(|host| host.speaks.compatible(session.speaks)) {
+        if session.direct_host
+            || !self.sessions.get(host).is_some_and(|host| {
+                (!host.direct_host || session.version >= mv_proto::DIRECT_HOST_VERSION)
+                    && host.speaks.compatible(session.speaks)
+            })
+        {
             return Err(VisitRefusal::Incompatible);
         }
         if session.visiting.len() >= MAX_VISITS {
@@ -1043,7 +1059,10 @@ impl Node {
                 && let Some(place) = session.place.as_mut()
                 && std::mem::take(&mut place.pending)
             {
-                let standing = Standing { versions: session.speaks, rooms: session.rooms };
+                // A direct host must never solicit an address through proximity or a room change.
+                // Only the visit below introduces it, after VisitingDirect has been sent.
+                let rooms = if session.direct_host { Rooms::In { street: false, block: None } } else { session.rooms };
+                let standing = Standing { versions: session.speaks, rooms };
                 self.interest.upsert(session.id, place.position, standing);
                 let cell = Cell::at(place.position);
                 self.friends.place(session.id, cell);

@@ -1,14 +1,13 @@
 // One visitor with no page and no program, for tests/updates.test.mjs: the engine's own network on the real
 // transport for Node, which stands at one place and says what becomes of it.
 //
-//   node visitor.mjs <top of a checkout> <world file> <x,z> [--no-direct]
+//   node visitor.mjs <top of a checkout> <world file> <x,z> [--relay-players]
 //
 // The engine it runs is the one of the checkout named, so that a visitor of another version can stand beside
 // one of this one. It signs in to the nodes the world file lists. If that file names a page, it follows the
 // list published there as a page does, and reads it twice a second. It sways by two centimetres, so that its
-// poses go out as often as those of somebody who walks. It leaves when it is sent SIGTERM. With `--no-direct` it
-// makes no direct connection and passes on no signal for one, as behind a router that lets nothing through, so
-// that every link it has goes through a node.
+// poses go out as often as those of somebody who walks. It leaves when it is sent SIGTERM. By default it also
+// tries direct links to players. With `--relay-players` only standalone hosts use direct links.
 //
 // It writes one line of JSON to its standard output for everything that happens, each with the time as
 // `t`: `ready` with its `key`; `node-ready` and `node-lost`, with the `reason`; `world-changed` with the nodes
@@ -43,12 +42,7 @@ const { createNodeTransport } = await from('packages/engine/extras/transport/Nod
 
 const say = (event, more = {}) => console.log(JSON.stringify({ t: Date.now(), event, ...more }));
 
-// Without `--no-direct` it tries the direct way beside the relay, as a transport did by itself before relay-only links.
-const transport = createNodeTransport({ bind: '127.0.0.1', ...(direct === '--no-direct' ? {} : { direct: true }) });
-if (direct === '--no-direct') {
-  transport.openLink = () => {};
-  transport.signal = () => {};
-}
+const transport = createNodeTransport({ bind: '127.0.0.1', ...(direct === '--relay-players' ? {} : { direct: true }) });
 const world = new World();
 const network = world.register('network', Network);
 network.on('nodeReady', (node) => say('node-ready', { node }));

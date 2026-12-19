@@ -206,6 +206,11 @@ impl Attempt {
 }
 
 impl Client {
+    /// Whether this introduction requires direct WebRTC, with no relay fallback.
+    pub fn direct_only(&self, peer: PeerKey) -> bool {
+        self.peers.get(&peer).is_some_and(|p| p.direct_only)
+    }
+
     /// Nodes that introduced both ends, ordered by [`mv_proto::relay_rank`] of the pair and the node,
     /// independent of each client's connection order, so that pairs spread evenly over the nodes they
     /// share. An empty list requires another introduction.
@@ -213,6 +218,9 @@ impl Client {
     /// go. A peer that has yet to take that list may still begin one there, and the client follows it, so
     /// the node is among them while such a request waits ([`Client::requested_relay`]).
     pub fn relay_routes(&self, peer: PeerKey) -> Vec<NodeSlot> {
+        if self.direct_only(peer) {
+            return Vec::new();
+        }
         let requested = self.requested_relay(peer);
         let mut routes: Vec<_> = self
             .nodes
@@ -230,7 +238,7 @@ impl Client {
     pub fn start_relay(&mut self, peer: PeerKey, node: NodeSlot, now: u64) -> bool {
         self.ran(now);
         let Some(route) = self.route(node, self.key, peer) else { return false };
-        if self.peers[&peer].relay.is_some() {
+        if self.direct_only(peer) || self.peers[&peer].relay.is_some() {
             return false;
         }
         let mut attempt = Attempt {

@@ -6,8 +6,7 @@
 // The nodes named in the page's address come first, then those the page was given. An explicit list uses
 // Network's multi-node dialler. With no list we discover one node.
 //
-// Unless it is made with `direct`, it makes no RTCPeerConnection at all: ./TransportRoutes sends every link through a
-// node, and the links below are never asked for one.
+// By default only standalone host links need an RTCPeerConnection. With `direct` we also try other peers.
 //
 // What only a browser has is named in few places: the page's address and a request in `findNode`, the
 // browser's storage in `browserSeed`, the page going away in `onLeaving`, and the line that makes an
