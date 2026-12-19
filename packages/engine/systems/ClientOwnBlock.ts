@@ -103,12 +103,12 @@ const LOOK_SECONDS = 0.5;
 /** How many lines of the program at the host are written into the folder. */
 const LINES = 30;
 
-/** The line of a program that says which side its door is in, as the starter has it. */
+/** The line of a program that says which side is the front, as the starter has it. */
 const FRONT = /^(\s*(?:export )?const FRONT = )(['"])[+-][xz]\2/m;
 
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
-/** The program's files with its door in this side, where one of them says so in the starter's way. */
+/** The program's files with this side as the front, where one of them says so in the starter's way. */
 export function withFront(files: Files, side: Side): Map<string, Uint8Array> {
   const turned = new Map(files);
   for (const [path, bytes] of files) {
@@ -338,7 +338,7 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     };
   }
 
-  /** Puts the block up in this box, with its door in this side: the block there is, or the one everybody begins with. */
+  /** Puts the block up in this box, with this side as the front: the block there is, or the one everybody begins with. */
   async place(box: Box, side: Side): Promise<void> {
     if (!this.#options) return;
     const turn = (this.#turn += 1);

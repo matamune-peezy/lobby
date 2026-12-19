@@ -110,7 +110,7 @@ test('a look meets the ground, and one at the sky as far off as one may point', 
   assert.ok(Math.abs(far[0] - REACH_M) < 1e-6);
 });
 
-test('the door is in the side somebody stands at', () => {
+test('the front faces the person placing the block', () => {
   const box = [10, 10, 20, 10];
   assert.equal(sideTowards(box, [20, 30]), '+z');
   assert.equal(sideTowards(box, [20, 0]), '-z');

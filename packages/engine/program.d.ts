@@ -74,7 +74,7 @@
  *   the stairs and the furniture are drawn where they stand, and the long grass, the water and the
  *   curtain of beads say that they are passable. A program may hold them instead (HOLDING THE
  *   VISITOR). The walls of the box stop them too, but only from the street and only until the inside
- *   is ready (THE LIFE OF A PROGRAM), unless the program makes them solid (WALLS AND DOORS).
+ *   is ready (THE LIFE OF A PROGRAM), unless the program makes them solid (ENTRY AND EXIT).
  * - THE TOP OF THE BOX IS AS ITS WALLS: open while they are, so people fly and fall in and out through
  *   it, and a roof to stand on while they are not. A visitor is in, and sees the inside, once their
  *   head is under it. In a box less than 3.3 m high they are in up to that height, so that nobody jumps
@@ -284,7 +284,7 @@
  * turning while the program holds them, whatever `c.camera` shows.
  *
  * WHAT IS HELD TO THE BOX. The camera stays inside it. The feet reach 0.5 m past a wall and from the
- * floor to 2 m under the roof; behind solid walls (WALLS AND DOORS) they stay within the walls. A number
+ * floor to 2 m under the roof; behind solid walls (ENTRY AND EXIT) they stay within the walls. A number
  * outside is brought in, and one that is none stays as it was. The
  * camera's `fov` is from 20 to 100 degrees; near, far and aspect are the page's.
  *
@@ -305,9 +305,9 @@
  *   a visitor there is no collision and no gravity but what its `frame` computes. What is drawn solid stops
  *   them only while the page walks them, and so does nothing in the program's own world (PHYSICS): a program
  *   may ask that world where its visitor can go, with `physics.sweep` and `physics.raycast`.
- * - let them walk out. While held they are outside once their feet are 0.3 m past a wall, so let
- *   them walk through the walls, or through a door if the place is closed, and never carry them back
- *   in. Behind solid walls, call `world.leave()` where they would walk out (WALLS AND DOORS).
+ * - let them walk out. While held they are outside once their feet are 0.3 m past a wall. With open
+ *   walls let them cross the boundary and never carry them back in. With solid walls call
+ *   `world.leave()` at the way out (ENTRY AND EXIT).
  * - show which keys it uses, where they are used ("E climb"). The page shows nothing of them, and a
  *   visitor on a touch screen has the stick of `f.input.move`, a jump button that is 'Space', and no other
  *   key.
@@ -316,26 +316,29 @@
  *   them, as for a visitor who walks by themselves.
  * - be quick in `frame`. The picture waits for nobody, but the visitor's own steps wait for the program.
  *
- * WALLS AND DOORS
+ * ENTRY AND EXIT
  *
- * With open walls (the default), people walk in and out through any side and fly through the roof.
+ * Visitors can enter from any side at ground level. No exterior door is required.
+ * With open walls (the default), people can also walk out through any side and fly through the roof.
  * For an enclosed room, set a place inside for visitors to arrive in `init`, for example
  *
  *     world.set({ walls: 'solid', spawn: [0, 6, -2], yaw: 0 });
  *
- * - Walk into any side at ground level to enter. The page waits for the inside to be ready and
- *   puts the visitor's feet at `spawn`, facing `yaw` radians left of -Z (default 0). Put the point
- *   just above a solid floor with room to stand. The page keeps it inside,
- *   at least 2 m below the roof.
+ * - Once the inside is ready, the page puts the visitor's feet at `spawn`, facing `yaw` radians
+ *   left of -Z (default 0). Choose a clear spot just above a solid floor. The page keeps the
+ *   arrival point inside the box, at least 2 m below the roof.
  * - The walls and roof hold visitors inside. Call `world.leave()` at a way out such as a lift.
  *   That and the tablet's Leave block return them to the street a metre outside the wall
  *   where they walked in, facing away.
  *   The tablet always works, even while the program controls the visitor.
- * - Existing `doors` still work. Use up to 8 doors instead of a single spawn. Each defines an arrival
- *   and a named exit. The nearest door to the point of entry supplies `arrive` and `yaw`. Its width and height
- *   do not restrict entry. Only `world.leave(name)` takes the visitor out at that door.
- * - Setting `spawn` replaces the doors and setting `doors` replaces the spawn. A solid block without
- *   either stays closed to new arrivals. Whoever was already in the box may still be inside.
+ * - A solid block without an arrival point stays closed to new visitors.
+ *
+ * Compatibility with existing blocks
+ *
+ * The page still reads up to 8 legacy `doors`. The one nearest the visitor supplies `arrive` and
+ * `yaw` for entry from any side. Its position and dimensions never restrict entry. A named exit
+ * such as `world.leave('path')` still leads to its original spot on the street. Setting `spawn`
+ * replaces all named exits and arrivals. Setting `doors` replaces the spawn.
  *
  * A walking player whom a pillar stops, with a camera that follows, whole, for a box of 12 x 6 x 12 m:
  *
@@ -1557,13 +1560,13 @@ declare module 'mv' {
     people?: boolean;
     /** Whether the visitor may fly inside the box [true]. Set to false, whoever flies in falls to the floor and the key does nothing. They still jump, and nothing changes outside. It may change at any time. */
     fly?: boolean;
-    /** Open by default. Solid walls and roof hold the visitor inside (WALLS AND DOORS). */
+    /** Open by default. Solid walls and roof hold the visitor inside (ENTRY AND EXIT). */
     walls?: 'open' | 'solid';
     /** Arrival in a solid block. Replaces doors. Null clears all arrivals. */
     spawn?: Vec3 | null;
     /** Facing in radians left of -Z, given with spawn [0]. */
     yaw?: number;
-    /** Up to 8 named exits and arrivals instead of spawn. Null or [] clears all arrivals. */
+    /** Legacy settings for existing blocks. Up to 8 named exits and arrivals. Null or [] clears all arrivals. */
     doors?: readonly Door[] | null;
     /** The last steps of the picture. null puts all of it back. */
     post?: {
@@ -1594,7 +1597,7 @@ declare module 'mv' {
     compute?: readonly object[] | null;
   }
 
-  /** A named exit and arrival for a solid block, in the block's frame (WALLS AND DOORS). */
+  /** Legacy named exit and arrival in the block's frame. For new enclosed rooms use spawn (ENTRY AND EXIT). */
   export interface Door {
     /** What `world.leave()` calls it: 1 to 64 characters, no two doors alike. */
     readonly name: string;
@@ -1641,7 +1644,7 @@ declare module 'mv' {
     /** Changes the settings named and leaves the others. In the host's copy, which draws nothing, it does nothing. */
     set(settings: WorldSettings): void;
     /**
-     * Returns the visitor to their entry point or, with a name, to the named exit (WALLS AND DOORS).
+     * Returns the visitor to their entry point or, with a name, to the named exit (ENTRY AND EXIT).
      * Someone who walked into an open block leaves at the nearest wall. Only works inside, at the
      * visitor. Throws for a name no door has.
      */

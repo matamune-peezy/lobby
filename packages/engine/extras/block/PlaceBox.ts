@@ -108,7 +108,7 @@ export function drawnBox(from: Point, to: Point, taken: readonly Ground[], areas
   return boxAt([x0 + asked[0] / 2, z0 + asked[1] / 2], asked, taken, areas);
 }
 
-/** The side of a box that somebody at `at` stands in front of, which is where they expect its door. Of two that are equal it is the one along z. */
+/** The side of a box that somebody at `at` stands in front of. Of two that are equal it is the one along z. */
 export function sideTowards(box: Ground, at: Point): Side {
   const [x, z, width, depth] = [box[0], box[1], box[2], box[3]];
   const sides: [Side, number][] = [['+z', at[1] - (z + depth)], ['-z', z - at[1]], ['+x', at[0] - (x + width)], ['-x', x - at[0]]];

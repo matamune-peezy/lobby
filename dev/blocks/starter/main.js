@@ -3,10 +3,9 @@
 // the roof. It fits itself to any size from 6 x 4 x 6 m to 60 x 64 x 60 m. CHANGE marks where one's own block goes.
 //
 // A block is seen twice. `outside` draws what people see from the street: solids, drawn once. `init` and
-// `frame` are the inside, a three.js scene of its own, which a visitor is in once they have stepped through
-// the wall of the box, from any side, or through a door if the program makes the walls solid (WALLS AND DOORS
-// in program.d.ts). Both should show the same place, so what they share is worked out once, in `measure`. The
-// room's light and surfaces are in ./room.js and ./light.js.
+// `frame` are the inside, a three.js scene of its own. Visitors can enter from any side. For an enclosed
+// room, set an indoor spawn point (ENTRY AND EXIT in program.d.ts). Both views show the same place, so
+// what they share is worked out once in `measure`. The room's light and surfaces are in ./room.js and ./light.js.
 //
 // What the inside draws is solid to people (PHYSICS in program.d.ts): they stand on the floor and climb onto the
 // plinth. What they are to walk through says `userData.passable = true`, as the room's walls and ceiling do, since
@@ -19,8 +18,8 @@ import * as THREE from 'three';
 import { scene, world, physics } from 'mv';
 import { buildRoom } from './room.js';
 
-// The side people come from: '+z', '-z', '+x' or '-x'. A block is never turned, so this is where its front
-// belongs. The room is the same on all sides and does not use it: put an entrance there.
+// The side facing the owner at placement: '+z', '-z', '+x' or '-x'. Use it to orient features
+// like a sign. It has no effect on where visitors enter.
 const FRONT = '+z';
 
 // CHANGE the colour of the lines, from the street and within.

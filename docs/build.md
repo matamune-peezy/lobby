@@ -17,8 +17,8 @@ There are two ways a block is served. Find out which is yours, and read only its
   - `inside:` is a failure of the inside as the person's page ran it, which happens only once they are near it. Nobody gets in until it is repaired.
   - An old file whose text never changes means that the page is closed, or has to be allowed to read the folder again: ask the person to look at **Block** on the tablet.
 - A second or two after each version is served, the page takes pictures of it into this folder, and `block-status.txt` says when (`previews of this version, taken at ...`):
-  - `preview-outside.png`: from the street, in front of its door.
-  - `preview-inside.png`: from just within the door.
+  - `preview-outside.png`: from the street, facing the side closest to the world start.
+  - `preview-inside.png`: from just inside that same wall, looking towards the middle.
   - `preview-overhead.png`: from above a corner.
   For more, write `preview.json`, and the next version is pictured from there too: `{ "views": { "bar": { "from": [2, 1.6, 3], "at": [0, 1, 0], "fov": 70 } } }` gives `preview-bar.png`. `from` is the eye and `at` what it looks at, in metres in the box's frame. Up to 8 views, named with lower-case letters, digits and `-`. What moves is about a second under way in a picture.
 - Only the files named in `block.json` are served. Everything else in here, this file too, is seen by nobody.
@@ -52,12 +52,12 @@ The rest of this guide, up to [Host it with mv-host](#host-it-with-mv-host), is 
 - **Everything is modelled in code.** There are no model, picture or sound files: shapes are drawn by calls, textures are painted on a canvas, sound is computed.
 - **Two views of one place:** `outside`, from the street, and `init` with `frame`, the inside. Keep them alike. The outside is not a placeholder: it is all that most people ever see.
 - **What is drawn is solid.** People stand on what the inside draws and are stopped by it, and the camera stays in front of it. They climb steps of up to 55 cm without jumping, so stairs of 15 to 25 cm lead them up to a deck, a gallery or a second floor; they ride what moves under them, a lift, a boat, a turning floor. Mark what they are to walk through with `userData.passable = true`: long grass, leaves, water, a shaft of light, a curtain, a door that slides away. Keep what is solid simple where it costs: under a floor of carved stones, one flat box that says `userData.solid = true`, and the stones passable. What is drawn past the box stops nobody: the block is its box. The contract's PHYSICS has it all.
-- **Open or enclosed.** People can walk into any side. By default they can also walk back out and fly through the roof. For an enclosed room, put `world.set({ walls: 'solid', spawn: [0, 0.1, 0], yaw: 0 })` in `init`. Choose a clear spot just above the floor. The walls and roof hold visitors inside. Call `world.leave()` at an exit to return them to the street where they came in. The tablet's **Leave block** works too. Existing `doors` still supply arrival points and named exits. See WALLS AND DOORS.
+- **Open or enclosed.** Visitors can walk into any side at ground level. No exterior door is required. By default they can also walk back out and fly through the roof. For an enclosed room, put `world.set({ walls: 'solid', spawn: [0, 0.1, 0], yaw: 0 })` in `init`. Choose a clear spot just above the floor. The walls and roof hold visitors inside. Call `world.leave()` at an exit to return them to the street where they came in. The tablet's **Leave block** works too. See ENTRY AND EXIT for details and compatibility with existing blocks.
 - **Things that move by themselves** (crates that fall, a ball that bounces, a door on a hinge, a rope) are a PhysX world of the program's own: `await physics.start()` in `init`, bodies and joints, and `physics.step(f.delta)` in `frame`. It has no player in it and decides nothing for you: a program that wants its visitor to push things adds a capsule that follows them, and `world.push` throws them. Who moves what everybody must see alike is the program's choice, with shared things.
 - **Text, boards and buttons are panels:** `panel('ui', ...)` lays out boxes and text with CSS's names and values, standing in the room or fixed on the screen, and calls `onPointerDown` when they are pressed. Panels are never solid. The contract's PANELS has it all.
 - **`block.json`** names every file in `files`, and gives the `size` as x, **height**, z in whole metres. A browser host applies a new size on save. Restart `mv-host` to apply a new size. Check the location again because the block may move to fit.
 - **`api`** in `block.json` is the version of the contract the block is written for. A new block has the newest: leave it as it is.
-- **A block is never turned.** People come from the side the person stood before when they placed it, which is `FRONT` in the starter's `main.js`, so a front and an entrance belong there. Keep that line as it is written, since the page sets it when the block is moved.
+- **A block is never turned.** In the starter, `FRONT` marks the side the owner faced when placing the block. Use it to orient features like a sign. Visitors can enter from any side. Keep the declaration in its original form so the page can update it when the block moves.
 - **Keep `init` to a second or so.** The walls stay closed until it has returned and everything is drawn, and an inside that fails lets nobody in.
 - **The program also runs at the host, where nothing is drawn** (the host half). Begin `init` and `frame` with `if (world.isHost) return;` unless it is to keep or move something for everybody.
 - **What must last goes in `store`** (the contract's `store`), which only the host half has. It is kept on the host's machine as that host keeps it, and a host that keeps it in memory loses it at each restart, so a block has to come up whole with an empty store.
@@ -105,7 +105,7 @@ What is often wanted, how it is done, and where the contract says more.
 | A room that looks lit, not drawn | the starter's `light.js` works out what bounces from wall to wall, onto the surfaces `room.js` makes | THE INSIDE |
 | Light, sky, textures and sound | textures painted on a canvas, sound computed | THE INSIDE |
 | Stairs, a lift, a belt, crates, a ball, a door on a hinge, a rope, a pad that throws people | steps of 15 to 25 cm, what moves under people, `userData.belt`, bodies and joints, `world.push` | PHYSICS |
-| An enclosed room with a lift out | `world.set({ walls: 'solid', spawn: [0, 0.1, 0] })`, and `world.leave()` in the lift | WALLS AND DOORS |
+| An enclosed room with a lift out | `world.set({ walls: 'solid', spawn: [0, 0.1, 0] })`, and `world.leave()` in the lift | ENTRY AND EXIT |
 | A burst of particles on an event (a spark, a footstep) | an emitter started from `frame`, a step that moves them, glowing streaks cornered from `uv()` | COMPUTE STEPS, EMITTERS |
 | A steady flow, such as a fountain | no emitter: a step moves every drop, and one that falls below the floor starts again at a place made from its index (a hash) | COMPUTE STEPS |
 | A surface written in WGSL | loops with a fixed count, and textures sampled outside it and passed in | the node table, `wgslFn` |
@@ -259,7 +259,7 @@ Check `docs/versions.md` for required program changes. Once validation passes, r
 | `to do ...` in `status` | The block is written for another version of the contract than the clone, or the world is newer than the clone. Do what the line says. Until then visitors may see an empty box. |
 | `OffscreenCanvas is not defined` | The program also runs at the host, which draws nothing. Begin `init` and `frame` with `if (world.isHost) return;`. |
 | `its size is now ...` | The size was changed under a running host. Stop it and start it again. |
-| `The block has moved ...` | Somebody took the ground while the host was off. Tell the person the new place, and look at which side the door is in. |
+| `The block has moved ...` | Somebody took the ground while the host was off. Tell the person the new location and check which side now faces the world start. |
 | `the guides ... cannot be written into it` | The host may not write in the folder. The block is served all the same, without `AGENTS.md` and the contract beside it. |
 | `a host already runs for this folder` | Stop the first one, or the service. |
 | `stopping reason=retired` | A second host with the same key was started, for another folder or on another computer. One key has one block. |

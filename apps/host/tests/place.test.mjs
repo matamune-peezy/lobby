@@ -34,7 +34,7 @@ test('a place is said with the side that faces the start, how far that is, and w
     metres: 13,
     look: 'http://localhost:7701/?at=6,-1,0',
     text: 'The block stands at 2,-16, a new place. That is its corner with the lowest x and z; it is 8 m along x, 8 m along z and 5 m high. '
-      + 'Its +z side faces the start of the world, 13 m away: that is the side for the door. To stand in front of it, open http://localhost:7701/?at=6,-1,0',
+      + 'Its +z side faces the start of the world, 13 m away. To view the block from that side, open http://localhost:7701/?at=6,-1,0',
   });
   // What the page's address asks for already stays in it.
   const said = placeSaid({ box, how: 'back' }, [], 'https://world.example/walk');

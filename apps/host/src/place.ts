@@ -92,6 +92,6 @@ export function placeSaid(placed: Placed, neighbours: Box[], page: string): Plac
   }[how];
   const text =
     `${came} That is its corner with the lowest x and z; it is ${width} m along x, ${depth} m along z and ${height} m high. ` +
-    `Its ${faces} side faces the start of the world, ${metres} m away: that is the side for the door. To stand in front of it, open ${look}`;
+    `Its ${faces} side faces the start of the world, ${metres} m away. To view the block from that side, open ${look}`;
   return { how, ...(from === undefined ? {} : { from }), ...(why === undefined ? {} : { why }), faces, metres, look, text };
 }

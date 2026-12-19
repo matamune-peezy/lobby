@@ -69,10 +69,10 @@ WHERE THE BLOCK GOES: without --corner the host takes the free ground nearest to
 of the world (0,0), or to --near. The place is remembered in <key file>.place.json, so a host
 that is started again goes back to it; if another block stands there by then, it takes the
 nearest free ground and says so. It also moves if it loses its ground while it runs. The event
-block-placed, and mv-host status, say where the block stands, which of its sides faces the
-start (the door goes there: a block is not turned), and give the address of the page that
-starts somebody in front of it. An identity has one block: another folder with the same key
-file takes the same place. To give a block another size, stop the host and start it again.
+block-placed and mv-host status give the location, the side facing the world start and a
+link to view the block from there. Visitors can enter from any side. An identity has one
+block. Another folder with the same key file takes the same place. To resize a block,
+stop the host and start it again.
 
 DISCORD_WEBHOOK_URL in the environment of run enables Discord alerts when visitors
 enter and leave the box. Keep the URL private and outside the block folder.

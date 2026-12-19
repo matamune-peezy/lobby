@@ -269,7 +269,7 @@ test('the numbers the contract repeats in its sentences are the code\'s', () => 
   said(/The feet reach ([\d.]+) m past a wall and from the floor to (\d+) m under the roof;/, wire.EXIT_MARGIN, wire.PLAYER_HEADROOM);
   said(/The camera's `fov` is from (\d+) to (\d+) degrees/, wire.CTL_FOV[0], wire.CTL_FOV[1]);
   // What it says of walls and doors.
-  said(/Use up to (\d+) doors instead of a single spawn/, wire.MAX_DOORS);
+  said(/The page still reads up to (\d+) legacy `doors`/, wire.MAX_DOORS);
   said(/Up to (\d+) named exits and arrivals/, wire.MAX_DOORS);
   said(/width \[([\d.]+), at least ([\d.]+)\], height \[([\d.]+), at least ([\d.]+)\]/, 1.6, wire.MIN_DOOR_WIDTH, 2.4, wire.MIN_DOOR_HEIGHT);
   said(/at least (\d+) m below the roof/, wire.PLAYER_HEADROOM);

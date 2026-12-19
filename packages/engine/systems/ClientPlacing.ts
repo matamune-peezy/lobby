@@ -3,7 +3,7 @@
 // First the box follows the look, as large as the block is or as a small house (`aim`). Pressing the mouse puts a corner down, and the
 // box reaches from there to wherever they look (`draw`). Letting go leaves it standing (`stands`), to be taken
 // or drawn again. The wheel makes it higher or lower at any time. Nothing asks anybody to stand still
-// meanwhile: they walk, and fly, to see it from all sides, and the door goes in the side they stand before.
+// meanwhile: they walk, and fly, to see it from all sides, and the side they stand before becomes the front.
 //
 // A touch screen has no button to hold while a finger turns the view, so the bar at the bottom (../ui/PlacingBar)
 // has one for each step: it puts the corner down, and then the box.
@@ -36,7 +36,7 @@ export interface PlacingAsked {
   size?: readonly [width: number, depth: number, height: number];
   /** The host whose block is not in the way, because it is the one being moved. */
   moves?: string;
-  /** The person took this box, with its door in this side. */
+  /** The person took this box, with this side as the front. */
   done(box: Box, side: Side): void;
 }
 

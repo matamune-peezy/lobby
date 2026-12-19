@@ -1,6 +1,6 @@
 // Pictures of a block that a tab hosts, written into the person's folder after each version that was put in force,
-// so that an agent that has no browser sees what it built: `preview-outside.png` from the street in front of its door,
-// `preview-inside.png` from just inside that door, `preview-overhead.png` from above a corner, and one more for each
+// so that an agent that has no browser sees what it built: `preview-outside.png` from the street facing the front,
+// `preview-inside.png` from just inside that wall, `preview-overhead.png` from above a corner, and one more for each
 // view a `preview.json` in the folder names.
 //
 // The pictures are taken by the check page (apps/web/src/runtime-check.ts, at /runtime-check.html beside the page) in a
@@ -22,7 +22,7 @@ import { tabTicks } from './TabTicks';
 /** A place to look from: metres in the box's frame, degrees of yaw to the left of -z and of pitch up, and the field of view. */
 export type Eye = [x: number, y: number, z: number, yaw: number, pitch: number, fov: number];
 
-/** What a round of pictures is of: the program as it was put in force, and which side its door is in. */
+/** What a round of pictures is of: the program as it was put in force, and which side faces the world start. */
 export interface PreviewJob {
   size: [x: number, y: number, z: number];
   main: string;
@@ -64,7 +64,7 @@ function outward(side: Side): [x: number, z: number] {
   return side === '+x' ? [1, 0] : side === '-x' ? [-1, 0] : side === '+z' ? [0, 1] : [0, -1];
 }
 
-/** The three views every block gets: the street before its door, just inside the door, and above the corner to the door's right. */
+/** The three views every block gets: the street facing the front, just inside that wall, and above the front right corner. */
 export function standardViews([sx, sy, sz]: [number, number, number], front: Side): Map<string, Eye> {
   const [ox, oz] = outward(front);
   const half = ox !== 0 ? sx / 2 : sz / 2;

@@ -32,7 +32,7 @@ const BOX = [25, 25, 6, 6, 3];
 const PLACED = {
   how: 'given', faces: '-z', metres: 40, look: 'http://localhost:7701/?at=28,18,180',
   text: 'The block stands at 25,25, where --corner puts it. That is its corner with the lowest x and z; it is 6 m along x, 6 m along z and 3 m high. '
-    + 'Its -z side faces the start of the world, 40 m away: that is the side for the door. To stand in front of it, open http://localhost:7701/?at=28,18,180',
+    + 'Its -z side faces the start of the world, 40 m away. To view the block from that side, open http://localhost:7701/?at=28,18,180',
 };
 /** The sample sends its six program files and the API 2 manifest. */
 const FILES = 7;
