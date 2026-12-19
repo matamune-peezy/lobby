@@ -258,23 +258,16 @@ export class Tablet {
     this.#people?.reset();
   }
 
-  #at(): string {
-    const { position: { x, z }, yaw } = this.world.entities.player.body;
-    return [x.toFixed(2), z.toFixed(2), (yaw * 180 / Math.PI % 360).toFixed(1)].join(',');
-  }
-
   #reload(key: string, enabled: boolean): void {
-    const url = new URL(location.href);
+    const url = this.world.address.current();
     url.searchParams.delete('forget');
-    url.searchParams.set('at', this.#at());
     if (enabled) url.searchParams.set(key, '');
     else url.searchParams.delete(key);
     location.replace(url.href);
   }
 
   async #share(): Promise<void> {
-    // Omit session options, especially node overrides and destructive reload flags.
-    const url = location.origin + location.pathname + '?at=' + this.#at();
+    const url = this.world.address.share();
     try {
       await navigator.clipboard.writeText(url);
       get('copied').textContent = 'Link copied';

@@ -139,6 +139,7 @@
 //   closed    A block whose program fails lets nobody in who comes at it as fast as anybody goes: from each of
 //             its sides, flying down on it, flying at it aslant and falling on it from 60 m. They stand on it
 //             as on a roof, jump there and walk off it, and in no frame are they in the box.
+//   address   Walking and turning update one history entry. Copy link and reload keep the same place.
 //   start     With `?at=` in its address a page starts at that place, looks the way it says and walks that
 //             way. One whose address names a place out of reach starts at 0,0.
 //   world     A page with no node in its address signs in to those that world.json lists, one or several,
@@ -3014,6 +3015,32 @@ async function start(browser, node) {
   return `${there.says} looking along -X, and 0,0 for a place out of reach`;
 }
 
+/** Walking keeps the node in the address. Copy link shares only the place. */
+async function address(browser, node) {
+  const { page, errors, context } = await openPage(browser, node, { query: 'at=32,36' });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const entries = await page.evaluate(() => history.length);
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => Number(new URLSearchParams(location.search).get('at')?.split(',')[1]) < 35);
+  await page.keyboard.up('KeyW');
+  await page.evaluate(() => window.mv.player.goTo(32, 34, Math.PI / 2));
+  await page.waitForFunction(() => location.search.startsWith('?at=32,34,90&'));
+  check(new URL(page.url()).searchParams.get('node') === node, 'walking lost the node');
+  check(await page.evaluate(() => history.length) === entries, 'walking added history');
+  await page.keyboard.press('Tab');
+  await page.click('#share');
+  const shared = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  check(shared.search === '?at=32,34,90', 'share link ' + shared);
+  await page.reload();
+  await page.waitForFunction(() => window.mv && !document.body.classList.contains('loading'), null, { timeout: WAIT_MS });
+  check(await page.evaluate(() => {
+    const { position, yaw } = window.mv.player.body;
+    return position.x === 32 && position.z === 34 && yaw === Math.PI / 2;
+  }), 'reload lost the position or heading');
+  check(!errors.length, errors.join('\n'));
+  return 'updated one history entry, copied coordinates and returned facing -X';
+}
+
 /** Which nodes a page signs in to: those of world.json, unless its address names one. */
 async function world(browser, node) {
   const [id, url] = [node.slice(0, 64), node.slice(65)];
@@ -3204,7 +3231,7 @@ async function tablet(browser, node) {
   check(await page.evaluate(() => !window.mv.player.body.flying && !window.mv.controls.given.keys.size), 'tablet input reached the world');
   await page.click('#share');
   const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-  check([...link.searchParams.keys()].join() === 'at' && link.searchParams.get('at') === '0.00,0.00,0.0', 'share link ' + link);
+  check([...link.searchParams.keys()].join() === 'at' && link.searchParams.get('at') === '0,0,0', 'share link ' + link);
   await page.keyboard.press('Tab');
   check(!await menu.isVisible(), 'Tab did not close from Copy link');
   await page.keyboard.press('Tab');
@@ -3476,7 +3503,7 @@ async function recovery(browser, node) {
   return 'safe mode and clear preserved position, node and identity';
 }
 
-const cases = { avenues, skyline, neighbourhood, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, enclosed, closed, start, world };
+const cases = { avenues, skyline, neighbourhood, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, enclosed, closed, start, address, world };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {

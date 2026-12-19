@@ -98,15 +98,10 @@ export class ClientRecovery extends System<RecoveryEvents> {
       // As above.
     }
     this.emit('said', 'The graphics stopped. Loading the page again');
-    location.replace(this.address());
-  }
-
-  /** The page's address with `at` set to where the person stands and which way they look. */
-  address(): string {
-    const { position: { x, z }, yaw } = this.world.entities.player.body;
-    const url = new URL(location.href);
-    url.searchParams.set('at', [x.toFixed(2), z.toFixed(2), ((yaw * 180) / Math.PI % 360).toFixed(1)].join(','));
-    return url.href;
+    const { href } = this.world.address.current();
+    // Replacing the same address with a fragment can leave the document in place.
+    if (href === location.href) location.reload();
+    else location.replace(href);
   }
 }
 

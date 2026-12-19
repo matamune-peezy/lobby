@@ -4,6 +4,7 @@
 
 import { World } from './World';
 import { ClientAccount } from './systems/ClientAccount';
+import { ClientAddress } from './systems/ClientAddress';
 import { ClientArrival } from './systems/ClientArrival';
 import { ClientChat } from './systems/ClientChat';
 import { ClientAudio } from './systems/ClientAudio';
@@ -101,6 +102,7 @@ export function createClientWorld(): World {
   world.register('ownBlock', ClientOwnBlock);
   world.register('programs', ClientPrograms);
   world.register('rooms', ClientRooms);
+  world.register('address', ClientAddress);
   world.register('recovery', ClientRecovery);
   world.register('crowd', ClientCrowd);
   world.register('crowdBench', ClientCrowdBench);
