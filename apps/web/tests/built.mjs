@@ -454,7 +454,7 @@ async function headers() {
   await reads(first.page, 'the first load', /^node +signed in$/m);
   await fetchedAll(first.page);
   await first.page.waitForSelector('#arrival', { state: 'detached', timeout: WAIT_MS });
-  check(await first.page.title() === 'Lobby' && await first.page.isVisible('#tablet'), 'missing Lobby tablet');
+  check(await first.page.title() === 'Lobby | The open metaverse' && await first.page.isVisible('#tablet'), 'missing Lobby tablet');
   await first.page.keyboard.press('Tab');
   await first.page.waitForSelector('#place', { timeout: WAIT_MS });
   await first.page.keyboard.press('Tab');
