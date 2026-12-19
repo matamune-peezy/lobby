@@ -352,6 +352,8 @@ const whose = (owner: string) => `${owner.slice(0, 8)}'s`;
 
 /** What `ClientInteriors` emits. */
 export interface InteriorsEvents {
+  /** A jump to the arrival point or back to the street. Cover the cut on this frame. */
+  cut: [];
   /** The aura changes colour when the GPU starts compiling the interior. */
   pipelines: [host: string];
   /**
@@ -595,7 +597,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
     this.#move(box, spot, 0);
   }
 
-  /** Stands the visitor at `spot` of the box, `y` above its floor, not flying and standing still, with a blink of the screen over the cut. */
+  /** Stands the visitor at `spot` of the box, `y` above its floor, not flying and standing still. */
   #move({ min, size }: Visit['box'], spot: Spot, y: number): void {
     const { entities: { player }, graphics: { rig } } = this.world;
     rig.position.set(min.x + size.x / 2 + spot.x, y, min.z + size.z / 2 + spot.z);
@@ -603,12 +605,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
     player.body.reset(rig.position);
     player.face(spot.yaw, 0);
     rig.rotation.y = spot.yaw;
-    const blink = document.getElementById('blink');
-    if (!blink) return;
-    blink.classList.remove('on');
-    // Read once, so that the animation starts again from its first frame.
-    void blink.offsetWidth;
-    blink.classList.add('on');
+    this.emit('cut');
   }
 
   #for(host: string): HeldInterior | undefined {

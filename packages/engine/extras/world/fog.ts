@@ -26,6 +26,24 @@ export function fogged(distance: THREE.Node<'float'> = groundDistance()): THREE.
   return smoothstep(fogNear, fogFar, distance);
 }
 
+/** A stable order for dissolving cells on a building or across the screen. */
+export function cellSeed(cell: THREE.Node<'vec3'>): THREE.Node<'float'> {
+  const hash = fract(cell.mul(0.1031)).toVar();
+  hash.addAssign(hash.dot(hash.yzx.add(33.33)));
+  return fract(hash.x.add(hash.y).mul(hash.z));
+}
+
+/** The cyan seam of a dissolving cell. The face coordinates are in cells. */
+export function cellLight(face: THREE.Node<'vec2'>, seed: THREE.Node<'float'>, consume: THREE.Node<'float'>): THREE.Node<'vec3'> {
+  const uv = fract(face);
+  const edge = min(min(uv.x, uv.y), min(uv.x.oneMinus(), uv.y.oneMinus()));
+  const pixel = max(max(fwidth(uv.x), fwidth(uv.y)), 0.001);
+  const pulse = smoothstep(0, 0.1, consume).mul(float(0.85).add(sin(time.mul(1.5).add(seed.mul(12))).mul(0.15)));
+  const width = max(0.012, pixel.mul(0.5));
+  const seam = smoothstep(width.sub(pixel.mul(0.5)), width.add(pixel.mul(0.5)), edge).oneMinus().mul(min(1, float(0.012).div(width)));
+  return vec3(0.015, 0.75, 1).mul(pulse).mul(seam).mul(2.5);
+}
+
 /** How big a cell of a building is that the fog takes away at a time, in metres. */
 const CELL = 2;
 
@@ -39,24 +57,17 @@ export function dissolve(color: THREE.Node<'vec3'>, normal: THREE.Node<'vec3'>, 
   const progress = groundDistance().sub(fogNear).div(max(fogFar.sub(fogNear), 0.001)).clamp(0, 1);
   // The cell this pixel is in, a little behind the surface so a face on a cell's boundary belongs to one.
   const cell = floor(positionWorld.sub(normal.mul(0.01)).div(CELL));
-  const hash = fract(cell.mul(0.1031)).toVar();
-  hash.addAssign(hash.dot(hash.yzx.add(33.33)));
-  const seed = fract(hash.x.add(hash.y).mul(hash.z));
+  const seed = cellSeed(cell);
   const threshold = mix(0.46, 0.54, seed);
   const jitter = sin(time.mul(1.7).add(seed.mul(25))).mul(0.018).mul(sin(progress.mul(Math.PI)));
   const consume = smoothstep(max(0, threshold.sub(0.75)), min(1, threshold.add(0.75)), progress.add(jitter));
   // Where in its cell's face the pixel is, to draw the seam along the face's edges.
   const n = abs(normal);
   const face = select(n.y.greaterThan(0.5), positionWorld.xz, select(n.x.greaterThan(0.5), positionWorld.zy, positionWorld.xy)).div(CELL);
-  const uv = fract(face);
-  const edge = min(min(uv.x, uv.y), min(uv.x.oneMinus(), uv.y.oneMinus()));
-  const pixel = max(max(fwidth(uv.x), fwidth(uv.y)), 0.001);
   const surface = smoothstep(0, 0.35, consume).oneMinus();
   const absorbed = smoothstep(0.22, 0.85, consume);
+  const light = cellLight(face, seed, consume);
   absorbed.greaterThanEqual(1).discard();
-  const pulse = smoothstep(0, 0.1, consume).mul(float(0.85).add(sin(time.mul(1.5).add(seed.mul(12))).mul(0.15)));
-  const width = max(0.012, pixel.mul(0.5));
-  const seam = smoothstep(width.sub(pixel.mul(0.5)), width.add(pixel.mul(0.5)), edge).oneMinus().mul(min(1, float(0.012).div(width)));
-  const lit = color.mul(surface).add(vec3(0.015, 0.75, 1).mul(pulse).mul(seam).mul(2.5));
+  const lit = color.mul(surface).add(light);
   return mix(lit, horizon, absorbed);
 }

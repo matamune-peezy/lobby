@@ -136,7 +136,7 @@
 //             takes the visitor to the spawn facing as requested.
 //   enclosed  A block whose walls are solid (the tower, packages/engine/tests/blocks/tower, served by a real host).
 //             Pressing into the wall beside a door takes them to the nearest arrival,
-//             with a blink of the screen, on its floor 9.2 m up, and the walls inside stop them. Standing in the
+//             with the dissolve covering the cut, on its floor 9.2 m up, and the walls inside stop them. Standing in the
 //             lift puts them back at their entry point, and so does the tablet's Leave block, which only shows while
 //             they are inside.
 //   closed    A block whose program fails lets nobody in who comes at it as fast as anybody goes: from each of
@@ -2919,9 +2919,12 @@ async function spawnPoint(browser, node) {
   if ((await page.evaluate(() => window.mv.world.backend)) !== 'webgpu') return 'skipped without WebGPU';
   await standBefore(page, 3, 2);
   await page.keyboard.down('KeyW');
-  await page.waitForFunction(() => window.mv.interiors.waitingAtWall, null, { timeout: WAIT_MS });
+  await page.waitForFunction(() => window.mv.engine.entry.progress > 0.25, null, { timeout: WAIT_MS });
+  await shot(page, 'dissolve-out');
+  await page.waitForFunction(() => window.mv.engine.entry.progress === 1);
+  await shot(page, 'dissolve-hold');
   await page.keyboard.up('KeyW');
-  await page.waitForFunction(() => !window.mv.interiors.waitingAtWall);
+  await page.waitForFunction(() => window.mv.engine.entry.progress === 0);
   await page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'ready', null, { timeout: WAIT_MS });
   await page.keyboard.down('KeyW');
   await page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'entered');
@@ -2931,6 +2934,9 @@ async function spawnPoint(browser, node) {
     const { x, z } = window.mv.world.rig.position;
     return [x - block.min.x, z - block.min.z, window.mv.player.body.yaw];
   });
+  await page.waitForFunction(() => window.mv.engine.entry.progress < 0.75);
+  await shot(page, 'dissolve-in');
+  await page.waitForFunction(() => window.mv.engine.entry.progress === 0);
   check(got[0] > 5 && got[0] <= 6.01 && Math.abs(got[1] - 5) < 0.01 && Math.abs(got[2] - Math.PI / 2) < 0.01, `unexpected spawn ${got}`);
   check(errors.length === 0, `the page threw: ${errors.join('; ')}`);
   return 'released forward, waited at the wall, then pressed again and arrived at the spawn facing as requested';
@@ -2957,13 +2963,10 @@ async function enclosed(browser, node) {
 
   // Three metres off the middle of the front wall, outside the old doorway.
   await standBefore(page, 6, 2);
-  const blinks = await page.evaluate(() => {
-    const blink = document.getElementById('blink');
-    window.blinked = 0;
-    blink.addEventListener('animationstart', () => (window.blinked += 1));
-    return blink !== null;
+  await page.evaluate(() => {
+    window.cuts = 0;
+    window.mv.interiors.on('cut', () => window.cuts++);
   });
-  check(blinks, 'the page has no blink');
   await page.keyboard.down('KeyW');
   await until('the wall did not let them in beside the door', () => window.mv.interiors.list()[0]?.state === 'entered');
   await page.keyboard.up('KeyW');
@@ -2971,7 +2974,7 @@ async function enclosed(browser, node) {
   await until('they did not come down onto the lounge', (floor) => window.mv.player.body.grounded && Math.abs(window.mv.world.rig.position.y - floor) < 1e-3, LOUNGE);
   const arrived = await stands();
   check(Math.abs(arrived.x) < 3e-3 && arrived.z < 2.4 + 1e-4 && arrived.z > 0.8 && Math.abs(arrived.y - LOUNGE) < 1e-3 && arrived.inside && arrived.walled, `they did not arrive where the door leads: ${JSON.stringify(arrived)}`);
-  await until('nothing blinked as they went through the door', () => window.blinked === 1, null, 2000);
+  await until('the dissolve did not reveal the lounge', () => window.cuts === 1 && window.mv.engine.entry.progress === 0, null, 2000);
 
   // The lift, once they have stood in it for a moment, takes them down and out by the door they came in by.
   await page.keyboard.down('KeyW');

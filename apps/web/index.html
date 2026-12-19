@@ -236,10 +236,6 @@
       #messages > :not(:empty) { padding: 3px 10px; border-radius: 9px; }
       #notice:not(:empty), #offline { background: #070c16db; margin-bottom: 5px; }
       #hint:not(:empty) { animation: cue .3s ease-out; }
-      /* Over the cut as somebody goes through a door of a block whose walls are solid, or is put out of one. */
-      #blink { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 5; }
-      #blink.on { animation: blink .45s ease-in; }
-      @keyframes blink { from { opacity: 1; } to { opacity: 0; } }
       @keyframes cue { from { opacity: 0; translate: 0 6px; } }
       #privacy { bottom: var(--bottom); font-size: 13px; color: #e2e7f3; background: #050b14c9; padding: 7px 12px; border-radius: 12px; }
       kbd { font: 550 .9em system-ui; padding: 1px 5px; border: 1px solid #ffffff60; background: #06091288; border-radius: 5px; }
@@ -368,7 +364,6 @@
   <body class="loading">
     <canvas id="arrival" aria-hidden="true"></canvas>
     <div id="startup" role="status"><span class="sr">Loading Lobby</span></div>
-    <div id="blink" aria-hidden="true"></div>
     <header>
       <button id="quick-mic" aria-label="Open voice controls" aria-haspopup="dialog" title="Voice" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/><path class="slash" d="M3 3l18 18"/></svg>

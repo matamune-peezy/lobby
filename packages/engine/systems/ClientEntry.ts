@@ -1,42 +1,64 @@
-// A short pull toward the middle of the picture while the visitor presses
-// against a loading block. Copy the frame only while the effect is visible.
+// Dissolve the street while the visitor presses into a loading wall, then
+// uncover the inside (or the street again if they turn back).
 import { NodeMaterial, QuadMesh } from 'three/webgpu';
-import { atan, cos, length, mix, screenUV, sin, smoothstep, uniform, vec3, vec4, viewportTexture } from 'three/tsl';
+import { Fn, floor, max, min, screenSize, screenUV, sin, smoothstep, time, uniform, vec3, vec4 } from 'three/tsl';
+import { cellLight, cellSeed } from '../extras/world/fog';
+import { HORIZON } from '../extras/world/sky';
 import { System } from './System';
 
 export class ClientEntry extends System {
   readonly #amount = uniform(0);
-  readonly #clock = uniform(0);
   readonly #reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   #quad?: QuadMesh;
+  #cut = false;
+
+  /** Zero for a clear view, one when the cells cover the whole picture. */
+  get progress(): number {
+    return this.#amount.value;
+  }
+
+  start(): void {
+    this.world.interiors.on('cut', () => { this.#cut = true; });
+  }
 
   #make(): QuadMesh {
     const material = new NodeMaterial();
     material.depthTest = material.depthWrite = false;
-    const p = screenUV.sub(0.5);
-    const r = length(p);
-    const angle = atan(p.y, p.x);
-    const edge = smoothstep(0.09, 0.72, r).mul(this.#amount);
-    // Keep the centre steady. A moving band of violet light travels out
-    // across the edges, with the scene stretched slightly behind it.
-    const wave = cos(r.mul(19).sub(this.#clock.mul(4))).mul(0.5).add(0.5);
-    const pull = edge.mul(wave.mul(0.04).add(0.14));
-    const scene = viewportTexture(screenUV.sub(p.mul(pull)));
-    const rays = sin(angle.mul(84).add(sin(angle.mul(37)).mul(5))).mul(0.5).add(0.5).pow(12);
-    const glow = mix(vec3(0.22, 0.15, 0.65), vec3(0.38, 0.78, 1), rays);
-    const light = glow.mul(wave.pow(3).mul(0.31).add(rays.mul(0.35)).add(0.09));
-    material.fragmentNode = vec4(mix(scene.rgb, scene.rgb.mul(0.44).add(light), edge), 1);
+    material.transparent = true;
+    material.fragmentNode = Fn(() => {
+      // Keep square cells centred and in place across changes of pixel ratio.
+      const size = max(12, min(screenSize.x, screenSize.y).div(20));
+      const face = screenUV.sub(0.5).mul(screenSize).div(size).add(0.5);
+      const cell = floor(face);
+      const seed = cellSeed(vec3(cell, 1));
+      // The edge goes first. Each cell lights up as it disappears, then
+      // settles into the horizon colour with a faint pulse during long waits.
+      const radius = cell.mul(size).div(screenSize).length();
+      const start = smoothstep(0, 0.7, radius).oneMinus().mul(0.38).add(seed.mul(0.34));
+      const cover = smoothstep(start, start.add(0.28), this.#amount);
+      const pulse = sin(time.mul(1.8).add(seed.mul(25))).mul(0.5).add(0.5);
+      const sky = vec3(...HORIZON).mul(pulse.mul(0.25).add(0.21));
+      const light = cellLight(face, seed, cover);
+      const strength = smoothstep(0.5, 1, cover).oneMinus().add(pulse.pow(4).mul(0.08));
+      return vec4(sky.add(light.mul(strength)), cover);
+    })();
     return new QuadMesh(material);
   }
 
-  // After graphics has drawn the street, or the program has drawn its inside.
+  // A ready block can jump straight to its arrival. Cover that first frame
+  // without making movement or the program wait for an animation.
   commit(): void {
     const { graphics, interiors, delta } = this.world;
-    const waiting = interiors.waitingAtWall && !this.#reduced.matches;
-    if (!waiting && !this.#amount.value) return;
-    this.#amount.value = Math.min(1, Math.max(0, this.#amount.value + delta * (waiting ? 3 : -4)));
+    const cut = this.#cut;
+    this.#cut = false;
+    if (this.#reduced.matches) {
+      this.#amount.value = 0;
+      return;
+    }
+    const waiting = interiors.waitingAtWall;
+    if (!cut && !waiting && !this.#amount.value) return;
+    this.#amount.value = cut ? 1 : Math.min(1, Math.max(0, this.#amount.value + delta * (waiting ? 2 : -2.5)));
     if (!this.#amount.value) return;
-    this.#clock.value = this.world.time;
     const { renderer } = graphics;
     const clear = renderer.autoClear;
     try {
