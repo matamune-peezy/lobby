@@ -371,7 +371,11 @@ async function version() {
   // A version whose outside fails: the mesh stays until that is known, and then goes.
   await serve(stage, { ...edited, 'main.js': `${edited['main.js']}\nthrow new Error('this version does not load');\n` });
   const failed = await until(stage, 'the failure of the third version', bare('failed'));
-  const went = await stage.page.evaluate(() => window.__pictures.splice(0));
+  // The scene can lose the mesh between pictures. Let the recorder observe the next frame.
+  const went = await stage.page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    return window.__pictures.splice(0);
+  });
   check(went.includes(expected.vertices) && went.at(-1) === 0, `through the failing version the pictures drew ${[...new Set(went)].join(', ')} vertices`);
   check(/, outside failed$/.test((await until(stage, 'the panel\'s line', (s) => /outside failed$/.test(s.panel))).panel), 'the panel does not say that the outside failed');
   if (failed.frames.now !== 0) await until(stage, 'the last frame to go', (s) => s.frames.now === 0);

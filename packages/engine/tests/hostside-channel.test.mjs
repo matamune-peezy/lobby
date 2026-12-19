@@ -151,7 +151,7 @@ test('a child that ends itself, or closes its output, is ended as exit', async (
   });
 });
 
-test('a child that grows without using the heap is ended for its memory', { skip: process.platform !== 'linux' && 'the process\'s size is read from /proc' }, async () => {
+test('a child that grows without using the heap is ended for its memory', async () => {
   const [why, message] = await toTheEnd(raw('grows without a heap'));
   assert.equal(why, 'memory');
   assert.match(message, /the child holds \d+ bytes of memory/);

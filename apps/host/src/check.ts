@@ -28,8 +28,7 @@
 // A check that could not be made is no verdict, and says nothing about the folder: the child could not be
 // started or was not ready in time, or the check was stopped. The check's promise then fails, a host
 // serves nothing on the strength of it, and asks again a little later. That is also what happens on
-// every reading where the system does not show a process's memory under `/proc`, which is everywhere
-// but Linux: the engine starts no child it cannot watch, so such a host serves no folder at all.
+// every reading where the OS cannot report process memory. No unmonitored program runs.
 
 import { apiNote } from '../../../packages/engine/extras/host/HostFolder.ts';
 import { outsideCheck } from './engine.ts';

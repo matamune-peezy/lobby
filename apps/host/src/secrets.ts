@@ -15,6 +15,7 @@
 import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 
+import { windowsAccess } from '../../../packages/engine/sandbox/hostside/windows.ts';
 import { Refusal, codeOf } from './errors.ts';
 
 /** A secret's name: what a program writes as `{{NAME}}`. */
@@ -90,7 +91,9 @@ export function loadSecrets(path: string, warn: (line: string) => void = () => {
     const fd = openSync(path, 'r');
     try {
       const mode = fstatSync(fd).mode & 0o777;
-      if ((mode & 0o077) !== 0) warn(`${where} can be read by others than its owner (mode ${mode.toString(8).padStart(4, '0')}): chmod 600 it`);
+      if (process.platform === 'win32') {
+        try { windowsAccess(path, 'check'); } catch { warn(`${where} may be readable by others. Check its NTFS permissions.`); }
+      } else if ((mode & 0o077) !== 0) warn(`${where} can be read by others than its owner (mode ${mode.toString(8).padStart(4, '0')}): chmod 600 it`);
       text = readFileSync(fd, 'utf8');
     } finally {
       closeSync(fd);

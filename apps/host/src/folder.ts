@@ -64,7 +64,12 @@ function unreadable(error: unknown): Unused {
 /** Whether `path` is one a scene file may name: see the head of this file. */
 function withinFolder(path: string): boolean {
   if (path === '' || path.startsWith('/') || /[\\:\0]/.test(path)) return false;
-  return path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+  return path.split('/').every((part) => {
+    if (part === '' || part === '.' || part === '..') return false;
+    // Win32 trims trailing spaces and dots and interprets device names even with an extension.
+    if (process.platform === 'win32' && (/[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(part))) return false;
+    return true;
+  });
 }
 
 /** What the file system says of what lies at `path` itself, which must not be a symbolic link. */
@@ -104,7 +109,7 @@ function lookOf(found: Stats): Look {
 }
 
 /** Reads the file at `path`, of at most `limit` bytes. */
-async function readFile(path: string, limit: number): Promise<Uint8Array> {
+async function readFile(path: string, limit: number, found: Stats): Promise<Uint8Array> {
   let file: FileHandle;
   try {
     file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -114,6 +119,8 @@ async function readFile(path: string, limit: number): Promise<Uint8Array> {
   }
   try {
     const opened = await file.stat();
+    // Windows lacks O_NOFOLLOW. Refuse a different file before reading any of its bytes.
+    if (process.platform === 'win32' && (found.ino !== opened.ino || found.dev !== opened.dev)) throw new Unused({ kind: 'link' });
     if (opened.isDirectory()) throw new Unused({ kind: 'is-a-directory' });
     if (!opened.isFile()) throw new Unused({ kind: 'not-a-file' });
     if (opened.size > limit) throw new Unused({ kind: 'too-long', length: opened.size });
@@ -160,8 +167,9 @@ export function createFolderSource(dir: string): FolderSource {
     async read(path: string, limit: number): Promise<FileRead> {
       let look: Look = null;
       try {
-        look = lookOf(await plainFile(dir, path));
-        return { look, bytes: await readFile(join(dir, path), limit) };
+        const found = await plainFile(dir, path);
+        look = lookOf(found);
+        return { look, bytes: await readFile(join(dir, path), limit, found) };
       } catch (error) {
         if (error instanceof Unused) return { look, unusable: error.why };
         throw error;

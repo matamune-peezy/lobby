@@ -35,7 +35,7 @@
 // and ends itself, which is `exit`. `ended` is called once, and nothing is called after it.
 //
 // ONLY WHERE A CHILD'S MEMORY CAN BE READ. The cap on what a child holds beside its JavaScript heap
-// is read from /proc, which Linux has. On a system that does not tell how much memory a process
+// is read from the operating system (./memory.ts). On a system that does not tell how much memory a process
 // holds, no child is ever started: `ended` is called with `memory` and a message that says so, for
 // every program, each time. A program has no host half on such a machine (./gate-thread.ts says why).
 //

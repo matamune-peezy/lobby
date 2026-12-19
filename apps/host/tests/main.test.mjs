@@ -528,7 +528,8 @@ test('mv-host --help prints the usage and exits with 0, and a call that is refus
     assert.ok(help.out.includes(`mv-host ${command}`));
   }
   // What a host cannot do without is said where a person looks first.
-  assert.match(help.out, /where the system shows a process under \/proc, which is Linux: anywhere else no program is\nrun, so no folder passes its check and the host serves nothing\./);
+  assert.match(help.out, /reads process memory on Linux, macOS and Windows/);
+  assert.match(help.out, /watch memory, it refuses to run the program/);
   // And that a program runs at the host, how to switch that off, and whose words its lines are.
   assert.match(help.out, /--no-host-half {11}Run no host half of the program/);
   assert.match(help.out, /printed as program-log events: its words, not the host's\./);

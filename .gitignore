@@ -7,6 +7,17 @@ stuff
 /blocks/
 # How lobby.ws's own server is set up, which stays on its owner's machine.
 /deploy/aws/
+# Local credentials and state for hosts and deployment tools.
+/.aws/
+.env
+.env.*
+!.env.example
+*.key
+*.control
+*.key.place.json
+*.pem
+*.store
+secrets.json
 .claude
 .codex-attachments
 # The guides a host writes into a block folder it serves (see guideFiles), were it run on the starter here.

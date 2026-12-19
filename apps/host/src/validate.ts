@@ -34,7 +34,7 @@
 // in it written as an escape.
 //
 // A check that could not be made is no verdict: it is said on standard error and the status is 4. That
-// is what every call gives where the system has no `/proc`: see `./check.ts`.
+// is what every call gives where the system cannot report process memory: see `./check.ts`.
 
 import { readFile } from 'node:fs/promises';
 

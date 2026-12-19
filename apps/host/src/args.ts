@@ -108,7 +108,7 @@ OPTIONS:
                              never sees: { "NAME": { "site": "api.example.com", "value": "..." } }.
                              A program writes {{NAME}} where one goes, and it is put there only in a
                              request to its site. One that cannot be read stops the start. Keep the
-                             file at mode 0600 [default: none]
+                             file private (mode 0600 or a Windows ACL) [default: none]
     --direct                 Accepted for compatibility. All visitor links use direct WebRTC.
                              Both sides can learn each other's IP address. If UDP fails, visitors
                              cannot connect. There is no relay fallback.
@@ -127,15 +127,17 @@ OPTIONS:
                              alone, whose copies wait for a host half that never answers
     --json                   Print one JSON object a line instead of text
     --control <path>         The control socket, if it is not at its usual place,
-                             $XDG_RUNTIME_DIR/mv-host/<name made from the folder>.sock
+                             under $XDG_RUNTIME_DIR on Linux or /tmp on macOS.
+                             On Windows this names a private control file under
+                             %LOCALAPPDATA%/mv-host by default.
     -n <count>               How many of the last events logs prints [default: 50]
     -f                       logs goes on printing events as they happen
 
 A HOST RUNS A STRANGER'S CODE only in a child process that may read no file, open no
 connection and start no program, and whose memory it watches: once for the check of its
-outside, and for as long as the block is served as its host half. It can watch that only
-where the system shows a process under /proc, which is Linux: anywhere else no program is
-run, so no folder passes its check and the host serves nothing. What the program logs in
+outside, and for as long as the block is served as its host half.
+The host reads process memory on Linux, macOS and Windows. If the host cannot
+watch memory, it refuses to run the program. What the program logs in
 its host half is printed as program-log events: its words, not the host's.
 `;
 

@@ -19,8 +19,8 @@
 // names. The host acts for the person until then, and the root seed never leaves the page. Lines that
 // begin with `#` say what the file is, and are not read.
 //
-// Whoever can read the file is the person. So it is kept at mode 0600 in a folder made at 0700, it is
-// refused if its mode lets anybody else read or write it, and it is never read through a symbolic link.
+// Whoever can read the file is the person. Keep it private with mode 0600 in a folder made at
+// 0700 or with a Windows access control list. Refuse a symbolic link or a shared file.
 // Nothing in this file prints or logs a seed, and no error it throws holds a byte of the file.
 
 import { randomBytes } from 'node:crypto';
@@ -31,6 +31,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 
+import { windowsAccess } from '../../../packages/engine/sandbox/hostside/windows.ts';
 import { Refusal, codeOf } from './errors.ts';
 
 /** What a key file holds: the root seed and the device seed, 32 bytes each, or the device seed and a certificate a page made. */
@@ -88,19 +89,25 @@ async function absent(path: string): Promise<boolean> {
 /** Makes the key file at `path` with fresh seeds. `undefined` if a file was there after all. */
 async function makeKey(path: string): Promise<Seeds | undefined> {
   const seeds = { rootSeed: new Uint8Array(randomBytes(32)), deviceSeed: new Uint8Array(randomBytes(32)) };
+  const contents = `root ${hex(seeds.rootSeed)}\ndevice ${hex(seeds.deviceSeed)}\n`;
   let file: FileHandle;
   try {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     // Only a new file is opened, and never through a link: what lies there already is not written over.
+    if (process.platform === 'win32') {
+      windowsAccess(path, 'create', contents);
+      return seeds;
+    }
     file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   } catch (error) {
     if (codeOf(error) === 'EEXIST') return undefined;
+    if (process.platform === 'win32') throw new Refusal(`the key file ${path} could not be created privately. Check NTFS permissions and Windows PowerShell.`);
     throw new Refusal(`the key file ${path} cannot be made (${codeOf(error)})`);
   }
   try {
     // The mode given to `open` is cut down by the process's umask and never widened; this sets it whole.
     await file.chmod(0o600);
-    await file.writeFile(`root ${hex(seeds.rootSeed)}\ndevice ${hex(seeds.deviceSeed)}\n`);
+    await file.writeFile(contents);
     await file.sync();
   } catch (error) {
     await file.close().catch(() => {});
@@ -141,7 +148,12 @@ export async function readKey(path: string): Promise<Seeds> {
     // What is checked is the file that was opened, not whatever lies at the path by now.
     const opened = await file.stat();
     if (!opened.isFile()) throw new Refusal(`the key file ${path} is not a file`);
-    if ((opened.mode & 0o077) !== 0) {
+    if (process.platform === 'win32') {
+      if (opened.ino !== found.ino || opened.dev !== found.dev) throw new Refusal(linked);
+      try { windowsAccess(path, 'check'); } catch {
+        throw new Refusal(`the key file ${path} needs private NTFS permissions for its owner and Windows PowerShell to check them`);
+      }
+    } else if ((opened.mode & 0o077) !== 0) {
       const mode = (opened.mode & 0o777).toString(8).padStart(4, '0');
       throw new Refusal(
         `the key file ${path} can be read or written by others (mode ${mode}): keep it at mode 0600 (chmod 600)`,

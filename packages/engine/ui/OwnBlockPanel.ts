@@ -27,21 +27,24 @@ export function forAgent({ box, size, folder }: OwnBlockStatus): string {
   ].join('\n');
 }
 
-/**
- * What the person hands to their agent to keep the block up on a Linux computer or server of theirs, with the key file
- * `ClientOwnBlock.hostKey` made, which is in their downloads as `file`.
- */
-export function forHost({ box, size, folder }: OwnBlockStatus, file: string, expires: number): string {
-  const [x, z] = box ? [box[0], box[1]] : [0, 0];
+/** Instructions to go with the downloaded host key. A renewal keeps the existing host and its files. */
+export function forHost({ state, box, folder }: OwnBlockStatus, file: string, expires: number): string {
+  const skill = `${location.origin}/agent/SKILL.md`;
+  const key = `Use the new "${file}" from my downloads. It acts as me until ${new Date(expires).toISOString().slice(0, 10)}. Follow “The key” in docs/build.md for the host account’s path and permissions. Never print, paste or commit the key. Verify the installed key before removing the downloaded copy.`;
+  if (state === 'own-host') {
+    return [
+      `Read ${skill} and renew the key for my existing Lobby host. Keep the same folder, size, location and startup settings.`,
+      key,
+      'Check that both keys belong to the same identity before replacing the old key. Restart the existing host and verify the block is live in the same place.',
+    ].join('\n\n');
+  }
+  const [x, z, width, depth, height] = box!;
   return [
-    `Keep my block in Lobby (${location.origin}) online when my browser is closed, hosted by mv-host on a Linux computer that stays on: this one if it runs Linux and I say so, or else a small rented Linux server, which you walk me through renting.`,
-    '',
-    `Follow "Host it with mv-host" in docs/build.md of the Lobby repository there: "Get ready", then "Keep it running", with "On a rented server" if it is one, and "The key". In place of the key the host would make, it uses mine: "${file}" in my downloads, which my browser made. Copy it to ~/.config/metaverse/host.key on that computer (mode 600, in a folder at 700), and to nowhere else: it acts as me until ${new Date(expires).toISOString().slice(0, 10)}. Never print or paste it, and delete the copy in my downloads once it is in place. \`node apps/host/bin/mv-host.mjs key\` says whom it acts for.`,
-    '',
-    `The block's files are in a folder named "${folder?.label ?? 'my block'}" on my computer: copy them into blocks/mine there. It is ${size![0]} m wide (x), ${size![1]} m deep (z) and ${size![2]} m high, with its corner at x ${x}, z ${z}, so start it with --corner ${x},${z}.`,
-    '',
-    'While my browser still hosts it, the host waits ("identity-hosting" in its status). Then tell me to press "Take it down" on the Block page, and it takes the block over within half a minute, at the same place.',
-  ].join('\n');
+    `Read ${skill} and keep my Lobby block online when my browser is closed. If I haven’t said where to run it, ask me first. I can use a Linux, macOS or Windows computer or a VPS.`,
+    key,
+    `Install the key before the first start. Copy my folder "${folder?.label ?? 'my block'}" into a new folder under blocks/ on the host. Keep it ${width} m wide (x), ${depth} m deep (z) and ${height} m high. Start it with --corner ${x},${z} every time.`,
+    'If this tab is hosting, wait until the new host reports that another host of this identity has a block. Then tell me to press "Take it down" on the Block page. Check the location and send me the visit link.',
+  ].join('\n\n');
 }
 
 /** The tablet's page about the person's own block: how it stands, where it goes and what is in it. What it does is ClientOwnBlock's. */
@@ -156,7 +159,7 @@ export class OwnBlockPanel {
     text(this.#online, state === 'own-host' ? 'A new key for your host' : 'Keep it online');
     text(this.#onlineNote, state === 'own-host'
       ? 'A computer of yours serves your block, also while this page is closed. Its key lasts 90 days from the day you made it: before then, make a new one here and have your agent put it in place.'
-      : 'Your block is up only while this page is open. A Linux computer that stays on can serve it directly over UDP. Visitors can see its IP address. A rented server keeps your home address private. You get a key file and a message for your agent, who sets it up. Then you take it down here, and that computer takes over.');
+      : 'A Linux, macOS or Windows computer can keep your block online while it stays awake. Visitors connect directly over UDP and can see its IP address. Use a VPS to keep your home IP private. You’ll get a private key file and instructions for your agent.');
     this.#down.hidden = !here && !elsewhere;
     text(this.#down, elsewhere ? 'Do not wait for it' : 'Take it down');
     // What is to be done next is the one that stands out.

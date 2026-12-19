@@ -1,8 +1,8 @@
 // The control socket: how `mv-host reload`, `mv-host logs` and `mv-host status` reach the host that
 // runs for a folder.
 //
-// It is a Unix socket in the file system, not a network listener: only a process on this machine that
-// may open the file can speak to it, and the file is the owner's alone.
+// Linux and macOS use a Unix socket. Windows uses a named pipe authenticated with an
+// owner-only control file (./pipe.ts). No platform opens a TCP port.
 //
 //   * Its usual place is `$XDG_RUNTIME_DIR/mv-host/<name>.sock`, where `<name>` is the first 16 hex
 //     digits of the SHA-256 of the folder's real path. So the folder names its host, and one folder has
@@ -10,7 +10,7 @@
 //     asks: a folder that is moved, or reached through a link that is pointed elsewhere, while its host
 //     runs is not found under its new path, though the host serves on. The folder `mv-host` is made at
 //     mode 0700 and held at it, and the socket is at mode 0600.
-//   * Without `XDG_RUNTIME_DIR` there is no usual place, and nothing is put somewhere others could
+//   * On Linux without `XDG_RUNTIME_DIR` there is no usual place, and nothing is put somewhere others could
 //     reach instead: the caller is told to set it or to give `--control <path>`.
 //   * A socket that is already there is tried. If something answers, a host already runs for the folder
 //     and this one does not start. If nothing does, it was left by a host that died, and is replaced.
@@ -27,15 +27,18 @@
 // A request that cannot be answered gets `{"error":"..."}`. No other answer has a member `error`.
 
 import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
 import type { Stats } from 'node:fs';
-import { chmod, lstat, mkdir, realpath, stat, unlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, realpath, stat, unlink } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 import { Refusal, codeOf, messageOf } from './errors.ts';
 import type { HostStatus } from './host.ts';
 import type { LogsAnswer, LogsQuery } from './journal.ts';
+import { pipeClient, pipeName, pipeServer } from './pipe.ts';
 import type { Outcome } from './types.ts';
 
 /** One request on the control socket. */
@@ -71,8 +74,9 @@ export interface ControlServer {
   closeNow(): void;
 }
 
-/** The longest path a Unix socket can have on Linux, in bytes. */
-const MAX_SOCKET_PATH_LEN = 107;
+/** The longest path a Unix socket can have, in bytes. */
+const MAX_SOCKET_PATH_LEN = process.platform === 'darwin' ? 103 : 107;
+const windows = process.platform === 'win32';
 /**
  * How long a host waits for its turn at a control socket, and how often it asks for it, in milliseconds.
  * A turn is a few calls of the file system and takes no more than some milliseconds.
@@ -95,19 +99,29 @@ export async function realFolder(folder: string): Promise<string> {
 
 /**
  * The usual place of the control socket of the host that serves `folder`, as the head of this file
- * says. It throws a `Refusal` with status 2 if `folder` is no folder, or if `XDG_RUNTIME_DIR` is not
+ * says. It throws a `Refusal` with status 2 if `folder` is no folder, or on Linux if `XDG_RUNTIME_DIR` is not
  * set to an absolute path.
  */
 export async function controlPlace(folder: string, env: Record<string, string | undefined>): Promise<ControlPlace> {
   const real = await realFolder(folder);
+  const id = windows ? real.toLowerCase() : real;
+  const name = createHash('sha256').update(id).digest('hex').slice(0, 16);
+  if (windows) {
+    const own = join(env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'mv-host');
+    return { path: join(own, name + '.control'), folder: own };
+  }
   const runtime = env.XDG_RUNTIME_DIR;
+  if (process.platform === 'darwin' && !runtime) {
+    // macOS's per-user temporary path can exceed the socket name limit.
+    const own = join('/tmp', 'mv-host-' + process.getuid!());
+    return { path: join(own, name + '.sock'), folder: own };
+  }
   if (runtime === undefined || !isAbsolute(runtime)) {
     throw new Refusal(
       'XDG_RUNTIME_DIR is not set, and the control socket is not put where others could reach it: ' +
         'set it, or give --control <path>',
     );
   }
-  const name = createHash('sha256').update(real).digest('hex').slice(0, 16);
   const own = join(runtime, 'mv-host');
   return { path: join(own, `${name}.sock`), folder: own };
 }
@@ -126,7 +140,7 @@ async function keepFolder(folder: string): Promise<void> {
   if (!found.isDirectory() || (process.getuid !== undefined && found.uid !== process.getuid())) {
     throw new Refusal(`${folder} is not a folder of this user's, so the control socket is not put there`);
   }
-  if ((found.mode & 0o777) !== 0o700) await chmod(folder, 0o700);
+  if (!windows && (found.mode & 0o777) !== 0o700) await chmod(folder, 0o700);
 }
 
 /** Whether something accepts connections on the socket at `path`. */
@@ -173,6 +187,18 @@ async function clear(path: string): Promise<void> {
  * dies, however it dies, so a turn cannot be left behind. Nobody speaks on it.
  */
 async function takeTurn(path: string): Promise<(() => Promise<void>) | undefined> {
+  if (process.platform === 'darwin') {
+    // Darwin's O_EXLOCK acquires a BSD lock as part of open. Keep the inode across
+    // starts. Closing the handle (including on a crash) releases the lock.
+    const flags = constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK | 0x20;
+    try {
+      const file = await open(path + '.lock', flags, 0o600);
+      return () => file.close();
+    } catch (error) {
+      if (codeOf(error) === 'EAGAIN') return undefined;
+      throw error;
+    }
+  }
   const real = join(await realpath(dirname(path)).catch(() => dirname(path)), basename(path));
   const name = `\0mv-host-turn-${createHash('sha256').update(real).digest('hex')}`;
   const server = createServer((socket: Socket) => socket.destroy());
@@ -199,9 +225,10 @@ async function inTurn<T>(path: string, work: () => Promise<T>): Promise<T> {
     while ((end = await takeTurn(path)) === undefined && Date.now() < until) {
       await new Promise<void>((settle) => void setTimeout(settle, TURN_ASK_MS));
     }
-  } catch {
-    // There are no turns to be had here.
+  } catch (error) {
+    if (process.platform === 'darwin') throw new Refusal(`cannot lock ${path} (${codeOf(error)})`);
   }
+  if (process.platform === 'darwin' && !end) throw new Refusal(`another host is starting at ${path}`);
   try {
     return await work();
   } finally {
@@ -211,7 +238,7 @@ async function inTurn<T>(path: string, work: () => Promise<T>): Promise<T> {
 
 /** Refuses a path no socket can have, with status 2: it is longer than `MAX_SOCKET_PATH_LEN` bytes. */
 function fitsSocket(path: string): void {
-  if (Buffer.byteLength(path) <= MAX_SOCKET_PATH_LEN) return;
+  if (windows || Buffer.byteLength(path) <= MAX_SOCKET_PATH_LEN) return;
   throw new Refusal(
     `the control socket's path ${path} is longer than the ${MAX_SOCKET_PATH_LEN} bytes a socket's path may have: ` +
       'give a shorter one with --control <path>',
@@ -301,14 +328,16 @@ export async function serveControl(place: ControlPlace, handlers: ControlHandler
   if (place.folder !== undefined) await keepFolder(place.folder);
 
   const sockets = new Set<Socket>();
-  const server: Server = createServer((socket: Socket) => {
+  const handle = (socket: Socket) => serve(socket, handlers);
+  const server: Server = windows ? pipeServer(path, handle) : createServer(handle);
+  // Include connections still waiting for a TLS handshake in shutdown.
+  server.on('connection', (socket: Socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
-    serve(socket, handlers);
   });
   const listen = (): Promise<void> => new Promise<void>((settle, refuse) => {
     server.once('error', (error: Error) => {
-      const taken = codeOf(error) === 'EADDRINUSE';
+      const taken = codeOf(error) === 'EADDRINUSE' || (windows && codeOf(error) === 'EACCES');
       refuse(
         new Refusal(
           taken
@@ -317,6 +346,10 @@ export async function serveControl(place: ControlPlace, handlers: ControlHandler
         ),
       );
     });
+    if (windows) {
+      server.listen(pipeName(path), () => settle());
+      return;
+    }
     // The socket is made by this call, before it returns, with the mode the umask leaves: its owner's alone.
     const umask = process.umask(0o177);
     try {
@@ -325,7 +358,9 @@ export async function serveControl(place: ControlPlace, handlers: ControlHandler
       process.umask(umask);
     }
   });
-  await inTurn(path, async () => {
+  // Windows binds the first pipe instance exclusively and removes it on exit.
+  if (windows) await listen();
+  else await inTurn(path, async () => {
     await clear(path);
     await listen();
     await chmod(path, 0o600);
@@ -365,7 +400,7 @@ export async function serveControl(place: ControlPlace, handlers: ControlHandler
 export function ask(path: string, request: ControlRequest, timeoutMs: number = 10_000): Promise<unknown> {
   return new Promise<unknown>((settle, refuse) => {
     fitsSocket(path);
-    const socket = createConnection({ path });
+    const socket = windows ? pipeClient(path) : createConnection({ path });
     let unread = '';
     let done = false;
     const finish = (then: () => void): void => {
@@ -379,7 +414,7 @@ export function ask(path: string, request: ControlRequest, timeoutMs: number = 1
       finish(() => refuse(new Error(`the host did not answer within ${timeoutMs / 1000} s`)));
     }, timeoutMs);
     socket.setEncoding('utf8');
-    socket.on('connect', () => socket.write(`${JSON.stringify(request)}\n`));
+    socket.on(windows ? 'secureConnect' : 'connect', () => socket.write(`${JSON.stringify(request)}\n`));
     socket.on('data', (chunk: string) => {
       unread += chunk;
       const end = unread.indexOf('\n');

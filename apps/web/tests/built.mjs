@@ -10,6 +10,7 @@
 // No page may write an error to its console, and no request may be answered 404, but for what a case says.
 //
 // Cases:
+//   agent     The public skill, building guide and program contract are all served as text.
 //   visit     Two people sign in and see the plate's outside, which is another picture than the plain box a
 //             page with `?safemode` draws. They walk in from two sides and each sees the other there. One
 //             walks over the plate, and the lamp lights the wall the other looks at.
@@ -195,7 +196,7 @@ async function startWeb(dir, nodePort) {
     response.writeHead(status, {
       ...EVERY,
       ...(pathname.startsWith('/assets/') ? ASSET : pageHeaders(web, pathname)),
-      ...(found ? { ETag: tag, 'Content-Encoding': 'gzip', 'Content-Type': TYPES[extname(file)] } : MISSING),
+      ...(found ? { ETag: tag, 'Content-Encoding': 'gzip', 'Content-Type': pathname.startsWith('/agent/') ? 'text/plain; charset=utf-8' : TYPES[extname(file)] } : MISSING),
     });
     response.end(status === 304 ? undefined : body);
   });
@@ -727,7 +728,23 @@ async function first() {
   return `${sum(false)} to begin with, then ${sum(true)} for the blocks to come; the first picture ${times.map((ms) => ms.toFixed(0)).join(', ')} ms after the page was asked for`;
 }
 
-const cases = { visit, hosts, headers, deploy, list, worker, nobody, first };
+async function agent() {
+  for (const [name, source] of [
+    ['SKILL.md', 'skills/lobby/SKILL.md'],
+    ['AGENTS.md', 'docs/build.md'],
+    ['program.d.ts', 'packages/engine/program.d.ts'],
+  ]) {
+    const response = await fetch(new URL(`agent/${name}`, web.url));
+    check(response.ok && response.headers.get('content-type')?.startsWith('text/plain'), `${name} was not served as text`);
+    const expected = readFileSync(join(root, source), 'utf8');
+    const actual = await response.text();
+    // Only the two generated guides carry a release header. The skill starts with its YAML front matter.
+    check(name === 'SKILL.md' ? actual === expected : actual.endsWith(expected), `wrong contents for ${name}`);
+  }
+  return 'the skill and both guides match this release';
+}
+
+const cases = { agent, visit, hosts, headers, deploy, list, worker, nobody, first };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {

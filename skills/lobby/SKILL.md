@@ -1,0 +1,43 @@
+---
+name: lobby
+description: Build, host, transfer, update or troubleshoot a Lobby block with mv-host on Linux, macOS or Windows, locally or on a VPS.
+---
+
+# Build and host a Lobby block
+
+A block is a place in a shared 3D world. Do the setup and edits for the owner. Give them the link to visit their block and tell them what has to stay running.
+
+## Pick up where the owner is
+
+- **Already building** — Read the block folder's `AGENTS.md` and the relevant parts of `program.d.ts`. Edit the program there. Keep notes in `NOTES.md` because the host replaces the guides. Preserve the owner's files, identity and location.
+- **Keeping a block online** — Use the computer or VPS the owner chooses. Mac and Windows support is experimental. A home computer must stay awake with the host running. If they need a new server, agree on the cost and location before renting one. Visitors connect over direct UDP and can learn that computer's IP address. Both sides may learn each other's addresses before entry. There is no relay fallback.
+- **Updating or repairing** — Use the existing checkout and startup method. Follow [Update a host](https://lobby.ws/agent/AGENTS.md#update-a-host) or [When something is wrong](https://lobby.ws/agent/AGENTS.md#when-something-is-wrong). For block edits the host reloads on save.
+- **Renewing a host key** — Use **The key** in the existing checkout’s `docs/build.md`. Confirm the replacement belongs to the same identity, keep the current files and startup settings, and skip new host setup.
+
+## Before claiming a new block
+
+Ask about location and size together, skipping anything the owner already specified. Wait for their answers before starting `mv-host run`. If they want you to choose, use their brief and tell them what you picked.
+
+> Where should I put it? I can find a free spot near the world start, look near coordinates you give me, or use an exact corner. How big should it be? The starter is 12 × 12 m on the ground and 6 m high. You can give me your own dimensions or ask me to suggest a size.
+
+Write the agreed size in `block.json` as `[width, height, depth]`. Follow **Take the ground** for placement. On restarts and transfers keep the existing size and location unless the owner asks to change them.
+
+## Setup
+
+Read [Host it with mv-host](https://lobby.ws/agent/AGENTS.md#host-it-with-mv-host) for prerequisites, firewall and service setup. On the chosen machine, use an ordinary account with Git, the latest Node 26 and pnpm 12.16.1. On Windows use PowerShell and a local NTFS folder. For a fresh install use a new directory.
+
+```bash
+git clone --depth 1 --branch stable https://github.com/saori-eth/lobby.git lobby
+cd lobby
+pnpm install --frozen-lockfile --prod --filter 'mv-host...'
+```
+
+After installation, follow **Host it with mv-host** in `docs/build.md` from the checkout. Keep the owner's files under the ignored `blocks/` directory. For a new block, ask what to build if needed and follow **Take the ground** to copy the starter and place it. For an existing block, use its files.
+
+**Transferring an existing block** — If the owner provided a **Keep it online** message, install the supplied key before the first start and preserve the original `--corner x,z` on every start. Keep the key out of the block, chat, logs and Git. Never overwrite an unrelated key. If the previous host is still running, wait for the new host to report the identity conflict before asking the owner to stop the previous host. Verify the same place is live and report the key's renewal date.
+
+Validate the folder and start the host. For desktop hosting leave it running in a persistent terminal and explain how to stop and restart it. Set up login startup only if requested. On a Linux server follow the user service instructions. Check `mv-host status` and test entry from another network when available. If you could only verify the claim, say so. A visible exterior alone does not prove the inside loads.
+
+## References
+
+The [building guide](https://lobby.ws/agent/AGENTS.md) and [program contract](https://lobby.ws/agent/program.d.ts) are also available without a checkout. For an installed host, use the matching local copies.

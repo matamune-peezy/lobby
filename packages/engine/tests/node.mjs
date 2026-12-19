@@ -28,7 +28,7 @@ export function built(name, variable) {
   const targets = [process.env.CARGO_TARGET_DIR, resolve(ROOT, 'target')];
   for (const target of targets.filter(Boolean)) {
     for (const build of ['release', 'debug']) {
-      const path = resolve(target, build, name);
+      const path = resolve(target, build, process.platform === 'win32' ? name + '.exe' : name);
       if (existsSync(path)) return path;
     }
   }

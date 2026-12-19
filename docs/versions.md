@@ -8,13 +8,14 @@ Each release names three versions, each of which goes up only when what it cover
 - `PEER_VERSION`, between two peers, in `shared/proto`.
 - `PROGRAM_API`, the contract between a block's program and the engine, in `packages/engine/extras/host/HostFolder.ts` and as `api` in `world.json`. What an author changes for a new one is below.
 
-A deploy adds its row here.
+A deploy adds its row here. After verifying the deployment, advance `stable` to the exact deployed commit with `git push origin <deployed-commit>:refs/heads/stable`. Use the full commit ID and a regular fast-forward push so existing shallow clones can update with `git pull --ff-only`. Leave development changes on `master` until their release.
 
 | Date | Release | NODE_VERSION | PEER_VERSION | PROGRAM_API | What it was |
 |---|---|---|---|---|---|
 | 2026-12-18 | 1 | 1 | 1 | 1 | Versions start again at 1. |
 | 2026-12-18 | 1.1 | 2 | 1 | 1 | The page runs only its own files, a spare sandbox starts a block's program sooner, and the nodes keep the exteriors of blocks and hand them to whoever is near, without a visit. |
 | 2026-12-18 | 1.2 | 3 | 1 | 1 | Standalone hosts use direct WebRTC for all visitor traffic. Update nodes and the page before switching hosts. Older pages can still visit browser-hosted blocks. The page has the Lobby icon and the title "Lobby \| The open metaverse". |
+| 2026-12-18 | 1.21 | 3 | 1 | 1 | The public Lobby skill guides block placement, transfers and key renewal. Standalone hosting adds experimental macOS and Windows support. Existing hosts need no update. |
 
 ## What an author changes
 

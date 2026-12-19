@@ -77,7 +77,7 @@
 // above; `time` when `init` has not returned after `builtMs`, when a tick was not answered within
 // `tickMs`, or when the child has stopped reading what it is sent; `memory` when Node gave up for
 // the heap's cap (it aborts: SIGABRT, so a child that aborts itself is told the same way) or the
-// process grew past MAX_RESIDENT_BYTES, which is read from /proc, because the heap's cap does not
+// process grew past MAX_RESIDENT_BYTES, as measured by the OS, because the heap's cap does not
 // count buffers; `exit` when the process ended by itself, whatever its code. The engine's thread
 // hears `ended` once, at the moment the cause is known, and `gone` when the process is no more and
 // its directory is removed.
@@ -113,15 +113,8 @@
 //   MAX_CHECK_BYTES, which is a mesh of the longest kind and its lines.
 // - The gate's answer goes to the engine's thread as `outside` and the child is killed at once.
 //
-// WHERE NO HOST HALF RUNS. The heap's cap is Node's own and holds everywhere. The cap on everything
-// else a process holds (buffers, the memory of WebAssembly) is only as good as the reading of the
-// process's size, and that reading is /proc/<pid>/status, which Linux has and other systems have
-// not. Node has no call that tells the size of another process, and what a child says of itself is
-// said by the one being judged, and not at all while its program loops. So on a system that does
-// not answer for this very process, no child is started: the engine hears `ended` with `memory`
-// and a message that says so, and a program has no host half on that machine, and no check: a host
-// there can serve no folder at all. Without this a program could take the whole memory of
-// somebody's computer there.
+// The trusted gate reads resident memory from the OS (./memory.ts). The JS heap limit alone
+// misses buffers and WebAssembly. If the monitor cannot run, neither can a program.
 //
 // HOW TIGHT THE CAP IS. MAX_RESIDENT_BYTES is not a wall of the system's: it is a reading taken
 // every MEMORY_WATCH_MS, and a program fills memory at gigabytes a second. A child is therefore
@@ -129,7 +122,7 @@
 // some tens of megabytes on the machine this was measured on (outside-hostile.test.mjs prints what
 // it sees, and fails over MAX_RESIDENT_BYTES and a quarter more). A reading that comes late, on a
 // machine with no core to spare, is later by as much. For the case that memory runs out before a
-// reading does, the system is told at the child's start that the child is the first process to end
+// reading does, Linux is told at the child's start that the child is the first process to end
 // (FIRST_TO_END in /proc/<pid>/oom_score_adj, which a process may raise for its own child, and
 // which the child, having no file it may write, cannot lower): then it is the stranger's program
 // that goes, not the host that holds the key. A hard limit of the system's (a control group's, or
@@ -182,7 +175,7 @@ const HAND_ON_MS = 50;
 /** How often the times are looked at, and how often this thread says that it runs. */
 const WATCH_MS = 100;
 const BEAT_MS = 500;
-/** How often the child's memory is looked at: the cap is as tight as this is short (HOW TIGHT THE CAP IS, above). One reading is one small file of /proc. */
+/** How often the child's memory is looked at: the cap is as tight as this is short (HOW TIGHT THE CAP IS, above). */
 const MEMORY_WATCH_MS = 10;
 /** What the system is told of a child, so that it ends the child first when memory runs out: the most `oom_score_adj` takes. */
 const FIRST_TO_END = 1000;
@@ -239,9 +232,10 @@ async function never(why: EndedWhy, message: string): Promise<never> {
   return new Promise<never>(() => { parentPort!.on('message', () => { /* nothing is left to tell a child */ }); });
 }
 
-// A child whose memory nobody can read is not started (WHERE NO HOST HALF RUNS, above).
-if (residentBytes(process.pid) === null) {
-  await never('memory', `this system does not say how much memory a process holds (${given.proc.slice(0, 200)} has no such word for this very process), and a program whose memory cannot be capped is not run`);
+const { memoryReader } = await import('./memory');
+const residentBytes = await memoryReader(given.proc);
+if (!residentBytes(process.pid)) {
+  await never('memory', `this system does not say how much memory a process holds (${given.proc.slice(0, 200)} or native process counters unavailable), and a program whose memory cannot be capped is not run`);
 }
 
 /**
@@ -305,12 +299,20 @@ interface Child {
   readonly stdout: { on(event: 'data', listener: (chunk: Buffer) => void): void; on(event: 'end', listener: () => void): void; destroy(): void };
   kill(signal: string): boolean;
   on(event: 'error', listener: (error: Error) => void): void;
-  on(event: 'close', listener: (code: number | null, signal: string | null) => void): void;
+  on(event: 'exit' | 'close', listener: (code: number | null, signal: string | null) => void): void;
 }
 
 const dir = mkdtempSync(join(tmpdir(), DIRECTORY_PREFIX));
 // Read and enter, for its owner alone: the child runs as the same user, and is allowed no call that would change this.
-chmodSync(dir, DIRECTORY_MODE);
+if (process.platform === 'win32') {
+  const { windowsAccess } = await import('./windows');
+  try { windowsAccess(dir, 'sandbox'); } catch (error) {
+    rmdirSync(dir);
+    throw error;
+  }
+} else {
+  chmodSync(dir, DIRECTORY_MODE);
+}
 // Its input and its output are pipes, its error output is nothing, and so is every other open file of this process that it would inherit.
 const handed = covered(['pipe', 'pipe', 'ignore'], given.proc);
 let child: Child;
@@ -321,7 +323,7 @@ try {
   handed.close();
 }
 // Before anything of a program is written to it: if memory runs out, the child is what the system ends (HOW TIGHT THE CAP IS, above).
-if (child.pid !== undefined) {
+if (process.platform === 'linux' && child.pid !== undefined) {
   try { writeFileSync(`${given.proc}/${child.pid}/oom_score_adj`, String(FIRST_TO_END)); } catch { /* a system that does not take it: the readings stand alone */ }
 }
 Atomics.store(given.pid, 0, child.pid ?? 0);
@@ -356,6 +358,14 @@ function end(why: EndedWhy, message: string): void {
 child.on('error', (error) => {
   end('exit', `the child process could not be started: ${error.message}`);
   if (child.pid === undefined) gone();
+});
+
+// Process counters can disappear before Node delivers the exit status, even for a normal
+// exit or a heap abort. Only blame a lost monitor if its kill actually ended the process.
+let monitorKill = false;
+child.on('exit', (_code, signal) => {
+  clearInterval(watchingMemory);
+  if (monitorKill && signal === 'SIGKILL') end('memory', 'the system stopped reporting the memory of the child');
 });
 
 // `close` comes when the process has ended and all it wrote is read.
@@ -449,6 +459,10 @@ function readPhysics(): Promise<{ glue: Uint8Array; wasm: Uint8Array }> {
  * block's seed. A check is handed none, and the name of the program's version in its place.
  */
 function start(program: { main: string; files: [string, Uint8Array][]; size: [number, number, number]; seed: Uint8Array; saved?: [string, string][] }): void {
+  // Reading our own counters does not guarantee access to the child's counters.
+  if (child.pid !== undefined && residentBytes(child.pid) === null) {
+    return end('memory', 'the system cannot report the memory of the child');
+  }
   if (program.seed.byteLength > MAX_SEED_BYTES) return end('exit', `the seed is ${program.seed.byteLength} bytes, and a host half takes ${MAX_SEED_BYTES}`);
   if (program.files.some(([path]) => Buffer.byteLength(path, 'utf8') > MAX_PATH_BYTES)) return end('exit', `the program has a file whose path is longer than ${MAX_PATH_BYTES} bytes`);
   const text = (name: string, source: string) => pieces({ t: 'text', name }, Buffer.from(source, 'utf8'));
@@ -807,16 +821,6 @@ function handOn(): void {
 
 const handing = setInterval(handOn, HAND_ON_MS);
 
-/** How much memory a process holds, in bytes, as the system says it in /proc. Null where it does not say. */
-function residentBytes(pid: number): number | null {
-  try {
-    const line = /^VmRSS:\s+(\d+) kB/m.exec(readFileSync(`${given.proc}/${pid}/status`, 'utf8'));
-    return line ? +line[1] * 1024 : null;
-  } catch {
-    return null;
-  }
-}
-
 let beatAt = -Infinity;
 
 const watching = setInterval(() => {
@@ -829,8 +833,16 @@ const watching = setInterval(() => {
   if (unanswered.length > 0 && at - unanswered[0].at > given.tickMs) return end('time', `tick ${unanswered[0].n} was not answered within ${Math.round(given.tickMs)} ms`);
 }, WATCH_MS);
 
+// Kill on the second consecutive miss. Keep the pipe open for a process already exiting
+// so its final diagnostic reaches the gate before `close` reports the cause.
+let missed = false;
 const watchingMemory = setInterval(() => {
-  if (ending || child.pid === undefined) return;
+  if (ending || monitorKill || child.pid === undefined) return;
   const resident = residentBytes(child.pid);
+  if (resident === null && missed) {
+    try { monitorKill = child.kill('SIGKILL'); } catch { end('memory', 'the system stopped reporting the memory of the child'); }
+    return;
+  }
+  missed = resident === null;
   if (resident !== null && resident > MAX_RESIDENT_BYTES) end('memory', `the child holds ${resident} bytes of memory, over the ${MAX_RESIDENT_BYTES} it may`);
 }, MEMORY_WATCH_MS);

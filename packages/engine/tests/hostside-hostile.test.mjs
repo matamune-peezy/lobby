@@ -6,6 +6,8 @@
 // will not die) is in channel.test.mjs; what holds when the runtime itself fails is in walls.test.mjs.
 
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import vm from 'node:vm';
@@ -211,6 +213,19 @@ test('a program that takes memory until the cap is ended for its memory', async 
     const [, why] = await one.ended(55_000);
     stop();
     assert.equal(why, 'memory');
+    assert.ok(await gone(one.host.pid));
+  });
+  await t.test('losing the memory monitor kills a running child', { skip: process.platform !== 'linux' }, async (t) => {
+    const folder = mkdtempSync(join(tmpdir(), 'mv-monitor-'));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    const proc = join(folder, 'proc');
+    symlinkSync('/proc', proc);
+    const one = run(written('export function init() {}'), { proc });
+    await one.built();
+    unlinkSync(proc);
+    const [, why, message] = await one.ended();
+    assert.equal(why, 'memory');
+    assert.equal(message, 'the system stopped reporting the memory of the child');
     assert.ok(await gone(one.host.pid));
   });
   await t.test('where the system does not say how much memory a process holds, no child is started at all', async () => {

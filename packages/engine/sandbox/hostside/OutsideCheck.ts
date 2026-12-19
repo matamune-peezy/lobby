@@ -36,7 +36,7 @@
 // the check was stopped. `done` then fails with a `CheckUnmade`, and whoever asked asks again later.
 // A host serves nothing on the strength of a check that was not made.
 //
-// ONLY WHERE A CHILD'S MEMORY CAN BE READ, which is where the system has `/proc` (Linux). Elsewhere no
+// ONLY WHERE A CHILD'S MEMORY CAN BE READ (./memory.ts). Without a reading no
 // child is started (./gate-thread.ts says why), so every check is unmade and a host serves no folder.
 
 import { ChildRun } from './ChildRun';

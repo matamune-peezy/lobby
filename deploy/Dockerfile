@@ -14,6 +14,7 @@ COPY apps/web apps/web
 COPY dev/blocks/starter dev/blocks/starter
 # The guide to building a block, which goes into a block made in the page as its AGENTS.md (the same file).
 COPY docs/build.md docs/build.md
+COPY skills/lobby/SKILL.md skills/lobby/SKILL.md
 COPY apps/host/package.json apps/host/package.json
 # No script of a package is run: the one that has any makes the host's WebRTC, which the page does not use.
 RUN pnpm install --frozen-lockfile --ignore-scripts --filter 'mv-web...'
@@ -29,6 +30,7 @@ RUN npm install --global pnpm@12.16.1
 COPY package.json* pnpm-lock.yaml pnpm-workspace.yaml world.json ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/host apps/host
+COPY docs/build.md docs/build.md
 COPY packages/engine packages/engine
 COPY packages/prebuilt packages/prebuilt
 RUN pnpm install --frozen-lockfile --prod --filter 'mv-host...'

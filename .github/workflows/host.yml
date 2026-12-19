@@ -1,0 +1,37 @@
+name: Standalone hosting
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - run: npm install --global pnpm@12.16.1
+      - run: pnpm install --frozen-lockfile --prod --filter 'mv-host...'
+      - name: Validate the starter from the shipped WASM
+        run: node apps/host/bin/mv-host.mjs validate dev/blocks/starter
+      - name: Check that a pull refreshes the installed WASM
+        run: node --test --test-name-pattern="a newer one after a pull" packages/engine/tests/prebuilt.test.mjs
+      - name: Check memory enforcement outside the JS heap
+        run: node --test --test-name-pattern="grows without using the heap" packages/engine/tests/hostside-channel.test.mjs
+      - name: Build a local node for the test network
+        run: cargo build --locked -p mv-node
+      - name: Host and visit over direct WebRTC
+        run: node --test apps/host/tests/portable.test.mjs

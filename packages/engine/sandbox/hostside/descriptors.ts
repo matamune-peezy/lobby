@@ -7,9 +7,8 @@
 // of a program, ./ChildRun.ts the reaper) finds those descriptors first and covers each with one of
 // nothing: the process then holds `/dev/null` under that number.
 //
-// The system lists a process's descriptors under `/proc`, which is Linux. A child is only ever started
-// where `/proc` answers (./gate-thread.ts says why), so there is no machine where a child runs and this
-// list is empty for want of a way to ask.
+// This extra step is for Linux. On macOS libuv uses POSIX_SPAWN_CLOEXEC_DEFAULT,
+// and on Windows it gives CreateProcess an explicit list of handles to inherit.
 
 import { closeSync, openSync, readFileSync, readdirSync } from 'node:fs';
 
@@ -57,7 +56,7 @@ export type Given = 'pipe' | 'ignore' | number;
  */
 export function covered(first: [Given, Given, Given], proc: string): { stdio: Given[]; close(): void } {
   const stdio: Given[] = [...first];
-  const found = inheritable(proc);
+  const found = process.platform === 'linux' ? inheritable(proc) : [];
   if (found.length === 0) return { stdio, close() {} };
   const nothing = openSync('/dev/null', 'r+');
   for (const descriptor of found) {

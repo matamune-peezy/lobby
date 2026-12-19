@@ -25,7 +25,7 @@ async function world(t, fetch) {
 test('a world with no fetcher answers every request with an error, and counts it', async (t) => {
   const one = await world(t);
   one.halves[0].on.asks(1, request('https://example.com/a'));
-  assert.deepEqual(one.halves[0].answers, [[1, { error: 'fetch needs a block hosted on Linux (mv-host): this host makes no requests to the web' }]]);
+  assert.deepEqual(one.halves[0].answers, [[1, { error: 'fetch requires mv-host. This host makes no requests to the web.' }]]);
   assert.deepEqual(one.programs.status().fetched, [{ site: 'example.com', requests: 1, failed: 1 }]);
 });
 

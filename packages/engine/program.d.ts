@@ -506,7 +506,7 @@
  * - `fetch` of 'mv' asks any site on the web over HTTPS, and the host makes the request for it: prices,
  *   weather, a model's answer, a webhook. It is described under `fetch` below, and is the host half's
  *   alone too: a visitor's copy asks its host half with an event, and the host half answers with
- *   `app.sendTo`. Only a host on Linux (`mv-host`) makes requests; a block hosted from a browser tab
+ *   `app.sendTo`. Only `mv-host` makes requests; a block hosted from a browser tab
  *   is answered with an error each time.
  * - Nothing is drawn, and there is nothing to draw with: no `OffscreenCanvas`, no sound, no visitor
  *   in front of it. `scene` is there and nobody looks at it; `flush`, `world.set`, `audio` and
@@ -1791,7 +1791,7 @@ declare module 'mv' {
   /**
    * What the block's host keeps for the program on the host's own machine: it outlasts every restart of
    * the host half and every new version of the program, and every restart of the host where the host
-   * keeps it on disk, as a host on Linux does unless told otherwise. A HOST THAT KEEPS IT IN MEMORY LOSES
+   * keeps it on disk, as `mv-host` does unless told otherwise. A HOST THAT KEEPS IT IN MEMORY LOSES
    * IT WHENEVER THAT HOST RESTARTS: write a program that comes up whole with an empty store, and treat
    * what is kept as a gain, not a promise. The host's copy only:
    * in a visitor's copy every member throws, and there is no way for a visitor's copy to read it but to
@@ -1853,7 +1853,7 @@ declare module 'mv' {
    * either way catches the rejection and does without.
    *
    * SECRETS. A key of a paid API is not the program's to know: the program is code everybody who visits
-   * runs. A host on Linux keeps such keys in a file of its own (`mv-host run --secrets <file>`), each
+   * runs. `mv-host` keeps such keys in a file of its own (`mv-host run --secrets <file>`), each
    * tied to one site, and the program writes `{{NAME}}` where one goes, in the URL, a header or the
    * body: `headers: { authorization: 'Bearer {{OPENAI_KEY}}' }`. The host puts the key in only for the
    * site it is tied to, refuses the request for any other, and takes the key out of the answer. A

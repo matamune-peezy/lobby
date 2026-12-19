@@ -658,7 +658,8 @@ fn of_all_seeds<const N: usize>(seeds: usize, run: impl Fn(u64) -> [usize; N] + 
 
 #[test]
 fn whatever_happens_no_two_hosts_keep_the_same_ground_and_nobody_loses_ground_that_is_his_alone() {
-    let counts = of_all_seeds(6_000, run_schedule);
+    // Include schedules 6435 and 6970, where two devices keep blocks in different districts.
+    let counts = of_all_seeds(7_000, run_schedule);
     // The schedules did go through what they are about.
     let [shared, alone, contested, crossed, twice] = counts;
     let often = fewer(2_400);

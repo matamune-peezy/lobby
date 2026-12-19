@@ -135,7 +135,10 @@ export class ChildRun {
       process.on('exit', () => { for (const run of live) run.#atExit(); });
     }
     const workerData: ThreadStart = { ...start, pid: this.#shared };
-    this.worker = new Worker(new URL('./gate-thread.ts', import.meta.url), { workerData });
+    // Only the trusted monitor needs access to the system's memory counters.
+    const desktop = process.platform === 'darwin' || process.platform === 'win32';
+    const execArgv = desktop ? ['--experimental-ffi', '--disable-warning=ExperimentalWarning'] : undefined;
+    this.worker = new Worker(new URL('./gate-thread.ts', import.meta.url), { workerData, execArgv });
     this.worker.on('message', (message: FromThread) => this.#heard(message));
     this.worker.on('error', (error: unknown) => this.#failed(`the gate's thread failed: ${String(error instanceof Error ? error.message : error)}`));
     this.worker.on('exit', () => this.#failed('the gate\'s thread ended'));

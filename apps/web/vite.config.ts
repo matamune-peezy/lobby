@@ -20,8 +20,8 @@ const DEV_BLOCKS = fileURLToPath(new URL('../../dev/blocks', import.meta.url));
 const ENGINE = fileURLToPath(new URL('../../packages/engine', import.meta.url));
 // The list of the world's nodes, which the page is made with (src/main.ts) and which is served beside it.
 const WORLD = fileURLToPath(new URL('../../world.json', import.meta.url));
-// The guide to building a block, which the page puts into a folder it hosts as AGENTS.md (src/blockKit.ts), and
-// serves at /agent/AGENTS.md beside the contract.
+// Public agent files. The page also writes the guide and contract into the folder it hosts.
+const SKILL = fileURLToPath(new URL('../../skills/lobby/SKILL.md', import.meta.url));
 const BUILD_GUIDE = fileURLToPath(new URL('../../docs/build.md', import.meta.url));
 const CONTRACT = fileURLToPath(new URL('../../packages/engine/program.d.ts', import.meta.url));
 // The client's WASM, which says which release this is.
@@ -79,21 +79,24 @@ const later: Plugin = {
 };
 
 /** The release this page is of, as the client's WASM says it. It is loaded here only, once readyWasm has put it in place. */
-async function releaseOf(): Promise<number> {
+async function releaseOf(): Promise<string> {
   const client = (await import(/* @vite-ignore */ CLIENT.href)) as { initSync(of: { module: BufferSource }): unknown; release(): string };
   client.initSync({ module: readFileSync(new URL('mv_client_web_bg.wasm', CLIENT)) });
   return client.release();
 }
 
-/** What an agent reads at /agent/: the guide to building a block and the contract, as the page puts them into a folder it hosts. */
+/** The public skill plus the same guide and contract the page writes in a block folder. */
 async function agentFiles(): Promise<Map<string, Uint8Array>> {
   const guides = guideFiles(readFileSync(BUILD_GUIDE, 'utf8'), readFileSync(CONTRACT, 'utf8'), await releaseOf());
-  return new Map(['AGENTS.md', 'program.d.ts'].map((name) => [name, guides.get(name)!]));
+  return new Map<string, Uint8Array>([
+    ['SKILL.md', readFileSync(SKILL)],
+    ['AGENTS.md', guides.get('AGENTS.md')!],
+    ['program.d.ts', guides.get('program.d.ts')!],
+  ]);
 }
 
 /**
- * Serves the guide to building a block and the contract at /agent/AGENTS.md and /agent/program.d.ts, for an agent that
- * builds a block anywhere. The public page's web server must send them as text: Caddy would call a .ts file a video.
+ * Serves the three public files under /agent/. The public page's web server must send them as text: Caddy would call a .ts file a video.
  */
 const agent: Plugin = {
   name: 'mv-agent',

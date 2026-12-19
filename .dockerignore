@@ -6,6 +6,7 @@
 !world.json
 !apps
 !docs/build.md
+!skills/lobby/SKILL.md
 !dev/blocks/starter
 # The home blocks: folders of blocks/, which git does not hold.
 !blocks/street

@@ -469,7 +469,13 @@ async function online() {
   check(message === await ann.evaluate(() => navigator.clipboard.readText()), 'what the agent is told was not copied');
   if (shots) await ann.locator('#own-online-part').scrollIntoViewIfNeeded();
   await shot(ann, 'keep-online');
+  const skill = new URL('/agent/SKILL.md', ann.url());
+  check(message.includes(skill.href), 'the agent was not given the public hosting skill');
+  const response = await fetch(skill);
+  check(response.ok && response.headers.get('content-type')?.startsWith('text/plain'), 'the skill is not served as text');
+  check(await response.text() === readFileSync(join(TREE, 'skills/lobby/SKILL.md'), 'utf8'), 'the page served another skill');
   check(message.includes(`--corner ${box[0]},${box[1]}`) && message.includes('lobby-host.key'), `the agent is not told how: ${message}`);
+  check(message.includes(`${box[2]} m wide (x), ${box[3]} m deep (z) and ${box[4]} m high`), 'the transfer message changed the block dimensions');
 
   // The agent's part: the key in place at 0600, the block's files, and the host started at the block's corner.
   const dir = mkdtempSync('/tmp/mv-online-');
@@ -501,6 +507,10 @@ async function online() {
     check(String((await status(ann)).box) === String(box), `the page has the block at ${(await status(ann)).box}`);
     if (shots) await ann.locator('#own-online-part').scrollIntoViewIfNeeded();
     await shot(ann, 'kept-online');
+    const [renewal] = await Promise.all([ann.waitForEvent('download'), ann.click('#own-online')]);
+    const instructions = await ann.locator('#own-online-message').inputValue();
+    check(instructions.includes(skill.href) && instructions.includes('renew the key') && !instructions.includes('--corner'), 'renewal should keep the existing host setup');
+    await renewal.delete();
     await seen(bob, box);
     const standalone = await bob.evaluate(() => mv.content.list().find(({ complete }) => complete)?.host);
     check(standalone && standalone !== tabHost && await route(standalone) === 'direct', 'the standalone host was not direct');

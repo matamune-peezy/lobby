@@ -24,7 +24,7 @@ There are two ways a block is served. Find out which is yours, and read only its
 - Only the files named in `block.json` are served. Everything else in here, this file too, is seen by nobody.
 - `AGENTS.md`, `CLAUDE.md` and `program.d.ts` are the page's: each time it opens the folder it puts its own in their place, and what you wrote in them is gone. Keep your own notes in `NOTES.md`.
 
-**`mv-host` serves the folder** from a clone of the repository on Linux ([Host it with mv-host](#host-it-with-mv-host), at the end, sets that up). Run the commands here from the top of the clone. Edit the files in the block's folder and leave the host alone: a second or two after each save it checks the folder and serves the new version, and if the check fails the last good version stays, and its `status` says what is wrong under `folder errors`. The host writes `AGENTS.md`, `CLAUDE.md` and `program.d.ts` into the folder as it starts, from its own clone: keep your own notes in `NOTES.md`. To see what you built:
+**`mv-host` serves the folder** from a clone of the repository on Linux, macOS or Windows ([Host it with mv-host](#host-it-with-mv-host), at the end, sets that up). Run the commands here from the top of the clone. Edit the files in the block's folder and leave the host alone: a second or two after each save it checks the folder and serves the new version, and if the check fails the last good version stays, and its `status` says what is wrong under `folder errors`. The host writes `AGENTS.md`, `CLAUDE.md` and `program.d.ts` into the folder as it starts, from its own clone: keep your own notes in `NOTES.md`. For pictures, run the following on a development machine with the web dependencies installed (`pnpm install --frozen-lockfile --filter 'mv-web...'`). A production host can skip this step.
 
 ```bash
 node apps/web/scripts/look.mjs blocks/garden
@@ -55,13 +55,13 @@ The rest of this guide, up to [Host it with mv-host](#host-it-with-mv-host), is 
 - **Open or enclosed.** A block is open as it comes: people walk in through any wall and fly in over the top, which suits a park or a garden. For an apartment, a club or a game, `world.set({ walls: 'solid', doors: [...] })` in `init` makes the walls and roof stop everybody. People then come in only by the doors you name, each of which puts them where it says, upstairs too, and go out where you call `world.leave()`, such as in a lift or at a way out. Their tablet's **Leave block** always lets them out too. Draw each door in `outside` and in the inside where it is. WALLS AND DOORS has it all.
 - **Things that move by themselves** (crates that fall, a ball that bounces, a door on a hinge, a rope) are a PhysX world of the program's own: `await physics.start()` in `init`, bodies and joints, and `physics.step(f.delta)` in `frame`. It has no player in it and decides nothing for you: a program that wants its visitor to push things adds a capsule that follows them, and `world.push` throws them. Who moves what everybody must see alike is the program's choice, with shared things.
 - **Text, boards and buttons are panels:** `panel('ui', ...)` lays out boxes and text with CSS's names and values, standing in the room or fixed on the screen, and calls `onPointerDown` when they are pressed. Panels are never solid. The contract's PANELS has it all.
-- **`block.json`** names every file in `files`, and gives the `size` as x, **height**, z in whole metres. Another size is taken at once, and the block may move a little to fit, so read the status again.
+- **`block.json`** names every file in `files`, and gives the `size` as x, **height**, z in whole metres. A browser host applies a new size on save. Restart `mv-host` to apply a new size. Check the location again because the block may move to fit.
 - **`api`** in `block.json` is the version of the contract the block is written for. A new block has the newest: leave it as it is.
 - **A block is never turned.** People come from the side the person stood before when they placed it, which is `FRONT` in the starter's `main.js`, so a front and an entrance belong there. Keep that line as it is written, since the page sets it when the block is moved.
 - **Keep `init` to a second or so.** The walls stay closed until it has returned and everything is drawn, and an inside that fails lets nobody in.
 - **The program also runs at the host, where nothing is drawn** (the host half). Begin `init` and `frame` with `if (world.isHost) return;` unless it is to keep or move something for everybody.
 - **What must last goes in `store`** (the contract's `store`), which only the host half has. It is kept on the host's machine as that host keeps it, and a host that keeps it in memory loses it at each restart, so a block has to come up whole with an empty store.
-- **`fetch` needs a host on Linux.** A block hosted from a page is answered with an error each time: catch it and do without.
+- **`fetch` needs `mv-host`.** A block hosted from a page is answered with an error each time: catch it and do without.
 - **The middle is taken:** whoever is near enough to visit sees the host itself as a figure that stands in the middle of the block. Put something there that can have one in it.
 
 ## Look, find what is wrong, fix it, look again
@@ -115,35 +115,73 @@ What is often wanted, how it is done, and where the contract says more.
 
 ## Host it with mv-host
 
-A page serves a block through a relay by default while it is open. For one that is to stay up day and night, `mv-host` serves the folder from a Linux computer that stays on: the person's, or a small rented server. Do the typing yourself, from the top of a clone of the repository.
+Run `mv-host` on the owner’s computer or on a Linux VPS. Use the top of a dedicated Git checkout for the commands below. Mac and Windows hosting is experimental. A desktop host goes offline when the computer sleeps, the user signs out or the process stops.
 
 **Tell the owner before starting.** Visitors connect directly to `mv-host` over WebRTC. Both sides can learn each other's IP address, even before a visitor enters. Hosting at home can expose the home's public address. If UDP cannot get through, visitors may see the exterior but cannot load the block. There is no relay fallback.
 
 ### Get ready
 
-1. **Linux.** The host watches the program through `/proc`, which macOS and Windows do not have. On a Mac or Windows, offer the page, or a rented server (below). WSL2 should do, but nobody has tried it yet: say so.
-2. **Node 26.** `node --version` says `v26` or more. A distribution's own package is often older: get it from [nodejs.org](https://nodejs.org/en/download), or with [nvm](https://github.com/nvm-sh/nvm) and `nvm install 26`.
-3. **The clone and its packages.** Clone the repository, then `npm install -g pnpm` if there is no `pnpm`, and `(cd apps/web && pnpm install)`. No Rust and no build is needed.
+1. **Platform.** Use Linux, or 64-bit macOS or Windows (x64 or ARM64). On Windows keep the checkout, key, store and temporary files on local NTFS storage under your own account. Leave Windows PowerShell available for file permission checks. Use PowerShell for the commands below. On Linux a login session normally sets `XDG_RUNTIME_DIR`. If it is missing, supply a private absolute directory or give the same `--control <path>` on every command.
+2. **Node 26.** Install the latest 26.x from [nodejs.org](https://nodejs.org/en/download) and check `node --version`. The Mac and Windows memory monitor uses Node’s experimental FFI support in a trusted worker. A host that cannot measure memory refuses to run block code.
+3. **Git and pnpm.** Use an ordinary account and a dedicated checkout on the host. Install Git and, if needed, `npm install -g pnpm@12.16.1`. For a fresh install use a new directory. If you already installed from the [Lobby skill](https://lobby.ws/agent/SKILL.md), continue at step 4 from the top of that checkout. For an existing installation see [Update a host](#update-a-host).
+
+   ```bash
+   git clone --depth 1 --branch stable https://github.com/saori-eth/lobby.git lobby
+   cd lobby
+   pnpm install --frozen-lockfile --prod --filter 'mv-host...'
+   ```
+
+   This installs the host and its engine. The checkout includes the compiled WASM. Keep block files in `blocks/`, which Git ignores. Give any custom world file its own path outside the checkout.
 4. **The world.** `world.json` names the world at https://lobby.ws, and there is nothing to do. For another world, add `--world <its world.json>` wherever the host is started. Standalone hosting needs nodes and visitors that speak node protocol 3 or later.
 5. **UDP.** The host binds one socket on the interface it uses to reach a node and asks a node for its public address. To use a fixed port, add e.g. `--rtc-bind 192.168.1.20:47700` to each `run` command, using the host's actual interface address. Allow that UDP port through the firewall and forward the same port on the router if needed. With a fixed public IP that reaches this port, add `--rtc-public <public-IP>`. Give each host its own port.
 
 ### Take the ground
 
-Ask the person what they want, and pick the size from that, in whole metres: about 8 x 8 for a room, 16 x 16 for a house, 40 x 40 for a plaza. The most is 60 x 60 in the four districts around the start of the world, 232 x 232 farther out, and 64 high.
+**Moving a block from a browser?** First install [the key](#the-key) and copy the existing folder. Skip the starter copy. Substitute that folder for `blocks/garden` in every command. Include the original `--corner x,z` from the message on every start, including the service. If the tab is hosting, wait for the server to report that another host of this identity has a block before asking the owner to take it down in the tab.
 
-```bash
-mkdir -p blocks && cp -r dev/blocks/starter blocks/garden      # any name; git ignores blocks/
-# set "size" in blocks/garden/block.json: x, height, z
-node apps/host/bin/mv-host.mjs validate blocks/garden          # says "outside: ok"
-node apps/host/bin/mv-host.mjs run blocks/garden > blocks/garden.log 2>&1 &
-node apps/host/bin/mv-host.mjs status blocks/garden
+**For a new block, ask where it should go and how big it should be.** Ask both together, using any details the owner already gave. Wait for their choices or permission to choose before claiming ground. For an existing block, preserve its size and placement unless asked to change them.
+
+- **Where?** Offer a free spot near the world start, a spot near a point they choose, or an exact corner. For a point, they can walk there and read X and Z from **Place** on the tablet.
+- **How big?** Ask for the footprint and height in whole metres. Offer the starter (12 × 12 m, 6 m high) or suggest dimensions that fit their idea. The maximum footprint is 60 × 60 m in the four central districts and 232 × 232 m farther out. The height limit is 64 m. If a choice won't fit, explain why and ask which part to change.
+
+For a new block, copy the starter into a fresh folder. Skip this command for an existing block.
+
+```sh
+node -e "const fs = require('node:fs'); fs.mkdirSync('blocks', {recursive:true}); fs.mkdirSync('blocks/garden'); fs.cpSync('dev/blocks/starter','blocks/garden',{recursive:true})"
 ```
 
-Without a wish it takes the free ground nearest to the start of the world. `--near <x,z>` takes the free ground nearest to a place they walked to (the tablet's **Place** shows it as `X 12.0 · Z -30.5`), and `--corner <x,z>` one place and no other. A few seconds after the start `status` says `live` on its `block` line, and on its `place` line where the block stands, which side faces the start of the world, and a link that starts somebody in front of it. Test the link from another network and check that the inside loads. A live claim alone does not verify UDP. A block is never turned: set `FRONT` in `main.js` to that side. From now on the part "`mv-host` serves the folder" above is yours.
+Set `size` in `blocks/garden/block.json` to `[width, height, depth]` (X, Y, Z). A footprint of 16 × 10 m with a height of 6 m becomes `[16, 6, 10]`. Validate before starting.
+
+```sh
+node apps/host/bin/mv-host.mjs validate blocks/garden
+```
+
+Once validation passes, run **one** command matching the owner's choice. Replace the example coordinates with theirs. Keep the same placement options in any startup job or service.
+
+| Location | Command |
+|---|---|
+| Nearest free spot to the world start for a new identity | `node apps/host/bin/mv-host.mjs run blocks/garden` |
+| Nearest free spot to a point | `node apps/host/bin/mv-host.mjs run blocks/garden --near 12,-30.5` |
+| Exact corner with the lowest X and Z, in whole metres | `node apps/host/bin/mv-host.mjs run blocks/garden --corner 25,25` |
+
+If an exact corner is taken, the host keeps trying. Ask whether to wait or choose another spot before changing placement.
+
+Leave that terminal open. In a second terminal in the checkout, run the following.
+
+```sh
+node apps/host/bin/mv-host.mjs status blocks/garden
+node apps/host/bin/mv-host.mjs logs blocks/garden
+```
+
+A few seconds after the start `status` says `live` on its `block` line, and on its `place` line where the block stands, which side faces the start of the world, and a link that starts somebody in front of it. Test the link from another network and check that the inside loads. A live claim alone does not verify UDP. A block is never turned: set `FRONT` in `main.js` to that side. From now on the part "`mv-host` serves the folder" above is yours.
 
 ### Keep it running
 
-While the host is off the block is gone, and somebody else may take the ground. Started again, it goes back to its place if that is free. To have it start with the computer, stop the one you started and make it a service, with the same options:
+While the host is off the block is gone, and somebody else may take the ground. Started again, it goes back to its place if that is free. Press Ctrl+C in the host terminal to stop it. Use the same `run` command to restart it. Keep the same account, checkout, folder, key, placement, network and storage options on every start. Restart at least every two weeks to renew the host’s 30-day certificate. A transferred key has its own expiry below.
+
+**Desktop login.** If the owner wants automatic startup, first stop the foreground host. Use a per-user LaunchAgent on macOS or a scheduled task at logon on Windows. Use the absolute path of Node (`command -v node` or `(Get-Command node.exe).Source`), the checkout as the working directory, and `apps/host/bin/mv-host.mjs run blocks/garden` with the original options as arguments. On Windows choose the owner's account, run only while logged in, and remove the task time limit. Do not enable elevated privileges or restart after another host takes over the identity. Start it once and verify with `status`.
+
+**Linux service.** Stop the foreground host first. Append the same `--near` or `--corner` option to `ExecStart` if you used one. Use a new unit name if `my-block` already exists.
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -167,7 +205,7 @@ systemctl --user enable --now my-block
 loginctl enable-linger                        # it also runs while nobody is logged in
 ```
 
-`journalctl --user -u my-block -f` shows what it says. After a `git pull`, run `(cd apps/web && pnpm install)` again, then `systemctl --user restart my-block`, and ask for `status`: a `to do` line says what the block has to follow, and `docs/versions.md` what an author changes for a new version of the contract. The service names Node by its full path, so write it again when Node was updated. For another size, change `block.json` and start the host again, then read `place` again: the block may have moved.
+Check `systemctl --user status my-block` and `node apps/host/bin/mv-host.mjs status blocks/garden` after startup. The service names Node by its full path. If that changes, update the unit and reload systemd. To resize a block, edit `block.json`, restart the host and check the new place.
 
 What the program keeps in its `store` is in a file beside the host's other data (`$XDG_DATA_HOME/metaverse`, or `--store <file>`), and outlasts restarts. A program's `fetch` reaches a paid API with a key the person keeps in a file of secrets (`--secrets <file>`), which the program never sees: FETCH in the contract says how.
 
@@ -175,24 +213,40 @@ What the program keeps in its `store` is in a file beside the host's other data 
 
 1. An SSH key, if this computer has none: `ssh-keygen -t ed25519`. They paste the public half, `~/.ssh/id_ed25519.pub`, where the provider asks for one, and tell you the server's address.
 2. A user for the block, so that it never runs as root: `ssh root@ADDRESS 'adduser --disabled-password --gecos "" block && mkdir -p ~block/.ssh && cp ~/.ssh/authorized_keys ~block/.ssh/ && chown -R block: ~block/.ssh && apt-get install -y git'`.
-3. As `ssh block@ADDRESS`: clone the repository there, then Get ready, Take the ground and the service above.
-4. Keep building here, and copy the folder after each change: `rsync -a --delete blocks/garden/ block@ADDRESS:REPO/blocks/garden/`. The host there reads it again by itself.
+3. Use `ssh block@ADDRESS` and follow **Get ready**, **Take the ground** and **Keep it running** there.
+4. Keep building here, and copy the folder after each change: `rsync -a blocks/garden/ block@ADDRESS:lobby/blocks/garden/`. The host there reads it again by itself.
 
 ### The key
 
 `~/.config/metaverse/host.key` is who the person is in this world: whoever has the file can take their block. The first run makes it. Have them keep a copy somewhere safe and share it with nobody; never print, paste or commit it. One key has one block: a second host with the same key takes the place of the first.
 
-A key file from the page (**Keep it online** on the Block page) makes the host the same person as in their browser. Put it there before the host first starts, at mode 600 in a folder at 700, copy the block's folder into `blocks/`, and start the host with `--corner` as the page's message says. The host waits while the page still holds the block, and takes it over within half a minute once they press **Take it down** there. Its certificate runs out after 90 days (`mv-host key` says when), and the host says so a week before: they press **A new key for your host** on the Block page, and you put the new file in place of the old one and start the host again.
+A key file from the page (**Keep it online** on the Block page) makes the host the same person as in their browser. If set, `$XDG_CONFIG_HOME` takes the place of `~/.config`. Transfer the downloaded file privately before the first start. On Linux and macOS set mode 600 in a directory at 700. On Windows the default path is `$HOME\.config\metaverse\host.key`. Use the file’s Security settings to restrict access to its owner, SYSTEM and Administrators. Keep the private control file in `%LOCALAPPDATA%\mv-host` out of Git too. Never overwrite an unrelated key. Confirm the file exists before running `node apps/host/bin/mv-host.mjs key`, which creates a new identity when the file is absent. Copy the block's folder into `blocks/` and start the host with `--corner` as the page's message says. The host waits while the page still holds the block, and takes it over within half a minute once they press **Take it down** there. Its certificate runs out after 90 days (`mv-host key` says when), and the host warns them a week before.
+
+**Renewing a key.** Have the owner press **A new key for your host** on the Block page. Save the new key privately alongside the current one with the same permissions. Confirm both files exist. Run `node apps/host/bin/mv-host.mjs key --key <path>` on each and compare the public `identity` lines. The device changes. If the identities differ, stop and check with the owner. Otherwise replace the old key, restart the existing host with the same settings and verify its location and new expiry.
+
+### Update a host
+
+Update when the owner asks. For a change to the block's program, simply save the files. For a host update use the same account and checkout. Substitute the actual service and folder below. Record `git rev-parse HEAD` and the current status first. Check `git status -sb` and verify the origin without sharing credentials. These commands assume a clean `stable` tracking `origin/stable` from the Lobby repository. Preserve local edits and resolve any mismatch with the owner. Back up the block, key, place and store privately before a migration.
+
+Run one command at a time and stop at the first failure. On Windows, stop the host before reinstalling packages because the running process can lock native libraries. Keep the recorded commit available for recovery.
+
+```sh
+git pull --ff-only
+pnpm install --frozen-lockfile --prod --filter 'mv-host...'
+node apps/host/bin/mv-host.mjs validate blocks/garden
+```
+
+Check `docs/versions.md` for required program changes. Once validation passes, restart with the original command or login job. For a Linux service run `systemctl --user restart my-block`. Check `node apps/host/bin/mv-host.mjs status blocks/garden` for the new release, live claim, place, loaded scene and any `to do` lines. Test a visit. If any step fails, leave a running host up and inspect its terminal or service logs. For rollback use a separate checkout of the recorded commit with its locked dependencies and the original block and startup options. Run only one copy with that key.
 
 ### When something is wrong
 
 | What you see | What it means |
 |---|---|
-| `the world file ... lists no node` | It is not the one of the clone: `git checkout world.json`. |
+| `the world file ... lists no node` | Check the configured world file and compare it to the release copy. Preserve any local settings. |
 | `status` says `not ready: no connection` | The node is off or cannot be reached. The host goes on trying, and the block's other node holds it meanwhile if `block` still ends with `live`. |
 | `held by    the second node only`, `the first node only` | The block hangs on one of its two nodes. Right after the list of nodes changed that settles in a minute. If the line stays, the block is lost when that node restarts: tell the person, and give it another place. |
 | `world-changed ...`, `node-lost ... removed`, `unwanted` or `older` | Nothing is wrong: the world's list of nodes changed, or a node is of an older version, and the host follows. |
-| `rejected: UnsupportedVersion` | Check both versions. Update older nodes to protocol 3 or later before starting this host. |
+| `rejected: UnsupportedVersion` | Check the node versions. Standalone hosting requires protocol 3 or later. If these are volunteer nodes, report the issue to their operators. |
 | `folder-failed ... FAILED while running` | The program threw. The line names the file and the line in it. |
 | `REFUSED after building (mesh-outside)` | Something is drawn outside the box. It says which shape, counted from 1, and how far. |
 | `to do ...` in `status` | The block is written for another version of the contract than the clone, or the world is newer than the clone. Do what the line says. Until then visitors may see an empty box. |

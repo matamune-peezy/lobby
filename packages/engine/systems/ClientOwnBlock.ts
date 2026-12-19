@@ -258,7 +258,8 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     const day = new Date(expires).toISOString().slice(0, 10);
     const text = [
       `# A key for a host of yours, made on ${location.host}. It acts as you until ${day}.`,
-      '# Keep it secret: whoever has it can take your block. It belongs at ~/.config/metaverse/host.key, at mode 600.',
+      '# Keep it secret. Whoever has it can take your block. The default path is ~/.config/metaverse/host.key.',
+      '# Use mode 600 on Linux and macOS or private NTFS permissions on Windows.',
       `device ${hex}`,
       `certificate ${btoa(base64)}`,
       '',

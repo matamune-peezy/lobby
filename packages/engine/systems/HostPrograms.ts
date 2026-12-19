@@ -296,7 +296,7 @@ export type Fetcher = (request: FetchRequest, signal: AbortSignal) => Promise<Fe
 
 /** What a world that runs host halves is told. */
 export interface HostProgramsOptions {
-  /** Makes the half's requests to the web: a host in Node is handed one, a tab none. A world that is handed none answers each with an error that says a host on Linux is needed. */
+  /** Only mv-host supplies a fetcher. A tab answers each request with an error. */
   fetcher?: Fetcher;
 
   /** Where the half's `store` is kept. A world that is handed none starts every half with an empty store and keeps nothing it writes. */
@@ -868,7 +868,7 @@ export class HostPrograms extends System<HostProgramsEvents> {
     const fetcher = this.#fetcher;
     if (!fetcher) {
       counted.failed += 1;
-      half()?.fetched(id, { error: 'fetch needs a block hosted on Linux (mv-host): this host makes no requests to the web' });
+      half()?.fetched(id, { error: 'fetch requires mv-host. This host makes no requests to the web.' });
       return;
     }
     const asking = new AbortController();
