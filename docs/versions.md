@@ -17,6 +17,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-18 | 1.2 | 3 | 1 | 1 | Standalone hosts use direct WebRTC for all visitor traffic. Update nodes and the page before switching hosts. Older pages can still visit browser-hosted blocks. The page has the Lobby icon and the title "Lobby \| The open metaverse". |
 | 2026-12-18 | 1.21 | 3 | 1 | 1 | The public Lobby skill guides block placement, transfers and key renewal. Standalone hosting adds experimental macOS and Windows support. My blocks saves multiple blocks in this browser, with one live at a time and ZIP backups before forgetting. The tab reads "lobby" and shared links say "lobby \| the spatial web". Existing hosts need no update. |
 | 2026-12-18 | 1.22 | 3 | 1 | 1 | The address follows your position and heading as you walk or turn. Copy link shares just the coordinates and heading. Reloading keeps your session options. |
+| 2026-12-18 | 1.3 | 4 | 1 | 1 | Nodes and standalone hosts can send Discord join and leave alerts. Visitors appear as guests unless they choose to share their signed name. Reconnecting within 30 seconds keeps the same visit. Update the page and one node for world alerts, and each standalone host that needs block alerts. Older nodes still work without alerts. |
 
 ## What an author changes
 
