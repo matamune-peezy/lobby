@@ -86,7 +86,7 @@
 //    packet this page had from their sender.
 // 12. Walls and doors. A program may have the walls and roof of its box stop the visitor from within as
 //    from without (`walls` of the world's numbers) and name up to `MAX_DOORS` doors (`DOOR`), each an
-//    opening in a wall on the ground that takes whoever walks into it from the street to a place inside.
+//    exit and an arrival. The nearest supplies the arrival from any side. A single spawn uses one record.
 //    The gate holds every door to its wall and every place to the box, and reports what it moved. A
 //    `leave` item asks the page to put the visitor out by a door. The PAGE keeps the walls, moves the
 //    visitor and lets them leave whenever they like: a program can never keep anybody in.
@@ -1013,8 +1013,8 @@ export type Item =
   | { k: 'world'; num: Record<string, number>; tone: Tone; fog: number[] | null; background: Rgb; envBackground: Rgb;
       backgroundNode: NodeTable | null; env: number; post: NodeTable | null; doors: number[] }
   /**
-   * The visitor is to leave the block (rule 12): by the door at `door` of the world's `doors`, or by the one they
-   * came in by if it is -1. It means something only while the visitor is inside, and only at a visitor.
+   * The visitor is to leave the block (rule 12): by the door at `door` of the world's `doors`, or at the point of
+   * entry if it is -1. It means something only while the visitor is inside, and only at a visitor.
    */
   | { k: 'leave'; door: number }
   /** Sound as samples: one Float32Array a channel (1 or 2), all of one length. `rate` 8,000 to 96,000. */

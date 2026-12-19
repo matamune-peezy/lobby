@@ -1,20 +1,25 @@
-// The doors of a block whose walls are solid: how near one somebody on the street walks into it, and
-// where somebody stands who leaves by one. Everything here is in the block's frame: metres, the origin in the
-// middle of the box's floor, the axes the world's. ../../systems/ClientInteriors moves the person by these.
-//
-// Somebody walks into a door when the point of their feet is no higher than DOOR_FEET, across the door's width,
-// and from just within its wall to their radius and DOOR_REACH out from it, pressed against the wall as they are:
-// that place is the door's trigger in ../../systems/ClientPhysics.
+// Enclosed blocks have a destination inside and a return point on the street.
+// Positions are in metres from the middle of the block's floor.
 
 import type { Door } from '../../sandbox/control';
 import type { Point } from '../world/boxes';
 
-/** How much farther than their radius from a door's wall the middle of somebody's body may be and still walk into it, in metres. A wall stops them at their radius. */
+// Allow eight centimetres of tolerance beyond body contact. The return
+// point stays well beyond that range even after a change of control.
 export const DOOR_REACH = 0.08;
-/** How far from a door's wall whoever leaves by it stands, in metres: farther than a door reaches, so that nobody walks straight back in. */
 export const DOOR_STEP = 1;
-/** How high somebody's feet may be off the ground and still walk into a door, in metres: a door stands on the ground. */
-export const DOOR_FEET = 0.5;
+const DOOR_FEET = 0.5;
+
+/** Use intent even when contact has brought the visitor to a standstill. A
+ * stationary visitor, a graze at a corner or a walk parallel to a wall cannot enter. */
+export function pressingWall(feet: Point, size: Point, requested: Point, radius: number): boolean {
+  if (feet.y > DOOR_FEET || feet.y < -DOOR_FEET) return false;
+  const x = Math.abs(feet.x) - size.x / 2;
+  const z = Math.abs(feet.z) - size.z / 2;
+  const reach = radius + DOOR_REACH;
+  return (x >= 0 && x <= reach && z <= 0 && Math.sign(feet.x) * requested.x < -0.05)
+    || (z >= 0 && z <= reach && x <= 0 && Math.sign(feet.z) * requested.z < -0.05);
+}
 
 /** Where somebody stands and which way they face, in the block's frame: `yaw` to the left of -Z. */
 export interface Spot {
@@ -43,7 +48,9 @@ export function nearestDoor(doors: readonly Door[], feet: Point, size: Point): n
   let nearest = -1;
   let best = Infinity;
   doors.forEach((door, k) => {
-    const { x, z } = outsideDoor(door, size);
+    const { axis, out } = WALLS[door.face];
+    const wall = out * size[axis] / 2;
+    const [x, z] = axis === 'x' ? [wall, door.at] : [door.at, wall];
     const far = Math.hypot(x - feet.x, z - feet.z);
     if (far < best) [nearest, best] = [k, far];
   });

@@ -11,8 +11,7 @@
 //                    inside is ready but whose solid things are not all cooked yet. It does not stop
 //                    whoever stands in it by the middle of their body: they go about in it and out, and not in again
 //   enclosed walls   the walls and the top of a block whose inside has them solid (`ClientInteriors.enclosed`),
-//                    thin and so solid from both sides, and in front of each of its doors a trigger
-//                    that the point of somebody's feet sets off (`door`)
+//                    thin and solid from both sides
 //   solid things     the drawn things of the insides that are held, ready or entered, that their programs have
 //                    solid (`Interior.solids`), at the block's place: a static triangle mesh each, which becomes
 //                    kinematic once it moves, and carries whoever stands on it by its motion and its belt (`carry`)
@@ -39,7 +38,6 @@ import * as THREE from 'three';
 import type PhysXModule from 'physx-js-webidl';
 import { System } from './System';
 import type { Interior, Solid } from './ClientInteriors';
-import type { Door } from '../sandbox/control';
 import { loadPhysX } from '../extras/physics/loadPhysX';
 import type { PhysX, PhysXRealm } from '../extras/physics/loadPhysX';
 import { MeshCache, decomposeAffine, trianglesOf } from '../extras/physics/cooking';
@@ -47,7 +45,6 @@ import type { AffineParts, MeshHold } from '../extras/physics/cooking';
 import { Layers, MEETS } from '../extras/physics/layers';
 import { outside } from '../extras/world/boxes';
 import type { Box } from '../extras/world/boxes';
-import { DOOR_FEET, DOOR_REACH } from '../extras/block/Doors';
 
 export { Layers };
 
@@ -72,8 +69,6 @@ export interface Body {
   readonly at: THREE.Vector3;
   /** How wide and how tall it is. */
   readonly geometry: Geometry;
-  /** The shape of the point of its feet, by its address: the doors' triggers are set off by it alone. */
-  readonly feet: number;
   /** PhysX has stepped by `delta` seconds. */
   settle(delta: number): void;
   /** The picture is `alpha` of the way from the last step to the next. */
@@ -90,12 +85,6 @@ const REACH_M = 0.1;
 
 /** How thick a wall or a face is, in metres: thin enough to be the side of the box, thick enough for PhysX. */
 const THIN = 0.002;
-
-/** How far from a door's wall the point of somebody's feet still sets it off from within, as ../extras/block/Doors has it, in metres. */
-const DOOR_INSIDE = 1e-3;
-
-/** How big the point of somebody's feet is, in metres. */
-export const FEET_RADIUS = 1e-3;
 
 /** What a PhysX filter shader returns, and the flags of a pair that it hands back. */
 const SUPPRESS = 1 << 1;
@@ -144,8 +133,6 @@ interface PlacedBlock {
   solid: string;
   facesActor: PhysXModule.PxRigidStatic | null;
   solidActor: PhysXModule.PxRigidStatic | null;
-  /** The doors of its enclosed walls, by the address of their trigger shapes. */
-  doors: Map<number, number>;
 }
 
 /**
@@ -169,10 +156,6 @@ export class ClientPhysics extends System {
   readonly #interiors = new Map<string, PlacedInterior>();
   /** Solid things by the address of their actor. */
   readonly #byActor = new Map<number, PlacedSolid>();
-  /** The doors whose triggers somebody's feet are in, by the address of the trigger: its block, and its number there. */
-  readonly #touched = new Map<number, { host: string; door: number; feet: number }>();
-  /** What PhysX said of triggers in the last step, carried out once it is done. */
-  #triggered: [trigger: number, other: number, on: boolean][] = [];
 
   // Scratch of the questions.
   #pose!: PhysXModule.PxTransform;
@@ -206,13 +189,6 @@ export class ClientPhysics extends System {
     desc.cpuDispatcher = dispatcher;
     const shader = this.#filterShader(P);
     P.setupPassThroughFilterShader(desc, shader as unknown as PhysXModule.PassThroughFilterShader);
-    const events = new P.PxSimulationEventCallbackImpl();
-    events.onContact = () => {};
-    events.onConstraintBreak = () => {};
-    events.onWake = () => {};
-    events.onSleep = () => {};
-    events.onTrigger = (pairs: unknown, count: number) => this.#heard(P, pairs as number, count);
-    desc.simulationEventCallback = events as unknown as PhysXModule.PxSimulationEventCallback;
     this.#scene = sdk.createScene(desc);
     P.destroy(desc);
     P.destroy(gravity);
@@ -236,7 +212,7 @@ export class ClientPhysics extends System {
     this.#rays = new P.PxRaycastResult();
     this.#overlaps = new P.PxOverlapResult();
     this.#owned.push(
-      ...[this.#pose, this.#vector, this.#direction, this.#query, this.#flags, this.#sweeps, this.#rays, this.#overlaps, events, shader, dispatcher].map((one) => ({ destroy: () => P.destroy(one) })),
+      ...[this.#pose, this.#vector, this.#direction, this.#query, this.#flags, this.#sweeps, this.#rays, this.#overlaps, shader, dispatcher].map((one) => ({ destroy: () => P.destroy(one) })),
     );
   }
 
@@ -269,23 +245,18 @@ export class ClientPhysics extends System {
 
   /**
    * A shape of `geometry` of `layer`, which meets the layers that layer meets (../extras/physics/layers): one that
-   * questions meet and that stops what it meets, a trigger, or one that questions alone meet. Whoever attaches it
+   * stops bodies, answers queries, or does both. Whoever attaches it
    * to an actor releases it then: the actor keeps its own reference.
    */
-  shape(geometry: PhysXModule.PxGeometry, layer: number, kind: 'solid' | 'trigger' | 'query' | 'simulation' = 'solid'): PhysXModule.PxShape {
+  shape(geometry: PhysXModule.PxGeometry, layer: number, kind: 'solid' | 'query' | 'simulation' = 'solid'): PhysXModule.PxShape {
     const { P, sdk } = this.realm;
-    const bits =
-      kind === 'trigger'
-        ? P.PxShapeFlagEnum.eTRIGGER_SHAPE
-        : kind === 'query'
-          ? P.PxShapeFlagEnum.eSCENE_QUERY_SHAPE
-          : kind === 'simulation'
-            ? P.PxShapeFlagEnum.eSIMULATION_SHAPE
-            : P.PxShapeFlagEnum.eSCENE_QUERY_SHAPE | P.PxShapeFlagEnum.eSIMULATION_SHAPE;
+    const bits = kind === 'query' ? P.PxShapeFlagEnum.eSCENE_QUERY_SHAPE
+      : kind === 'simulation' ? P.PxShapeFlagEnum.eSIMULATION_SHAPE
+      : P.PxShapeFlagEnum.eSCENE_QUERY_SHAPE | P.PxShapeFlagEnum.eSIMULATION_SHAPE;
     const flags = new P.PxShapeFlags(bits);
     const shape = sdk.createShape(geometry, this.#material, true, flags);
     P.destroy(flags);
-    this.#filter(shape, layer, kind === 'trigger');
+    this.#filter(shape, layer);
     return shape;
   }
 
@@ -386,21 +357,6 @@ export class ClientPhysics extends System {
     return by.copy(point).applyMatrix4(last.invert()).applyMatrix4(now).sub(point);
   }
 
-  /** The door of the block `host` hosts whose trigger somebody's feet are in, by its number, or -1. */
-  door(host: string): number {
-    let found = -1;
-    for (const one of this.#touched.values()) if (one.host === host && (found < 0 || one.door < found)) found = one.door;
-    return found;
-  }
-
-  /**
-   * The body was moved clear of the doorway. If it becomes kinematic before the next step,
-   * PhysX may never report that its feet left the trigger.
-   */
-  clearDoors(body: Body): void {
-    for (const [trigger, touch] of this.#touched) if (touch.feet === body.feet) this.#touched.delete(trigger);
-  }
-
   /** Whether every solid thing of the inside of this host's block is in the world, which nobody enters before. True for a block whose inside is not held. */
   cooked(host: string): boolean {
     const interior = this.world.interiors.of(host);
@@ -417,7 +373,7 @@ export class ClientPhysics extends System {
     this.#moveSolids();
   }
 
-  /** One step of the world: PhysX steps, and the bodies and the doors hear what became of it. */
+  /** One step of the world: PhysX steps, and the bodies hear what became of it. */
   override fixedUpdate(delta: number): void {
     if (!this.#realm) return;
     this.#scene.simulate(delta);
@@ -430,9 +386,6 @@ export class ClientPhysics extends System {
       one.target = null;
     }
     for (const body of this.#bodies) body.settle(delta);
-    const triggered = this.#triggered;
-    this.#triggered = [];
-    for (const [trigger, other, on] of triggered) this.#trigger(trigger, other, on);
   }
 
   /** Puts the bodies where the picture has them: between their last two steps. */
@@ -494,53 +447,28 @@ export class ClientPhysics extends System {
     }
   }
 
-  /** What PhysX said of a trigger and a shape that began or stopped touching. */
-  #heard(P: PhysX, pairs: number, count: number): void {
-    const first = P.wrapPointer(pairs, P.PxTriggerPair);
-    for (let k = 0; k < count; k += 1) {
-      const pair = P.NativeArrayHelpers.prototype.getTriggerPairAt(first, k);
-      const removed = pair.flags.isSet(P.PxTriggerPairFlagEnum.eREMOVED_SHAPE_TRIGGER) || pair.flags.isSet(P.PxTriggerPairFlagEnum.eREMOVED_SHAPE_OTHER);
-      if (removed) continue;
-      const on = pair.status === P.PxPairFlagEnum.eNOTIFY_TOUCH_FOUND;
-      if (!on && pair.status !== P.PxPairFlagEnum.eNOTIFY_TOUCH_LOST) continue;
-      // Carried out once PhysX is done: nothing is changed in the world from within its step.
-      this.#triggered.push([P.getPointer(pair.triggerShape), P.getPointer(pair.otherShape), on]);
-    }
-  }
-
-  /** A trigger and a shape began (`on`) or stopped touching. Doors are set off by the point of a body's feet alone. */
-  #trigger(trigger: number, other: number, on: boolean): void {
-    if (![...this.#bodies].some(({ feet }) => feet === other)) return;
-    if (!on) return void this.#touched.delete(trigger);
-    for (const [host, block] of this.#blocks) {
-      const door = block.doors.get(trigger);
-      if (door !== undefined) this.#touched.set(trigger, { host, door, feet: other });
-    }
-  }
-
   /**
    * The filter shader of the scene: two shapes touch if each is of a layer the other meets (the words of their
-   * filter data: what it is, what it meets, and whether it is a trigger). PhysX asks it when two shapes first come
+   * filter data: what it is and what it meets). PhysX asks it when two shapes first come
    * near each other, not in every step.
    */
   #filterShader(P: PhysX): PhysXModule.PassThroughFilterShaderImpl {
     const shader = new P.PassThroughFilterShaderImpl();
     const contact = P.PxPairFlagEnum.eSOLVE_CONTACT | P.PxPairFlagEnum.eDETECT_DISCRETE_CONTACT;
-    const trigger = P.PxPairFlagEnum.eNOTIFY_TOUCH_FOUND | P.PxPairFlagEnum.eNOTIFY_TOUCH_LOST | P.PxPairFlagEnum.eDETECT_DISCRETE_CONTACT;
     let out: PhysXModule.PassThroughFilterShader | undefined;
-    shader.filterShader = (_a0: number, is0: number, meets0: number, trigger0: number, _w03: number, _a1: number, is1: number, meets1: number, trigger1: number) => {
+    shader.filterShader = (_a0: number, is0: number, meets0: number, _w02: number, _w03: number, _a1: number, is1: number, meets1: number) => {
       if ((is0 & meets1) === 0 || (is1 & meets0) === 0) return SUPPRESS;
       out ??= P.wrapPointer(P.getPointer(shader), P.PassThroughFilterShader);
-      out.outputPairFlags = trigger0 || trigger1 ? trigger : contact;
+      out.outputPairFlags = contact;
       return 0;
     };
     return shader;
   }
 
   /** Gives `shape` the filter data of `layer`, for questions and for the step. */
-  #filter(shape: PhysXModule.PxShape, layer: number, trigger = false): void {
+  #filter(shape: PhysXModule.PxShape, layer: number): void {
     const { P } = this.realm;
-    const data = new P.PxFilterData(layer, MEETS[layer] ?? 0, trigger ? 1 : 0, 0);
+    const data = new P.PxFilterData(layer, MEETS[layer] ?? 0, 0, 0);
     shape.setQueryFilterData(data);
     shape.setSimulationFilterData(data);
     P.destroy(data);
@@ -578,10 +506,9 @@ export class ClientPhysics extends System {
   }
 
   /** A static actor at `center` with a box of `half` sides of `layer` for each of `boxes`, put in the scene. */
-  #boxes(boxes: { center: THREE.Vector3; half: THREE.Vector3; layer: number; kind: 'solid' | 'trigger' | 'query' }[]): { actor: PhysXModule.PxRigidStatic; shapes: number[] } {
+  #boxes(boxes: { center: THREE.Vector3; half: THREE.Vector3; layer: number; kind: 'solid' | 'query' }[]): PhysXModule.PxRigidStatic {
     const { P, sdk } = this.realm;
     const actor = sdk.createRigidStatic(this.#place(new THREE.Vector3(), new THREE.Quaternion()));
-    const shapes: number[] = [];
     for (const { center, half, layer, kind } of boxes) {
       const geometry = new P.PxBoxGeometry(half.x, half.y, half.z);
       const shape = this.shape(geometry, layer, kind);
@@ -590,11 +517,10 @@ export class ClientPhysics extends System {
       shape.setLocalPose(this.#place(center, new THREE.Quaternion(), local));
       P.destroy(local);
       actor.attachShape(shape);
-      shapes.push(P.getPointer(shape));
       shape.release();
     }
     this.#scene.addActor(actor);
-    return { actor, shapes };
+    return actor;
   }
 
   /** The five thin sides of a box, its walls and its top, of `layer`. */
@@ -611,31 +537,11 @@ export class ClientPhysics extends System {
     ].map((one) => ({ ...one, layer, kind }));
   }
 
-  /**
-   * The trigger in front of each door, in the world: the place the point of somebody's feet is in exactly when
-   * ../extras/block/Doors says they walk into it, from just within the wall to a body and DOOR_REACH out,
-   * across the door's width, and from under the ground to DOOR_FEET.
-   */
-  #doorTriggers({ min, size }: Box, doors: readonly Door[], radius: number): { center: THREE.Vector3; half: THREE.Vector3; layer: number; kind: 'trigger' }[] {
-    const middle = { x: min.x + size.x / 2, z: min.z + size.z / 2 };
-    const deep = radius + DOOR_REACH + DOOR_INSIDE;
-    const [low, high] = [-1, DOOR_FEET];
-    return doors.map(({ face, at, width }) => {
-      const axis = face < 2 ? 'x' : 'z';
-      const out = face % 2 === 0 ? 1 : -1;
-      const along = out * (size[axis] / 2 - DOOR_INSIDE + deep / 2);
-      const center = axis === 'x' ? new THREE.Vector3(middle.x + along, (low + high) / 2, middle.z + at) : new THREE.Vector3(middle.x + at, (low + high) / 2, middle.z + along);
-      const half = axis === 'x' ? new THREE.Vector3(deep / 2, (high - low) / 2, width / 2) : new THREE.Vector3(width / 2, (high - low) / 2, deep / 2);
-      return { center, half, layer: Layers.door, kind: 'trigger' as const };
-    });
-  }
-
   /** Makes again what of the blocks nearby has changed, and takes away what of those that went is left. */
   #syncBlocks(): void {
     const { entities, interiors, programs } = this.world;
     const seen = new Set<string>();
     const bodies = [...this.#bodies];
-    const radius = bodies[0]?.geometry.radius ?? 0.3;
     for (const block of entities.blocks.values()) {
       seen.add(block.host);
       const box = interiors.box(block);
@@ -644,43 +550,29 @@ export class ClientPhysics extends System {
       const closed = !enclosed && near && (programs.closed(block) !== null || (interiors.state(block.host) === 'ready' && !this.cooked(block.host)));
       // Whoever is in it by the middle of their body when it closes is not stopped by it: they walk out, and not in again.
       const stops = closed && !bodies.some(({ at, geometry }) => outside(at, geometry.height, block) < 0);
-      const doors = enclosed ? this.#doorsOf(block.host) : [];
       const faces = `${box.min.x},${box.min.z},${box.size.x},${box.size.y},${box.size.z}`;
-      const solid = enclosed ? `walls ${block.size.y} ${JSON.stringify(doors.map(({ face, at, width }) => [face, at, width]))}` : stops ? `box ${block.size.y}` : '';
+      const solid = enclosed ? `walls ${block.size.y}` : stops ? `box ${block.size.y}` : '';
       let placed = this.#blocks.get(block.host);
       if (placed && placed.faces !== faces) {
         this.#dropBlock(block.host);
         placed = undefined;
       }
       if (!placed) {
-        placed = { faces, solid: '', facesActor: this.#boxes(this.#sides(box, Layers.block, 'query')).actor, solidActor: null, doors: new Map() };
+        placed = { faces, solid: '', facesActor: this.#boxes(this.#sides(box, Layers.block, 'query')), solidActor: null };
         this.#blocks.set(block.host, placed);
       }
       if (placed.solid === solid) continue;
       this.#dropSolid(placed);
       placed.solid = solid;
       if (enclosed) {
-        const walls = this.#sides(block, Layers.environment, 'solid');
-        const triggers = this.#doorTriggers(block, doors, radius);
-        const { actor, shapes } = this.#boxes([...walls, ...triggers]);
-        placed.solidActor = actor;
-        triggers.forEach((_, k) => placed.doors.set(shapes[walls.length + k], k));
+        placed.solidActor = this.#boxes(this.#sides(block, Layers.environment, 'solid'));
       } else if (stops) {
         const { min, size } = block;
         const center = new THREE.Vector3(min.x + size.x / 2, size.y / 2, min.z + size.z / 2);
-        placed.solidActor = this.#boxes([{ center, half: new THREE.Vector3(size.x / 2, size.y / 2, size.z / 2), layer: Layers.environment, kind: 'solid' }]).actor;
+        placed.solidActor = this.#boxes([{ center, half: new THREE.Vector3(size.x / 2, size.y / 2, size.z / 2), layer: Layers.environment, kind: 'solid' }]);
       }
     }
     for (const host of [...this.#blocks.keys()]) if (!seen.has(host)) this.#dropBlock(host);
-  }
-
-  /** The doors of the inside of this host's block, as its program names them: none from one that is broken. */
-  #doorsOf(host: string): readonly Door[] {
-    try {
-      return this.world.interiors.of(host)?.doors ?? [];
-    } catch {
-      return [];
-    }
   }
 
   #dropSolid(placed: PlacedBlock): void {
@@ -688,8 +580,7 @@ export class ClientPhysics extends System {
       this.#scene.removeActor(placed.solidActor);
       placed.solidActor.release();
     }
-    for (const trigger of placed.doors.keys()) this.#touched.delete(trigger);
-    placed.doors.clear();
+
     placed.solidActor = null;
     placed.solid = '';
   }

@@ -212,7 +212,7 @@ self.__mv_mv = function (THREE, deps) {
        * MeshBasicMaterial, or null), environmentIntensity, environmentBlur, toneMapping, exposure,
        * shadows, people, fly, post { bloom { strength, radius, threshold }, vignette, grain, output },
        * compute (an array of compute steps, run in order before every picture; null or [] for none),
-       * walls ('solid' or 'open') and doors (see doorsOf).
+       * walls ('solid' or 'open'), spawn with optional yaw, or named doors.
        */
       set(settings) {
         if (settings === null || typeof settings !== 'object') throw new TypeError('world.set takes an object of settings');
@@ -220,19 +220,31 @@ self.__mv_mv = function (THREE, deps) {
           throw new TypeError('world.set({ compute }) takes an array of compute steps, each Fn(() => { ... })().compute(count)');
         }
         if ('walls' in settings && settings.walls !== 'solid' && settings.walls !== 'open') throw new TypeError("world.set({ walls }) takes 'solid' or 'open'");
-        const doors = 'doors' in settings ? doorsOf(settings.doors) : undefined;
+        if ('spawn' in settings && 'doors' in settings) throw new TypeError('world.set takes spawn or doors, choose one');
+        if ('yaw' in settings && !('spawn' in settings)) throw new TypeError('world.set needs spawn with yaw');
+        let doors;
+        if ('spawn' in settings) {
+          const { spawn, yaw = 0 } = settings;
+          if (spawn !== null && (!Array.isArray(spawn) || spawn.length !== 3 || !Number.isFinite(spawn[0]) || !Number.isFinite(spawn[1]) || !Number.isFinite(spawn[2]))) {
+            throw new TypeError('world.set needs spawn: [x, y, z] or null');
+          }
+          if (!Number.isFinite(yaw)) throw new TypeError('world.set needs a finite yaw');
+          // One unnamed destination uses the same checked record as a legacy arrival.
+          doors = spawn === null ? [] : [{ face: 2, at: 0, width: 1.6, height: 2.4, arrive: [...spawn], yaw }];
+        } else if ('doors' in settings) doors = doorsOf(settings.doors);
         if (host) return;
+        if (doors) state.world.doors = doors;
         for (const key of Object.keys(settings)) {
           if (key === 'post') state.world.post = settings.post === null ? {} : { ...(state.world.post || {}), ...settings.post };
-          else if (key === 'doors') state.world.doors = doors;
+          else if (key === 'doors' || key === 'spawn' || key === 'yaw') continue;
           else state.world[key] = settings[key];
           if (key === 'environment') state.envVersion++;
         }
       },
 
       /**
-       * Puts the visitor out of the block by the door named, or by the one they came in by, standing on the
-       * street in front of it. It does something only while the visitor is inside, and nothing at the host.
+       * Returns the visitor to the street at their entry point or a named exit.
+       * It does something only while the visitor is inside, and nothing at the host.
        */
       leave(name) {
         let door = -1;

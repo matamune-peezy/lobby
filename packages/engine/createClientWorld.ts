@@ -16,6 +16,7 @@ import { ClientCrowdBench } from './systems/ClientCrowdBench';
 import { ClientEntities } from './systems/ClientEntities';
 import { ClientFollows } from './systems/ClientFollows';
 import { ClientGraphics } from './systems/ClientGraphics';
+import { ClientEntry } from './systems/ClientEntry';
 import { ClientHud } from './systems/ClientHud';
 import { ClientInteriors } from './systems/ClientInteriors';
 import { Network } from './systems/Network';
@@ -82,13 +83,15 @@ import { ClientVoice } from './systems/ClientVoice';
  *     `interiors` has it do in its `postLateUpdate`, so its place among the others is of no matter but for its spares;
  *     `crowdBench`, which only a page opened with `?crowd=` has do anything, makes up people for it to draw and
  *     measures how long that takes;
- *   * `interiors` is last, so that it draws an interior after everything else of the tick is done.
+ *   * `interiors` is last to draw in postLateUpdate. In commit, `entry` follows `graphics` so the
+ *     transition can cover the street and fade out over the first frames inside.
  */
 export function createClientWorld(): World {
   const world = new World();
   world.register('hud', ClientHud);
   world.register('graphics', ClientGraphics);
   world.register('stage', ClientStage);
+  world.register('entry', ClientEntry);
   world.register('panels', ClientPanels);
   world.register('network', Network);
   world.register('physics', ClientPhysics);

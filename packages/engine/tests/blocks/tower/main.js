@@ -1,7 +1,6 @@
-// The tower: an enclosed block (WALLS AND DOORS in the contract). Its walls and roof are solid. Each of its four
-// walls has a door on the ground, which takes whoever walks into it up to the lounge at the top; a lift in the
-// middle of the lounge takes them back down and out by the door they came in by. It is the example of a block
-// you go into and out of by its doors: copy from it.
+// An enclosed tower. Press into any wall to reach the lounge at the top.
+// The nearest of four named doors chooses the arrival. The lift in the
+// middle of the lounge returns visitors to their starting point outside.
 //
 // The lounge is drawn where the outside has it, 9.2 m up, and what is drawn is solid: its floor holds
 // whoever a door puts a few centimetres above it, and stairs of 25 cm along the west wall lead up to a gallery
@@ -218,7 +217,7 @@ export function enter() {
   waited = 0;
 }
 
-// Standing in the lift for a moment takes the visitor down and out, by the door they came in by.
+// Standing in the lift for a moment takes the visitor down and out, where they came in.
 export function frame(f) {
   if (world.isHost) return;
   const [x, y, z] = f.me.position;

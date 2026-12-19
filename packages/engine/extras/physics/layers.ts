@@ -9,10 +9,6 @@ export const Layers = {
   block: 2,
   /** A person's body. No question meets it unless it names it. */
   player: 4,
-  /** The door of an enclosed block, which nothing stops at and only somebody's feet set off. */
-  door: 8,
-  /** The point of a person's feet, which meets doors and nothing else. */
-  feet: 16,
 } as const;
 
 /** What a shape of each layer meets. */
@@ -20,6 +16,4 @@ export const MEETS: Record<number, number> = {
   [Layers.environment]: Layers.player,
   [Layers.block]: 0,
   [Layers.player]: Layers.environment,
-  [Layers.door]: Layers.feet,
-  [Layers.feet]: Layers.door,
 };

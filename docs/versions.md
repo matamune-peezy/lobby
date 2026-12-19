@@ -26,7 +26,9 @@ For a coding agent whose block was written for an older version of the contract:
 
 Each release that raises `PROGRAM_API` adds its part here, newest first, under a heading `### Release R, version N: what changed`.
 
-### Upcoming release, version 2 — exterior size
+### Upcoming release, version 2 — exterior size and entry from any side
+
+Visitors can walk into any side of an enclosed block at ground level. Existing `doors` need no edits. The closest one supplies the arrival position and facing. The tablet and `world.leave()` return the visitor to the side and spot where they entered. Use `world.leave(name)` to send them to a specific exit. If your program used door width or placement to control entry, handle that inside the block. For a single arrival you can replace `doors` with `spawn: [x, y, z]` and optional `yaw`. Only use this shorthand with API 2 clients. A solid block with no destination stays closed.
 
 The host checks the compressed size of the full exterior before publishing a block or a change. The maximum is 2,048 bytes, including for programs marked version 1. Blocks without an exterior still work. Check the Block panel, `block-status.txt` or `mv-host validate` for the measured size. If the drawing is too large, simplify the outside, repeat dimensions and colours where possible, and measure again. The last working version stays live after a rejected edit. Once the block passes, set `"api"` to 2 and check it again.
 

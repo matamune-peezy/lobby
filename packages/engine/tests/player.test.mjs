@@ -756,17 +756,12 @@ async function walled(arrive = [-2, 0, -2]) {
   return { ...one, box, inside };
 }
 
-test('a block whose walls are solid is gone into by its door alone, and its walls and roof hold whoever is in it', async () => {
+test('entering away from the door keeps its arrival and the walls and roof hold whoever is inside', async () => {
   const one = await walled();
   const { world, body, down, up, run, inside } = one;
-  // Beside the door its wall stops them as a closed block's does.
+  // Four metres away from the doorway, on the same wall.
   body.reset(at(-2, 0, -8));
   down('KeyW');
-  run(1);
-  near(body.position.z, -11.7, MM, 'at the wall');
-  assert.deepEqual([world.graphics.covered, inside.entered], [false, 0]);
-  // In front of the door they are put where it leads, facing as it says, and are inside.
-  body.reset(at(2, 0, -8));
   run(1);
   assert.equal(inside.entered, 1);
   assert.equal(world.graphics.covered, true);
@@ -790,23 +785,32 @@ test('a block whose walls are solid is gone into by its door alone, and its wall
   assert.deepEqual([world.graphics.covered, inside.entered], [true, 1]);
 });
 
-test('whoever is behind solid walls goes out by a door when the program asks, by the tablet, or when the program fails', async () => {
-  const { world, body, run, inside } = await walled();
+test('unnamed exits, the tablet and failures return the visitor to the side they entered', async () => {
+  const { world, player, body, run, inside, down, up } = await walled();
   const goIn = () => {
-    body.reset(at(2, 0, -11.7));
+    body.reset(at(-4.3, 0, -15));
+    player.face(-Math.PI / 2, 0);
+    down('KeyW');
     run(0.1);
+    up('KeyW');
     assert.equal(world.graphics.covered, true);
   };
   const outFront = (said) => {
-    near(body.position.x, 2, 1e-6, `${said}: along the wall`);
-    near(body.position.z, -11, 1e-6, `${said}: a step in front of it`);
-    near(body.yaw, Math.PI, 1e-6, `${said}: facing away`);
+    near(body.position.x, -5, MM, said);
+    near(body.position.z, -15, MM, said);
+    near(body.yaw, Math.PI / 2, MM, said);
     assert.deepEqual([world.graphics.covered, world.interiors.walled, world.interiors.steering], [false, false, false], said);
   };
   goIn();
   inside.leaves = -1;
   run(0.1);
   outFront('asked by the program');
+  goIn();
+  inside.leaves = 0;
+  run(0.1);
+  near(body.position.x, 2, MM, 'the named exit');
+  near(body.position.z, -11, MM, 'a step outside');
+  near(body.yaw, Math.PI, MM, 'facing away from the named exit');
   // The tablet's way out takes them also while the program holds them.
   goIn();
   inside.asks = { player: { position: [0, 0, 0], yaw: 0 }, view: { position: [0, 2, 0], rotation: [0, 0, 0, 1], fov: 60 } };
@@ -837,7 +841,9 @@ for (const exit of ['program', 'tablet']) {
     // Two pictures per physics step. The first shows the arrival, the next gives the program control.
     const frames = { rate: 100 };
     body.reset(at(2, 0, -11.7));
+    down('KeyW');
     run(0.5, frames);
+    up('KeyW');
     assert.equal(world.interiors.steering, true);
     if (exit === 'program') inside.leaves = 0;
     else assert.equal(world.interiors.leave(), true);
@@ -855,11 +861,27 @@ for (const exit of ['program', 'tablet']) {
 }
 
 test('a program that holds its visitor behind solid walls cannot stand them past one', async () => {
-  const { world, body, run, inside } = await walled();
+  const { world, body, run, inside, down, up } = await walled();
   body.reset(at(2, 0, -11.7));
+  down('KeyW');
   run(0.1);
+  up('KeyW');
   inside.asks = { player: { position: [0, 0, 4.4], yaw: 0 }, view: { position: [0, 2, 0], rotation: [0, 0, 0, 1], fov: 60 } };
   run(0.2);
   near(body.position.z, -12, 1e-6, 'at the wall and no farther');
   assert.deepEqual([world.interiors.steering, world.graphics.covered], [true, true]);
+});
+
+test('standing still, passing along the wall or pressing into a sealed block leaves the visitor outside', async () => {
+  const { world, body, run, inside, down, up } = await walled();
+  body.reset(at(2, 0, -11.7));
+  run(0.2);
+  down('KeyA');
+  run(0.3);
+  up('KeyA');
+  inside.doors = [];
+  down('KeyW');
+  run(0.5);
+  assert.equal(inside.entered, 0);
+  assert.equal(world.interiors.waitingAtWall, false);
 });

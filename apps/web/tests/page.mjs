@@ -132,10 +132,12 @@
 //             place and somebody in it is closed and says that it is full, and lets the next one in once the
 //             first has gone. The sample, which has no inside, is open, and so is everything with
 //             `?safemode`. With WebGL 2 there is no inside.
+//   spawn     A solid room with one arrival point. Releasing forward cancels the transition. Pressing again
+//             takes the visitor to the spawn facing as requested.
 //   enclosed  A block whose walls are solid (the tower, packages/engine/tests/blocks/tower, served by a real host).
-//             Its wall stops whoever walks at it beside its door, also once its inside is ready. Walked into, the door puts them in the lounge,
+//             Pressing into the wall beside a door takes them to the nearest arrival,
 //             with a blink of the screen, on its floor 9.2 m up, and the walls inside stop them. Standing in the
-//             lift puts them out in front of the door, and so does the tablet's Leave block, which only shows while
+//             lift puts them back at their entry point, and so does the tablet's Leave block, which only shows while
 //             they are inside.
 //   closed    A block whose program fails lets nobody in who comes at it as fast as anybody goes: from each of
 //             its sides, flying down on it, flying at it aslant and falling on it from 60 m. They stand on it
@@ -2836,8 +2838,11 @@ async function wall(browser, node) {
   await page.keyboard.down('KeyD');
   await until(page, 'the person does not slide along the wall', (x) => window.mv.world.rig.position.x - [...window.mv.entities.blocks.values()][0].min.x > x, pressed.x + 2);
   await page.keyboard.up('KeyD');
+  await until(page, 'pressing into a loading wall did not start the transition', () => window.mv.interiors.waitingAtWall);
   await holds(page, 300, 'the block was still loading');
+  if (shots) await page.screenshot({ path: join(shots, 'wall-transition.png') });
   await entered(page, 'the wall did not open by itself');
+  check(!await page.evaluate(() => window.mv.interiors.waitingAtWall), 'the transition stayed on inside');
   await page.keyboard.up('KeyW');
   const first = await page.evaluate(() => window.walked);
   check(first.early === 0, `the person was in the box in ${first.early} of ${first.frames} frames before its inside was ready`);
@@ -2905,7 +2910,33 @@ async function wall(browser, node) {
   return `stopped at 21.6 m/s, slid, let in with the key down, and in the box in none of ${first.frames} and ${second.frames} frames before its inside was ready; said: ${[...new Set(first.says)].filter(Boolean).join(' | ')}; failed around the visitor and walked out of; a new version came up around them; full until a place was given up; open without an inside and with safemode`;
 }
 
-/** A block whose walls are solid is gone into by its door and left by its lift or the tablet. */
+async function spawnPoint(browser, node) {
+  const host = startHostOf(node, resolve(here, 'runtime/programs/door'), '29,29');
+  const file = join(host.dir, 'main.js');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('  if (world.isHost)', `  world.set({ walls: 'solid', spawn: [2, 0, 1], yaw: Math.PI / 2 });
+  if (world.isHost)`));
+  const { page, errors } = await openPage(browser, node);
+  if ((await page.evaluate(() => window.mv.world.backend)) !== 'webgpu') return 'skipped without WebGPU';
+  await standBefore(page, 3, 2);
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => window.mv.interiors.waitingAtWall, null, { timeout: WAIT_MS });
+  await page.keyboard.up('KeyW');
+  await page.waitForFunction(() => !window.mv.interiors.waitingAtWall);
+  await page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'ready', null, { timeout: WAIT_MS });
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'entered');
+  await page.keyboard.up('KeyW');
+  const got = await page.evaluate(() => {
+    const [block] = window.mv.entities.blocks.values();
+    const { x, z } = window.mv.world.rig.position;
+    return [x - block.min.x, z - block.min.z, window.mv.player.body.yaw];
+  });
+  check(got[0] > 5 && got[0] <= 6.01 && Math.abs(got[1] - 5) < 0.01 && Math.abs(got[2] - Math.PI / 2) < 0.01, `unexpected spawn ${got}`);
+  check(errors.length === 0, `the page threw: ${errors.join('; ')}`);
+  return 'released forward, waited at the wall, then pressed again and arrived at the spawn facing as requested';
+}
+
+/** A block whose walls are solid is entered beside a door and left by its lift or the tablet. */
 async function enclosed(browser, node) {
   const BODY = 0.3; // packages/engine/extras/world/PlayerBody.ts
   const LOUNGE = 9.2; // the top of the lounge's floor in the tower's main.js
@@ -2924,15 +2955,8 @@ async function enclosed(browser, node) {
   });
   const state = () => page.evaluate(() => window.mv.interiors.list()[0]?.state);
 
-  // Beside the door the wall stops them, and goes on doing so once the inside is ready.
+  // Three metres off the middle of the front wall, outside the old doorway.
   await standBefore(page, 6, 2);
-  await page.keyboard.down('KeyW');
-  await until('the inside did not get ready at the wall', () => window.mv.interiors.list()[0]?.state === 'ready');
-  await page.waitForTimeout(1000);
-  const beside = await stands();
-  check(Math.abs(beside.z - 5 - BODY) < 3e-3 && !beside.inside, `beside the door the wall did not stop them: ${JSON.stringify(beside)}`);
-
-  // In front of the door they are put in the lounge, at the place it leads to.
   const blinks = await page.evaluate(() => {
     const blink = document.getElementById('blink');
     window.blinked = 0;
@@ -2940,11 +2964,8 @@ async function enclosed(browser, node) {
     return blink !== null;
   });
   check(blinks, 'the page has no blink');
-  await page.evaluate(() => {
-    const [block] = window.mv.entities.blocks.values();
-    window.mv.world.rig.position.x = block.min.x + block.size.x / 2;
-  });
-  await until('the door did not let them in', () => window.mv.interiors.list()[0]?.state === 'entered');
+  await page.keyboard.down('KeyW');
+  await until('the wall did not let them in beside the door', () => window.mv.interiors.list()[0]?.state === 'entered');
   await page.keyboard.up('KeyW');
   // On the lounge's floor, which is solid, 9.2 m up: the door puts them a little above it, and they come down onto it.
   await until('they did not come down onto the lounge', (floor) => window.mv.player.body.grounded && Math.abs(window.mv.world.rig.position.y - floor) < 1e-3, LOUNGE);
@@ -2961,7 +2982,7 @@ async function enclosed(browser, node) {
   await page.keyboard.up('KeyW');
   await until('the lift did not take them out', () => window.mv.interiors.list()[0]?.state === 'ready');
   const out = await stands();
-  check(Math.abs(out.x) < 0.5 && out.z > 5 + 0.8 && out.z < 5 + 3 && !out.inside && !out.walled, `the lift put them somewhere else than before the door: ${JSON.stringify(out)}`);
+  check(Math.abs(out.x + 3) < 0.05 && out.z > 5 + 0.8 && out.z < 5 + 3 && !out.inside && !out.walled, `the lift did not return them to the entry point: ${JSON.stringify(out)}`);
   check(await page.isHidden('#leave-block'), 'the tablet offers to leave a block they are not in');
 
   // In again, and out by the tablet.
@@ -2988,7 +3009,7 @@ async function enclosed(browser, node) {
   check(!(await page.evaluate(() => document.getElementById('holder').open)), 'the tablet stayed open');
   check(await state() === 'ready', 'the inside went');
   check(errors.length === 0, `the page threw: ${errors.join('; ')}`);
-  return 'stopped beside the door, let in by it to the lounge with a blink, held by the walls inside, and put out in front of the door by the lift and by the tablet';
+  return 'entered beside a door, arrived in the lounge, held by the walls inside, and returned to the entry point by the lift and by the tablet';
 }
 
 /** Nobody gets into a closed block, however fast they come at it. */
@@ -3582,7 +3603,7 @@ async function recovery(browser, node) {
   return 'safe mode and clear preserved position, node and identity';
 }
 
-const cases = { avenues, auras, skyline, neighbourhood, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, enclosed, closed, start, address, world };
+const cases = { avenues, auras, skyline, neighbourhood, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, spawn: spawnPoint, enclosed, closed, start, address, world };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {

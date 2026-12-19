@@ -1,12 +1,11 @@
-// The doors of a block whose walls are solid: where whoever leaves stands (../extras/block/Doors.ts; which one
-// somebody walks into is the page's PhysX world's, in ./physics.test.mjs), and what the gate (../sandbox/checks.ts) lets through of the doors and of leaving
+// Entering and leaving an enclosed block (../extras/block/Doors.ts), and what the gate accepts
 // (rule 12 of ../sandbox/wire.ts). Run it with `node --test packages/engine/tests/doors.test.mjs`.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './resolve-ts.mjs';
 
-const { DOOR_REACH, DOOR_STEP, nearestDoor, outsideDoor, outsideNearest } = await import('../extras/block/Doors.ts');
+const { DOOR_REACH, DOOR_STEP, pressingWall, nearestDoor, outsideDoor, outsideNearest } = await import('../extras/block/Doors.ts');
 const wire = await import('../sandbox/wire.ts');
 const ops = await import('../sandbox/ops.ts');
 const { runGate } = await import('../sandbox/checks.ts');
@@ -122,5 +121,38 @@ test('a program names its doors and asks its visitor to leave by one, and what i
     // Left out: in the middle of its wall, 1.6 by 2.4 m, facing into the box.
     assert.deepEqual(state.world.doors.map(({ face, at, width, height, arrive, yaw }) => [face, at, width, height, arrive, yaw]), [[2, 0, 1.6, 2.4, [0, 4, -1], 0], [1, 1, 1, 2, [1, 0, 0], 2]]);
     assert.deepEqual(state.items, [{ k: 'leave', door: 1 }, { k: 'leave', door: -1 }]);
+  }
+});
+
+test('entry needs inward movement at a wall on the ground', () => {
+  const here = feet(5.3, 2);
+  assert.ok(pressingWall(here, SIZE, feet(-1, 0), RADIUS));
+  for (const direction of [feet(0, 0), feet(0, 1), feet(1, 0)]) {
+    assert.ok(!pressingWall(here, SIZE, direction, RADIUS));
+  }
+  for (const position of [feet(5.3, 2, 1), feet(5.3, 4.1), feet(5.8, 0), feet(4.9, 0)]) {
+    assert.ok(!pressingWall(position, SIZE, feet(-1, 0), RADIUS));
+  }
+  spot(outsideNearest(here, SIZE), { x: 6, z: 2, yaw: -Math.PI / 2 });
+});
+
+test('a single spawn takes the same checked route as an arrival and exposes no named exit', async () => {
+  for (const role of ['visitor', 'host']) {
+    const { mv: { world }, state } = await mvOf(role);
+    for (const settings of [{ spawn: [0, 1] }, { spawn: [0, Infinity, 0] }, { spawn: [0, 0, 0], yaw: NaN }, { spawn: null, doors: [] }, { yaw: 1 }]) {
+      assert.throws(() => world.set(settings), TypeError);
+    }
+    world.set({ walls: 'solid', spawn: [1, 2, -3], yaw: 0.25 });
+    if (role === 'host') {
+      assert.deepEqual(state.world, {});
+      continue;
+    }
+    assert.deepEqual(state.world.doors[0].arrive, [1, 2, -3]);
+    assert.equal(state.world.doors[0].yaw, 0.25);
+    assert.throws(() => world.leave('front'), /names no such door/);
+    world.leave();
+    assert.deepEqual(state.items, [{ k: 'leave', door: -1 }]);
+    world.set({ spawn: null });
+    assert.deepEqual(state.world.doors, []);
   }
 });

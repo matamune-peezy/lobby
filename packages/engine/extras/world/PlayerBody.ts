@@ -35,7 +35,7 @@
 
 import * as THREE from 'three';
 import type PhysXModule from 'physx-js-webidl';
-import { FEET_RADIUS, Layers } from '../../systems/ClientPhysics';
+import { Layers } from '../../systems/ClientPhysics';
 import type { Body, ClientPhysics, Geometry, Hit } from '../../systems/ClientPhysics';
 
 /** A person, in metres: `radius` is how near the middle of them comes to a wall, so that their body and their eye stay out of it. */
@@ -138,7 +138,6 @@ export class PlayerBody implements Body {
   /** Where the feet are after the last step. */
   readonly at = new THREE.Vector3();
   readonly geometry = PLAYER;
-  readonly feet: number;
 
   readonly #physics: ClientPhysics;
   readonly #actor: PhysXModule.PxRigidDynamic;
@@ -147,6 +146,11 @@ export class PlayerBody implements Body {
   readonly #pose: PhysXModule.PxTransform;
   readonly #vector: PhysXModule.PxVec3;
   readonly #leave: () => void;
+  /** The requested velocity survives being stopped by a wall. */
+  get requested(): Readonly<THREE.Vector3> {
+    return this.#asked;
+  }
+
   /** The velocity that was asked for in the last step. */
   readonly #asked = new THREE.Vector3();
   /** For the questions of `#clip`. */
@@ -203,13 +207,6 @@ export class PlayerBody implements Body {
     capsule.setLocalPose(this.#place(new THREE.Vector3(0, height / 2, 0), UPRIGHT, new P.PxTransform(P.PxIDENTITYEnum.PxIdentity)));
     actor.attachShape(capsule);
     capsule.release();
-    // The point of the feet, which doors are set off by and nothing else meets.
-    const point = new P.PxSphereGeometry(FEET_RADIUS);
-    const feet = physics.shape(point, Layers.feet, 'simulation');
-    P.destroy(point);
-    actor.attachShape(feet);
-    this.feet = P.getPointer(feet);
-    feet.release();
     // The mass and how it is spread, from the shapes: with no spread, PhysX lets the body sink into what it meets.
     (P.PxRigidBodyExt as unknown as { prototype: { setMassAndUpdateInertia(body: PhysXModule.PxRigidBody, mass: number): boolean } }).prototype.setMassAndUpdateInertia(actor, MASS);
     for (const axis of ['X', 'Y', 'Z'] as const) actor.setRigidDynamicLockFlag(P.PxRigidDynamicLockFlagEnum[`eLOCK_ANGULAR_${axis}`], true);
@@ -301,6 +298,7 @@ export class PlayerBody implements Body {
 
   /** Nobody moves the person in this step: the body stays where it is. */
   rest(): void {
+    this.#asked.set(0, 0, 0);
     this.#adopt();
     this.#release();
     this.#wanted = null;

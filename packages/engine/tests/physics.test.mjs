@@ -1,6 +1,5 @@
 // What is solid for whom, and where a ray or something upright meets it, in the page's PhysX world
-// (../systems/ClientPhysics.ts): the ground, the blocks nearby, the walls of a block whose walls are solid and the
-// triggers at its doors, and the solid things of an inside, cooked a few at a time (../extras/physics/cooking.ts).
+// (../systems/ClientPhysics.ts), including the solid things of an inside cooked a few at a time.
 // Run it with `node --test 'packages/engine/tests/*.test.mjs'`.
 
 import assert from 'node:assert/strict';
@@ -12,7 +11,7 @@ import { IDLE, STAGE, at, physicsWorld } from './physics-world.mjs';
 const { Layers } = await import('../systems/ClientPhysics.ts');
 const { decomposeAffine, MeshCache } = await import('../extras/physics/cooking.ts');
 const { loadPhysX } = await import('../extras/physics/loadPhysX.ts');
-const { DOOR_REACH } = await import('../extras/block/Doors.ts');
+const { pressingWall } = await import('../extras/block/Doors.ts');
 
 const way = (x, y, z) => at(x, y, z).normalize();
 /** How far PhysX's single floats and the thin sides of a box leave a distance from the one worked out, in metres. */
@@ -167,33 +166,25 @@ test('the walls and roof of a block whose walls are solid stop whoever is in it,
   assert.equal(physics.sweep(PERSON, from, way(1, 0, 0), 10), undefined);
 });
 
-test('whoever walks into a door of a block whose walls are solid is at it, and nobody else', async () => {
-  // The doors of a block of 6 by 8 m around 13,24: one on its +x wall 1 m along, and one on its -z wall.
-  const doors = [{ face: 0, at: 1, width: 2, height: 2.4, arrive: [0, 0, 0], yaw: 0 }, { face: 3, at: 0, width: 1, height: 2.4, arrive: [0, 0, 0], yaw: 0 }];
-  const walled = block(false, { enclosed: true, inside: { scene: new THREE.Scene(), doors, solids: new Map(), solidsVersion: 0, pushed: () => null } });
-  const { physics, body, tick } = await among(walled);
-  const walk = (from, yaw, seconds = 2) => {
+test('pressing into any solid wall counts even after contact stops the body, and never from inside', async () => {
+  const walled = block(false, { enclosed: true });
+  const { body, tick } = await among(walled);
+  const pressing = () => pressingWall({ x: body.position.x - 13, y: body.position.y, z: body.position.z - 24 }, walled.size, body.requested, body.geometry.radius);
+  const walk = (from, yaw) => {
     body.reset(from);
     body.yaw = yaw;
-    tick(seconds, { ...IDLE, z: -1 });
-    return physics.door(walled.host);
+    tick(2, { ...IDLE, z: -1 });
+    return pressing();
   };
-  // From the street, into the +x wall in front of the door, and beside it.
-  assert.equal(walk(at(20, 0, 25), Math.PI / 2), 0);
-  // A millimetre off the wall, which is two millimetres thick about its face.
+  assert.ok(walk(at(20, 0, 26.5), Math.PI / 2));
   close(body.position.x, 16 + 0.3, 3e-3);
-  assert.equal(walk(at(20, 0, 26.5), Math.PI / 2), -1);
-  assert.equal(walk(at(13, 0, 15), Math.PI), 1);
-  assert.equal(walk(at(14, 0, 15), Math.PI), -1);
-  // Standing still a little way back from it is not at it, nor is whoever goes away from it.
-  assert.equal(walk(at(20, 0, 25), Math.PI / 2), 0);
-  body.reset(at(16 + 0.3 + DOOR_REACH + 0.05, 0, 25));
   tick(0.1);
-  assert.equal(physics.door(walled.host), -1);
-  // From inside nobody is at a door.
-  assert.equal(walk(at(13, 0, 25), -Math.PI / 2), -1);
+  assert.ok(!pressing());
+  assert.ok(walk(at(14, 0, 15), Math.PI));
+  assert.ok(walk(at(12, 0, 32), 0));
+  assert.ok(walk(at(7, 0, 22), -Math.PI / 2));
+  assert.ok(!walk(at(13, 0, 25), -Math.PI / 2));
   close(body.position.x, 16 - 0.3, 3e-3);
-  assert.equal(physics.door('nobody'), -1);
 });
 
 test('the solid things of an inside are cooked a few at a time, the nearest inside first, and stop rays where they stand', async () => {

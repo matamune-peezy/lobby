@@ -41,11 +41,8 @@
 //
 // WALLS THAT STAY SOLID. A program may have the walls and roof of its box stop the visitor from within as from without
 // (`Interior.walls`): ./ClientPhysics has them in the way once the inside is ready. Then nobody walks in
-// through a wall. They walk into one of the doors the program names (`Interior.doors`), whose trigger in
-// ./ClientPhysics their feet set off (`ClientPhysics.door`), and are put at the place inside it leads to; they leave
-// when the program asks (`Interior.leaving`), standing in front of a door, and whenever they like by the tablet's
-// Leave block (`leave`). That a program fails puts them out too. Each is a cut, which a blink
-// of the screen covers.
+// through a wall. Pressing into any side leads to the nearest authored arrival. The page remembers
+// that point on the street for ordinary exits, even if the program moves or removes its named exits.
 //
 // THE PEOPLE who are in the block's box are drawn inside with their ordinary avatars, the visitor themselves
 // among them while they see themselves from behind. They are the page's (`ClientStage.gather`) and stand in the
@@ -56,7 +53,7 @@
 //
 // SOLID THINGS. What a program draws may be solid to people (`Interior.solids`): ./ClientPhysics has a copy of each in
 // its world at the block's place, for every inside that is held, and cooks them in the frames after the inside is
-// ready. Nobody steps into a block, nor through one of its doors, before they are all in, and its box
+// ready. Nobody steps into a block before they are all in, and its box
 // stops them until then. While the page walks the visitor inside, what the program pushes them by (`Interior.pushed`)
 // is added to their body's speed.
 
@@ -74,7 +71,7 @@ import { ControlPriorities } from '../extras/world/ControlPriorities';
 import { distanceToBlock, DOORSTEP_M } from '../extras/block/Doorstep';
 import { JUMP_HEIGHT, PLAYER, STREET } from '../extras/world/PlayerBody';
 import type { Asked, Door, Given } from '../sandbox/control';
-import { nearestDoor, outsideDoor, outsideNearest } from '../extras/block/Doors';
+import { nearestDoor, outsideDoor, outsideNearest, pressingWall } from '../extras/block/Doors';
 import type { Spot } from '../extras/block/Doors';
 import { CTL_FOV, EXIT_MARGIN, PLAYER_HEADROOM } from '../sandbox/wire';
 import type { ControlBinding } from './ClientControls';
@@ -161,7 +158,7 @@ export interface Interior {
   pushed(): [number, number, number] | null;
   /**
    * The door the program asked its visitor to leave by since this was last called: its number in `doors`, or -1 for
-   * the one they came in by. Null if it asked nothing, or the visitor is outside. Asking takes it.
+   * the point where they came in. Null if it asked nothing, or the visitor is outside. Asking takes it.
    */
   leaving(): number | null;
   /** Once a frame while the visitor is inside, before `render`. Both in seconds. */
@@ -302,6 +299,8 @@ function writeState(renderer: THREE.WebGPURenderer, state: RendererState): strin
 
 /** The interior of a program and how the page stands with it. It is this system's alone to make and to change. */
 interface HeldInterior {
+  /** Where an ordinary exit returns the visitor after the page moved them inside. */
+  returnTo?: Spot;
   program: Program;
   /** Whose block it was made for. It goes with the block when that changes hands. */
   owner: string;
@@ -399,8 +398,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
   /** The claim of whichever program holds the visitor: while it writes a view, all they press is the program's. */
   #control!: ControlBinding;
 
-  /** The door of the entered interior the visitor came in by, or -1 if they walked in or there is none. */
-  #cameBy = -1;
+  /** True while the visitor is trying to enter an inside still being built. */
+  waitingAtWall = false;
 
   /** Scratch of `#stand`: where the visitor stood before. */
   readonly #was = new THREE.Vector3();
@@ -444,8 +443,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
   }
 
   /**
-   * Puts the visitor out of the block whose inside they are in, on the street in front of the door they came in by,
-   * of the nearest door, or of the nearest wall if it has none, whether or not its program holds them. It is the
+   * Returns the visitor to their entry point, or outside the nearest wall if they walked in. It is the
    * page's own way out, which no program has a say in. False if they are in no inside.
    */
   leave(): boolean {
@@ -536,6 +534,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
    * Everything else of the tick goes on inside as it does outside.
    */
   postLateUpdate(delta: number): void {
+    this.waitingAtWall = false;
     const inside = this.#draw(this.world.time, delta);
     // Also when the interior failed in this very tick: the world is drawn then, with everybody in it.
     if (!inside) this.world.stage.gather(null);
@@ -573,29 +572,27 @@ export class ClientInteriors extends System<InteriorsEvents> {
     }
   }
 
-  /** Puts the visitor, who has walked into door `door` of this ready interior's block, at the place inside that it leads to. */
-  #arrive(one: HeldInterior, block: BlockInfo, door: number): void {
-    const { arrive, yaw } = one.interior!.doors[door];
+  /** The nearest destination still works for programs with several entrances. */
+  #arrive(one: HeldInterior, block: BlockInfo): void {
+    const doors = one.interior!.doors;
+    const door = nearestDoor(doors, one.feet, block.size);
+    if (door < 0) return;
+    one.returnTo = outsideNearest(one.feet, block.size);
+    const { arrive, yaw } = doors[door];
     // Wholly inside, and so inside by the page's reckoning, whatever the gate let through.
     const [halfX, halfZ] = [block.size.x / 2 - PLAYER.radius, block.size.z / 2 - PLAYER.radius];
     const x = clamp(arrive[0], -Math.max(0, halfX), Math.max(0, halfX));
     const z = clamp(arrive[2], -Math.max(0, halfZ), Math.max(0, halfZ));
     this.#move(block, { x, z, yaw }, clamp(arrive[1], 0, Math.max(0, block.size.y - PLAYER_HEADROOM)));
-    this.#cameBy = door;
   }
 
-  /**
-   * Puts the visitor out of the box `box` of this entered interior, on the ground in front of door `door`, or of the
-   * one they came in by if it is -1, or of the nearest. In a box whose walls are not solid, or that has no door, they
-   * stand in front of the nearest wall. They are outside from this tick on: whoever calls this steps them out.
-   */
+  /** Only an explicitly named exit overrides the place where the visitor walked in. */
   #putOut(one: HeldInterior, box: Visit['box'], door: number): void {
     const { min, size } = box;
     const feet = this.#was.copy(this.world.graphics.rig.position).sub({ x: min.x + size.x / 2, y: 0, z: min.z + size.z / 2 });
     const doors = this.#wallsOf(one) ? one.interior!.doors : [];
-    const which = door >= 0 && door < doors.length ? door : this.#cameBy >= 0 && this.#cameBy < doors.length ? this.#cameBy : nearestDoor(doors, feet, size);
-    this.#move(box, which >= 0 ? outsideDoor(doors[which], size) : outsideNearest(feet, size), 0);
-    this.#cameBy = -1;
+    const spot = doors[door] ? outsideDoor(doors[door], size) : one.returnTo ?? outsideNearest(feet, size);
+    this.#move(box, spot, 0);
   }
 
   /** Stands the visitor at `spot` of the box, `y` above its floor, not flying and standing still, with a blink of the screen over the cut. */
@@ -604,7 +601,6 @@ export class ClientInteriors extends System<InteriorsEvents> {
     rig.position.set(min.x + size.x / 2 + spot.x, y, min.z + size.z / 2 + spot.z);
     player.body.toggleFlying(false);
     player.body.reset(rig.position);
-    this.world.physics.clearDoors(player.body);
     player.face(spot.yaw, 0);
     rig.rotation.y = spot.yaw;
     const blink = document.getElementById('blink');
@@ -813,6 +809,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
 
   /** Has the interior give the renderer back, and makes sure of it: the world must come back exactly as it was. */
   #stepOut(one: HeldInterior): void {
+    one.returnTo = undefined;
     const { renderer, pixelRatio } = this.world.graphics;
     one.state = 'ready';
     this.#steer(false);
@@ -921,13 +918,14 @@ export class ClientInteriors extends System<InteriorsEvents> {
     if (one.state !== 'entered') one.feet.copy(feet).sub({ x: block.min.x + block.size.x / 2, y: 0, z: block.min.z + block.size.z / 2 });
     // Nobody goes in before every solid thing of the inside is in the page's physics.
     const cooked = one.state !== 'ready' || this.world.physics.cooked(block.host);
-    // Through solid walls one goes by a door, whose trigger their feet are in, and out when the program asks.
-    if (one.state === 'ready' && cooked && !this.steering && this.#wallsOf(one) && this.world.programs.closed(block) === null) {
-      const door = this.world.physics.door(block.host);
-      if (door >= 0 && door < one.interior!.doors.length) this.#arrive(one, block, door);
-    } else if (one.state === 'entered') {
+    if (one.state === 'entered') {
       const door = this.#leaving(one);
       if (door !== null) this.#putOut(one, block, door);
+    } else if (!this.steering && pressingWall(one.feet, block.size, this.world.entities.player.body.requested, PLAYER.radius)) {
+      this.waitingAtWall = block.visit === 'visiting' && (one.state === 'starting' || !cooked);
+      if (one.state === 'ready' && cooked && this.#wallsOf(one) && this.world.programs.closed(block) === null) {
+        this.#arrive(one, block);
+      }
     }
     const inside = this.#isInside(block);
     if (one.state === 'ready' && inside && cooked) this.#stepIn(one);

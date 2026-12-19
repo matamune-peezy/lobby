@@ -269,11 +269,11 @@ test('the numbers the contract repeats in its sentences are the code\'s', () => 
   said(/The feet reach ([\d.]+) m past a wall and from the floor to (\d+) m under the roof;/, wire.EXIT_MARGIN, wire.PLAYER_HEADROOM);
   said(/The camera's `fov` is from (\d+) to (\d+) degrees/, wire.CTL_FOV[0], wire.CTL_FOV[1]);
   // What it says of walls and doors.
-  said(/A screen that goes black for a moment covers the step\. At most (\d+)\./, wire.MAX_DOORS);
-  said(/The doors of a box whose walls are solid, at most (\d+),/, wire.MAX_DOORS);
+  said(/Use up to (\d+) doors instead of a single spawn/, wire.MAX_DOORS);
+  said(/Up to (\d+) named exits and arrivals/, wire.MAX_DOORS);
   said(/width \[([\d.]+), at least ([\d.]+)\], height \[([\d.]+), at least ([\d.]+)\]/, 1.6, wire.MIN_DOOR_WIDTH, 2.4, wire.MIN_DOOR_HEIGHT);
-  said(/`arrive` inside it and below `size\[1\] - (\d+)`/, wire.PLAYER_HEADROOM);
-  said(/standing on the street a metre in front of it/);
+  said(/at least (\d+) m below the roof/, wire.PLAYER_HEADROOM);
+  said(/return them to the street a metre outside the wall/);
   assert.equal(constant(read('../extras/block/Doors.ts'), 'DOOR_STEP'), 1, 'who leaves by a door no longer stands a metre in front of it');
   said(/its `fov` \[(\d+) to (\d+), (\d+)\]/, ...wire.CTL_FOV);
   said(/without an answer for (\d+) ms loses its visitor until it answers again, and the third time/, silence);
