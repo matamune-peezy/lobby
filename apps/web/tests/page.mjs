@@ -3183,7 +3183,7 @@ async function tablet(browser, node) {
     return window.mv.player.grip && view.position.distanceTo(rig.position) < 1.7
       && Math.abs(view.position.y - rig.position.y - camera.position.y) < .01;
   });
-  check(await page.title() === 'Lobby | The open metaverse', 'wrong page title');
+  check(await page.title() === 'lobby', 'wrong page title');
   await page.waitForSelector('#arrival', { state: 'detached' });
   await page.waitForFunction(() => document.getElementById('population').textContent === 'Connected');
   await page.waitForFunction(() => window.mv.entities.blocks.size === 2);

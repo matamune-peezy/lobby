@@ -455,7 +455,11 @@ async function headers() {
   await reads(first.page, 'the first load', /^node +signed in$/m);
   await fetchedAll(first.page);
   await first.page.waitForSelector('#arrival', { state: 'detached', timeout: WAIT_MS });
-  check(await first.page.title() === 'Lobby | The open metaverse' && await first.page.isVisible('#tablet'), 'missing Lobby tablet');
+  check(await first.page.title() === 'lobby', 'wrong page title');
+  for (const tag of ['meta[property="og:title"]', 'meta[name="twitter:title"]']) {
+    check(await first.page.getAttribute(tag, 'content') === 'lobby | the spatial web', `wrong link preview title for ${tag}`);
+  }
+  check(await first.page.isVisible('#tablet'), 'missing Lobby tablet');
   await first.page.keyboard.press('Tab');
   await first.page.waitForSelector('#place', { timeout: WAIT_MS });
   await first.page.keyboard.press('Tab');
