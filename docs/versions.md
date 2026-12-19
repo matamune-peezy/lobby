@@ -16,6 +16,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-18 | 1.1 | 2 | 1 | 1 | The page runs only its own files, a spare sandbox starts a block's program sooner, and the nodes keep the exteriors of blocks and hand them to whoever is near, without a visit. |
 | 2026-12-18 | 1.2 | 3 | 1 | 1 | Standalone hosts use direct WebRTC for all visitor traffic. Update nodes and the page before switching hosts. Older pages can still visit browser-hosted blocks. The page has the Lobby icon and the title "Lobby \| The open metaverse". |
 | 2026-12-18 | 1.21 | 3 | 1 | 1 | The public Lobby skill guides block placement, transfers and key renewal. Standalone hosting adds experimental macOS and Windows support. My blocks saves multiple blocks in this browser, with one live at a time and ZIP backups before forgetting. The tab reads "lobby" and shared links say "lobby \| the spatial web". Existing hosts need no update. |
+| 2026-12-18 | 1.22 | 3 | 1 | 1 | The address follows your position and heading as you walk or turn. Copy link shares just the coordinates and heading. Reloading keeps your session options. |
 
 ## What an author changes
 
