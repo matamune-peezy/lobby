@@ -24,6 +24,7 @@
 //! the node holds needs handing over, and `mv-node-core` has no call that says goodbye to
 //! everybody.
 
+mod discord;
 mod stun;
 mod world;
 
@@ -101,6 +102,7 @@ pub struct NodeServer {
     server: Server,
     stun: tokio::net::UdpSocket,
     node: Node,
+    discord: Option<discord::Discord>,
     clock: Clock,
     stats_every: Option<Duration>,
     follow: Option<PublishedList>,
@@ -128,11 +130,19 @@ impl NodeServer {
             server,
             stun,
             node,
+            discord: None,
             clock: Clock::new(),
             stats_every: options.stats_every,
             follow: options.follow,
             counters: Arc::new(Mutex::new(NodeCounters::default())),
         })
+    }
+
+    /// Enable activity notifications for pages on this node. Configure only one per world.
+    pub fn discord(&mut self, url: String) -> Result<(), &'static str> {
+        self.discord = Some(discord::Discord::start(url, self.node.config().max_sessions)?);
+        self.node.watch_presence();
+        Ok(())
     }
 
     /// The address the node is listening on.
@@ -156,6 +166,8 @@ impl NodeServer {
         tokio::pin!(stop, bindings);
         let mut stats = tokio::time::interval(self.stats_every.unwrap_or(Duration::from_secs(3600)));
         stats.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut activity = tokio::time::interval(Duration::from_secs(1));
+        activity.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut counters = NodeCounters::default();
         let mut due = Vec::new();
         let config = self.node.config();
@@ -167,6 +179,12 @@ impl NodeServer {
             pass(&mut self.node, self.clock.now_ms(), &mut counters, &self.counters, &mut due, |conn| {
                 self.server.writer_idle(conn)
             });
+            if let Some(feed) = &mut self.discord {
+                let now = self.clock.now_ms();
+                for change in self.node.drain_presence() {
+                    feed.change(change, now);
+                }
+            }
             for (conn, frame) in due.drain(..) {
                 match frame {
                     Some(bytes) => {
@@ -182,6 +200,9 @@ impl NodeServer {
                 None => Duration::from_secs(3600),
             };
             tokio::select! {
+                _ = activity.tick(), if self.discord.is_some() => {
+                    if let Some(feed) = &mut self.discord { feed.tick(self.clock.now_ms()); }
+                }
                 () = &mut bindings => unreachable!(),
                 event = self.server.next_event() => {
                     handle(&mut self.node, self.clock.now_ms(), event, &mut counters);

@@ -80,6 +80,11 @@ impl Client {
             self.rooms.left = Some((before, now_ms.saturating_add(ROOM_KEPT_MS)));
         }
         self.service_rooms(now_ms);
+        if sight != before
+            && let Sight::Inside(host) = sight
+        {
+            self.host_about(host, now_ms);
+        }
     }
 
     /// The rooms the client is in now.

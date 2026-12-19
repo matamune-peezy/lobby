@@ -425,3 +425,28 @@ fn direct_host_requires_version_three_and_must_be_first() {
         assert_eq!(drain(&mut node), [bye(1, ByeReason::ProtocolError), close(1)]);
     }
 }
+
+#[test]
+fn presence_only_for_pages_and_only_until_the_session_ends() {
+    let mut node = node();
+    node.watch_presence();
+    let person = device(1);
+    sign_in(&mut node, &person, 1, T0);
+    announce(&mut node, 1, [0.; 3], T0);
+    assert_eq!(node.drain_presence().count(), 0);
+    let enter = |len| ClientToNode::Presence { statement: vec![0; len] };
+    node.received(ConnId(1), enter(mv_proto::MAX_ABOUT_LEN), T0);
+    let change = node.drain_presence().next().unwrap();
+    assert!(change.identity == person.id());
+    assert_eq!(change.statement.unwrap().len(), mv_proto::MAX_ABOUT_LEN);
+    node.received(ConnId(1), enter(mv_proto::MAX_ABOUT_LEN + 1), T0);
+    assert_eq!(node.stats().sessions, 0);
+    assert!(node.drain_presence().next().unwrap().statement.is_none());
+    drain(&mut node);
+    let nonce = connect(&mut node, 2, T0);
+    node.received(ConnId(2), auth_at(3, &person, node_id(), nonce), T0);
+    assert_eq!(node.stats().sessions, 1);
+    node.received(ConnId(2), enter(0), T0);
+    assert_eq!(node.stats().sessions, 0);
+    assert_eq!(node.drain_presence().count(), 0);
+}

@@ -1508,6 +1508,12 @@ impl WebClient {
         self.settle(time(now_ms));
     }
 
+    /// This is a player's page. Include its signed statement in activity only by choice.
+    pub fn set_presence(&mut self, share: bool, now_ms: f64) {
+        self.client.set_presence(share, time(now_ms));
+        self.settle(time(now_ms));
+    }
+
     /// Who the person says they are, from now on: bytes for the page at the other end of every link, which
     /// the client does not read, or none to take it back. Returns whether they were taken: they are not if
     /// there are more than `mv_proto::MAX_ABOUT_LEN` of them, 2,048. Poll the outputs afterwards.

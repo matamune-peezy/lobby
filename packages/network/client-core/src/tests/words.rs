@@ -164,3 +164,21 @@ fn nobody_is_heard_before_they_have_proved_who_they_are() {
     client.link_reliable(peer.key.public(), about(b"pat"), T);
     assert_eq!(heard(&mut client), []);
 }
+
+#[test]
+fn only_share_a_name_with_a_host_on_entry_and_by_choice() {
+    let (mut client, peer) = joined(PEER_VERSION);
+    let bounds = BlockBounds { min: [20, 12], size: [20, 20], height: 8 };
+    let host = Block { host: peer, owner: device(2).id(), bounds, max_visitors: 16 };
+    client.node_received(N0, NodeToClient::Blocks { updates: vec![host], gone: vec![] }, T);
+    client.set_presence(false, T);
+    client.set_about(b"name".to_vec(), T);
+    assert!(sent(&mut client).is_empty());
+    client.set_sight(Sight::Inside(peer), T);
+    assert!(sent(&mut client).iter().all(|(_, msg)| *msg == about(b"")));
+    client.set_presence(true, T);
+    assert_eq!(sent(&mut client), [(peer, about(b"name"))]);
+    assert_eq!(client.say("hello", T), Said::To(0));
+    client.set_presence(false, T);
+    assert_eq!(sent(&mut client), [(peer, about(b""))]);
+}

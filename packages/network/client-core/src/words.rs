@@ -1,9 +1,9 @@
 //! Who the person at the client says they are ([`PeerReliable::About`]) and what people write to each other
 //! ([`PeerReliable::Say`]).
 //!
-//! Both go from peer to peer and through no node but a relay, and to nobody who hosts a block the client knows of:
-//! that is a program. What was written is heard only by those who see what its writer sees, so a wall stops it
-//! although people around a door are linked through it.
+//! Chat is only for people. A page can also opt into sharing its signed statement with
+//! nodes and the host of the block it is inside for activity notifications.
+//! A wall stops chat even though people around a door are linked through it.
 
 use mv_proto::{MAX_ABOUT_LEN, MAX_SAY_LEN, PeerKey, PeerReliable, WORDS_BURST, WORDS_BURST_TAKEN, WORDS_EVERY_MS};
 
@@ -61,10 +61,47 @@ pub(crate) struct Words {
 #[derive(Default)]
 pub(crate) struct State {
     about: Vec<u8>,
+    /// Only pages report presence. Names are shared separately by choice.
+    presence: Option<bool>,
     saying: Saved,
 }
 
 impl Client {
+    /// Mark this client as a page and choose whether its statement accompanies activity.
+    pub fn set_presence(&mut self, share: bool, now_ms: u64) {
+        self.ran(now_ms);
+        if self.words.presence.replace(share) == Some(share) {
+            return;
+        }
+        self.report_presence();
+        if let Sight::Inside(host) = self.rooms.sight() {
+            self.host_about(host, now_ms);
+        }
+    }
+
+    fn report_presence(&mut self) {
+        for slot in self.nodes.keys().copied() {
+            if let Some(message) = self.presence_message(slot) {
+                self.outputs.push_back(ClientOutput::SendNode { node: slot, message });
+            }
+        }
+    }
+
+    pub(crate) fn presence_message(&self, slot: crate::NodeSlot) -> Option<mv_proto::ClientToNode> {
+        let share = self.words.presence?;
+        if self.node_version(slot)? < mv_proto::PRESENCE_VERSION {
+            return None;
+        }
+        Some(mv_proto::ClientToNode::Presence { statement: if share { self.words.about.clone() } else { vec![] } })
+    }
+
+    pub(crate) fn host_about(&mut self, host: PeerKey, now_ms: u64) {
+        if let Some(peer) = self.peers.get_mut(&host) {
+            peer.words.about_due = true;
+            self.service_about(now_ms);
+        }
+    }
+
     /// Who the person says they are from now on: bytes for the engine at the other end, at most
     /// [`MAX_ABOUT_LEN`], or none to take it back. Returns whether it was taken.
     pub fn set_about(&mut self, statement: Vec<u8>, now_ms: u64) -> bool {
@@ -74,6 +111,9 @@ impl Client {
         }
         if self.words.about != statement {
             self.words.about = statement;
+            if self.words.presence == Some(true) {
+                self.report_presence();
+            }
             self.peers.values_mut().for_each(|peer| peer.words.about_due = true);
             self.service_about(now_ms);
         }
@@ -118,16 +158,34 @@ impl Client {
         peers.filter(|peer| self.agreed_version(peer).is_some()).collect()
     }
 
+    fn about_listeners(&self) -> Vec<PeerKey> {
+        let mut peers = self.listeners();
+        if let Sight::Inside(host) = self.rooms.sight()
+            && self.words.presence.is_some()
+            && self.blocks.contains_key(&host)
+            && self.peers.get(&host).is_some_and(|peer| matches!(peer.link, Link::Joined(_)))
+            && self.agreed_version(&host).is_some()
+        {
+            peers.push(host);
+        }
+        peers
+    }
+
     /// Sends who the person is to those who have yet to hear it.
     pub(crate) fn service_about(&mut self, now_ms: u64) {
         if self.peers.values().all(|peer| !peer.words.about_due) {
             return;
         }
-        for peer in self.listeners() {
+        for peer in self.about_listeners() {
             let words = &mut self.peers.get_mut(&peer).expect("a listener is a peer").words;
             if words.about_due && words.sending.take(WORDS_BURST, now_ms) {
                 words.about_due = false;
-                let message = PeerReliable::About { statement: self.words.about.clone() };
+                let statement = if self.blocks.contains_key(&peer) && self.words.presence != Some(true) {
+                    vec![]
+                } else {
+                    self.words.about.clone()
+                };
+                let message = PeerReliable::About { statement };
                 self.outputs.push_back(ClientOutput::SendReliable { peer, message });
             }
         }
@@ -138,7 +196,7 @@ impl Client {
         if self.peers.values().all(|peer| !peer.words.about_due) {
             return None;
         }
-        let words = self.listeners().into_iter().map(|peer| &self.peers[&peer].words);
+        let words = self.about_listeners().into_iter().map(|peer| &self.peers[&peer].words);
         words.filter(|words| words.about_due).map(|words| words.sending.ready_at_ms(WORDS_BURST)).min()
     }
 

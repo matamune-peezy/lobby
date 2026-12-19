@@ -209,6 +209,16 @@ async function main() {
     await linger(2);
     check((await nameOver(pat)) === '' && (await nameOver(sam)) === '', 'a guest has no name over their head');
 
+    // Activity names are opt-in, independently of names shown to other players.
+    await pat.page.click('#tablet');
+    await pat.page.click('nav button[aria-controls=more]');
+    const sharing = pat.page.locator('#share-name');
+    check(await sharing.getAttribute('aria-pressed') === 'false', 'activity starts anonymous');
+    await sharing.click();
+    check(await sharing.getAttribute('aria-pressed') === 'true', 'activity names enabled');
+    await sharing.click();
+    check(await pat.page.evaluate(() => localStorage.getItem('lobby.share-name')) === 'no', 'choice remembered');
+
     // Pat makes an account with a passkey.
     await caption(pat, 'opens the tablet: People');
     await openPeople(pat);

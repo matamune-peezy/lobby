@@ -3377,6 +3377,7 @@ impl Sim {
                     | ClientToNode::GetExterior(..)
                     | ClientToNode::Rooms(_)
                     | ClientToNode::Following { .. }
+                    | ClientToNode::Presence { .. }
                     | ClientToNode::WatchCrowd(_) => P_NODE_OTHER,
                 };
                 core.received(ConnId(id), message, unix);

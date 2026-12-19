@@ -657,6 +657,10 @@ export class WebClient {
      */
     set_pose(pose: Float32Array | number[], now_ms: number): void;
     /**
+     * This is a player's page. Include its signed statement in activity only by choice.
+     */
+    set_presence(share: boolean, now_ms: number): void;
+    /**
      * Puts a scene in force for the block the client hosts, in place of the one before.
      * `manifest` is the encoded manifest, the bytes `mv_proto::Manifest::encode` gives and
      * [`Packed::manifest`] holds, and `blobs` the bytes of the blobs it lists, in any order: the
@@ -985,6 +989,7 @@ export interface InitOutput {
     readonly webclient_set_following: (a: number, b: number, c: number, d: number) => void;
     readonly webclient_set_inside: (a: number, b: number, c: number, d: number) => void;
     readonly webclient_set_pose: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly webclient_set_presence: (a: number, b: number, c: number) => void;
     readonly webclient_set_scene: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly webclient_set_section: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly webclient_set_world: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number];

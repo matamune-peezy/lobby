@@ -1783,6 +1783,9 @@ impl Client {
                 // Before the first announce, so that nobody is introduced from another room.
                 self.service_rooms(now_ms);
                 self.begin_following(node);
+                if let Some(message) = self.presence_message(node) {
+                    self.outputs.push_back(ClientOutput::SendNode { node, message });
+                }
                 let Some(state) = self.nodes.get_mut(&node) else { return };
                 self.outputs.extend(self.skyline.map(|radius| state.ask_skyline(node, radius)));
                 state.service_announce(node, self.pose.as_ref(), &self.timing, now_ms, &mut self.outputs);

@@ -15,6 +15,8 @@ serde_json = "1"
 tokio = { workspace = true, features = ["rt", "macros", "time", "signal", "sync", "net"] }
 # Reads the world's published list, over https.
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+secp256k1 = "0.31.1"
+sha2 = "0.11"
 
 [dev-dependencies]
 # One test needs the node's task and the test on different threads.

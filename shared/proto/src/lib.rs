@@ -96,12 +96,15 @@ pub const RELEASE: &str = "1.22";
 /// [`ClientToNode::Auth`]. Version 1 is everything this crate describes as of [`RELEASE`] 1, and version 2,
 /// of release 1.1, adds what says "Version 2": a block's exterior kept and handed out by its nodes.
 /// Version 3 adds direct-only standalone hosts. These hosts require at least version 3.
+/// Version 4 adds the optional page presence message.
 ///
 /// A node speaks every version from [`NODE_VERSION_OLDEST`] to this one, each with the sessions that
 /// offered it, and rejects the rest with [`RejectReason::UnsupportedVersion`]. A client that is so
 /// rejected connects again and offers one version lower, down to its own oldest, and begins with its
 /// newest again on the next connection. Upgrade nodes before starting a standalone host.
-pub const NODE_VERSION: u16 = 3;
+pub const NODE_VERSION: u16 = 4;
+/// First node version with [`ClientToNode::Presence`].
+pub const PRESENCE_VERSION: u16 = 4;
 /// First node version with [`ClientToNode::DirectHost`] and [`NodeToClient::VisitingDirect`].
 pub const DIRECT_HOST_VERSION: u16 = 3;
 /// The oldest version of what a client and a node say to each other that is still spoken. See
@@ -754,6 +757,16 @@ pub enum ClientToNode {
         /// Oldest peer protocol supported.
         oldest: u16,
     },
+    /// Version 4. A page has entered the world. Neither a host nor a bot sends this.
+    /// An empty statement means a guest. With permission the page includes its signed
+    /// [`PeerReliable::About`] statement for activity notifications. A new statement
+    /// replaces it, including an empty one to withdraw it. At most [`MAX_ABOUT_LEN`]
+    /// bytes, otherwise a protocol error. The node never forwards it to any peer.
+    Presence {
+        /// The engine's bytes.
+        #[serde(with = "serde_bytes_vec")]
+        statement: Vec<u8>,
+    },
 }
 
 /// Which rooms a peer is in: the street, the inside of one block, both or neither.
@@ -1370,8 +1383,8 @@ pub enum PeerReliable {
     ///
     /// A peer sends it when the two have joined, if it has one, and again when it has another. Each replaces
     /// the one before, and an empty one takes it back. It lasts as long as the link. It is at most
-    /// [`MAX_ABOUT_LEN`] bytes, and a longer one is a protocol error. A peer sends none to the host of a block it
-    /// knows of, which is no person.
+    /// [`MAX_ABOUT_LEN`] bytes, and a longer one is a protocol error. A page sends it to a known block host
+    /// only with permission while inside, and can withdraw it with an empty statement.
     ///
     /// For how often it may be sent see [`PeerReliable::Say`].
     About {
@@ -1816,7 +1829,11 @@ mod tests {
         let host = ClientToNode::DirectHost { version: 1, oldest: 1 };
         assert_eq!(host.encode(), [19, 1, 1]);
         assert_eq!(ClientToNode::decode(&host.encode()), Ok(host));
-        assert_eq!(ClientToNode::decode(&[20]), Err(DecodeError::Malformed));
+        let presence = ClientToNode::Presence { statement: vec![1; MAX_ABOUT_LEN] };
+        assert_eq!(presence.encode()[0], 20);
+        assert!(presence.encode().len() <= MAX_NODE_MESSAGE_LEN);
+        assert_eq!(ClientToNode::decode(&presence.encode()), Ok(presence));
+        assert_eq!(ClientToNode::decode(&[21]), Err(DecodeError::Malformed));
 
         let refused = |reason| NodeToClient::VisitRefused { host: peer, reason }.encode().last().copied();
         assert_eq!(refused(VisitRefusal::Full), Some(2));

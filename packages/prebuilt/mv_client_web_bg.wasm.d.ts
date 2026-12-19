@@ -98,6 +98,7 @@ export const webclient_set_facade: (a: number, b: number, c: number, d: number) 
 export const webclient_set_following: (a: number, b: number, c: number, d: number) => void;
 export const webclient_set_inside: (a: number, b: number, c: number, d: number) => void;
 export const webclient_set_pose: (a: number, b: number, c: number, d: number) => [number, number];
+export const webclient_set_presence: (a: number, b: number, c: number) => void;
 export const webclient_set_scene: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
 export const webclient_set_section: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
 export const webclient_set_world: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number];

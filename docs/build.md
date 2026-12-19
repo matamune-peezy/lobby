@@ -175,6 +175,12 @@ node apps/host/bin/mv-host.mjs logs blocks/garden
 
 A few seconds after the start `status` says `live` on its `block` line, and on its `place` line where the block stands, which side faces the start of the world, and a link that starts somebody in front of it. Test the link from another network and check that the inside loads. A live claim alone does not verify UDP. A block is never turned: set `FRONT` in `main.js` to that side. From now on the part "`mv-host` serves the folder" above is yours.
 
+### Optional Discord visitor alerts
+
+For a standalone block, create an incoming webhook in a private Discord channel. Set `DISCORD_WEBHOOK_URL` in the environment of that block’s `mv-host run` process and restart it. Use the complete `https://discord.com/api/webhooks/…` URL. Keep it outside the block folder and out of block code, host program secrets and version control. Remove it and restart to stop alerts.
+
+The host reports when a visitor’s feet enter or leave the box. Walking past can preload a block without triggering an alert. Messages include the block folder’s name, a short guest ID or a signed name shared through **More → Share my name in activity alerts**, the number inside and how long a departing visitor stayed. The host waits 30 seconds for a visitor to return before sending a departure. It counts each world identity once, including any bots that walk in. Alerts can be lost on restart, during an outage or when the queue fills.
+
 ### Keep it running
 
 While the host is off the block is gone, and somebody else may take the ground. Started again, it goes back to its place if that is free. Press Ctrl+C in the host terminal to stop it. Use the same `run` command to restart it. Keep the same account, checkout, folder, key, placement, network and storage options on every start. Restart at least every two weeks to renew the host’s 30-day certificate. A transferred key has its own expiry below.

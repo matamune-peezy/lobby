@@ -263,3 +263,29 @@ fn standalone_hosts_never_downgrade_to_a_node_that_cannot_identify_them() {
     }
     assert_eq!(offered(&mut client, N0, T), NODE_VERSION);
 }
+
+#[test]
+fn presence_only_goes_to_capable_nodes_with_the_chosen_statement() {
+    let mut client = new_client(&[N0]);
+    client.set_about(b"name".to_vec(), T);
+    assert!(drain(&mut client).is_empty());
+    client.set_presence(false, T);
+    let presence = |statement: &[u8]| ClientOutput::SendNode {
+        node: N0,
+        message: ClientToNode::Presence { statement: statement.to_vec() },
+    };
+    assert_eq!(drain(&mut client), [presence(&[])]);
+    assert_eq!(offered(&mut client, N1, T), NODE_VERSION);
+    reject(&mut client, N1, RejectReason::UnsupportedVersion);
+    assert_eq!(offered(&mut client, N1, T), 3);
+    client.node_received(N1, NodeToClient::Welcome(PARAMS), T);
+    assert!(
+        !drain(&mut client)
+            .iter()
+            .any(|o| matches!(o, ClientOutput::SendNode { message: ClientToNode::Presence { .. }, .. }))
+    );
+    client.set_presence(true, T);
+    assert_eq!(drain(&mut client), [presence(b"name")]);
+    client.set_about(vec![], T);
+    assert_eq!(drain(&mut client), [presence(&[])]);
+}

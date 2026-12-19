@@ -10,6 +10,7 @@
 // Neither function prints, logs, reports or throws a seed: the seeds go to the state machine and nowhere
 // else, and the engine keeps none of them.
 
+import { basename } from 'node:path';
 import initClient, { ClientOptions, WebClient, district_nodes, district_nodes_in, release } from '../../../packages/engine/wasm/mv_client_web.js';
 
 import type { NodeAddress } from '../../../packages/engine/extras/transport/Transport.ts';
@@ -71,6 +72,8 @@ const LEVELS = ['log', 'warn', 'error'] as const;
 
 /** What `mv-host run` hands to `startHost`: everything the command line decided. */
 export interface HostOptions {
+  /** Optional private webhook of the standalone host, never handed to the block. */
+  discordWebhook?: string;
   /** The folder the host serves, as an absolute path. It is `source.label`, and it is for messages only. */
   folder: string;
   /** Where the folder's files are read from, with the rules of `./folder.ts`. */
@@ -465,7 +468,12 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
   });
 
   const reach = options.reach ?? [];
+  let stopDiscord: (() => void) | undefined;
   try {
+    if (options.discordWebhook) {
+      const { discord } = await import('./discord.ts');
+      stopDiscord = discord(network, options.discordWebhook, basename(options.folder), options.warn);
+    }
     await world.init({
       transport,
       wasm,
@@ -495,6 +503,7 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
           }),
     });
   } catch (error) {
+    stopDiscord?.();
     world.destroy();
     options.store?.close();
     await transport.close?.();
@@ -592,6 +601,7 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
     reload: (): Promise<Outcome> => hosting.reload(),
     stop(): Promise<void> {
       stopping ??= (async (): Promise<void> => {
+        stopDiscord?.();
         following?.stop();
         clearInterval(certificate);
         clearInterval(looking);

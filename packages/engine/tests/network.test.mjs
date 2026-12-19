@@ -1223,13 +1223,13 @@ test('a node that does not speak the version the client offers refuses it, and i
   // Each version down to 1 at once, then a wait before starting again at the newest.
   signing(t, 0);
   const { network, transport, log } = await client(t, { nodes: [OLD_NODE], n: 0, options: { reconnect: { minMs: 300, maxMs: 300 } } });
-  await until('all three versions were refused twice', () => heard(log, 'nodeLost').length === 6);
-  assert.deepEqual(SigningSocket.offered, [3, 2, 1, 3, 2, 1]);
-  const refused = ['older', 'older', 'rejected: UnsupportedVersion'];
+  await until('all four versions were refused twice', () => heard(log, 'nodeLost').length === 8);
+  assert.deepEqual(SigningSocket.offered, [4, 3, 2, 1, 4, 3, 2, 1]);
+  const refused = ['older', 'older', 'older', 'rejected: UnsupportedVersion'];
   assert.deepEqual(heard(log, 'nodeLost').map(([why]) => why), [...refused, ...refused]);
   const gaps = SigningSocket.opened.slice(1).map((at, index) => at - SigningSocket.opened[index]);
-  assert.ok(gaps[2] >= 225, `${gaps}`);
-  assert.deepEqual(transport.connects(), [6]);
+  assert.ok(gaps[3] >= 225, `${gaps}`);
+  assert.deepEqual(transport.connects(), [8]);
   assert.equal(network.nodes()[0].ready, false);
 });
 
@@ -1268,7 +1268,7 @@ test('a node that is off the list is left five minutes later, with a reason of i
 });
 
 test('a node that falls silent is lost after fifteen seconds, and connected to again after the usual wait', async (t) => {
-  signing(t, 3);
+  signing(t, 4);
   const pass = stopped(t);
   const { network, transport, log } = await client(t, { nodes: [OLD_NODE], n: 0, options: { reconnect: { minMs: 1_000, maxMs: 10_000 } } });
   await pass(500);
@@ -1333,6 +1333,16 @@ test('a standalone host delivers files and program messages directly and fails c
   assert.equal(served.network.sendProgram(visitor.network.key, Uint8Array.of(7)), 'queued');
   await until('the program message arrives directly', () => programs.length === 1);
   assert.deepEqual(programs, [['peerProgram', key, [7]]]);
+
+  const statements = record(served.network, ['peerAbout']);
+  visitor.network.setAbout(Uint8Array.of(5));
+  visitor.network.setPresence(true);
+  visitor.network.setInside(key);
+  await until('the host hears the opted-in statement', () => statements.length === 1);
+  visitor.network.setPresence(false);
+  await until('the statement is withdrawn', () => statements.length === 2);
+  assert.deepEqual(statements.map(([, , bytes]) => bytes), [[5], []]);
+  visitor.network.setInside();
 
   const blocked = socket();
   let attempts = 0;

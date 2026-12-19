@@ -18,6 +18,9 @@ USAGE:
             [--world <64 hex digits> ...] [--max-relay <kB a second>]
             [--max-connections <n>] [--stats <seconds>]
 
+Set DISCORD_WEBHOOK_URL on one node for Discord notifications when players enter and leave.
+Keep this URL private.
+
 OPTIONS:
     --bind <addr:port>       Listen for WebSocket (TCP) and STUN (UDP). A host name in place of the address
                              is looked up once, at the start, and the first address found is used
@@ -153,7 +156,7 @@ async fn main() {
     options.max_connections = args.max_connections;
     options.stats_every = (args.stats > 0).then(|| Duration::from_secs(args.stats));
     let followed = options.follow.as_ref().map(|list| list.url().to_owned());
-    let server = match NodeServer::bind(options).await {
+    let mut server = match NodeServer::bind(options).await {
         Ok(server) => server,
         Err(error) => {
             eprintln!("error: cannot listen on {}: {error}", args.bind);
@@ -161,6 +164,14 @@ async fn main() {
         }
     };
 
+    if let Ok(url) = std::env::var("DISCORD_WEBHOOK_URL")
+        && !url.is_empty()
+    {
+        match server.discord(url) {
+            Ok(()) => eprintln!("Discord activity notifications enabled"),
+            Err(error) => eprintln!("warning: {error}, Discord activity notifications disabled"),
+        }
+    }
     println!("mv-node listening on {} id {}", server.url(), hex(&server.id().0.0));
     if let Some(url) = followed {
         println!("following the list of nodes at {url}");

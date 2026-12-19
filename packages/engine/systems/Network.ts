@@ -872,6 +872,13 @@ export class Network extends System<NetworkEvents> {
     return taken;
   }
 
+  /** A page has entered. Include its account statement only with the person's permission. */
+  setPresence(shareName: boolean): void {
+    if (!this.#ready || this.#left || this.#destroyed || this.#role !== 'page') return;
+    this.#client.set_presence(shareName, Date.now());
+    this.#pump();
+  }
+
   /**
    * Writes `text` to everybody who sees what the person sees. The answer is `sent`, `too-fast` (five in a row, then one a
    * second) or `bad-length` (none, or more than 1,000 bytes of UTF-8); before `ready` and after `leave` it is `not-linked`.

@@ -310,6 +310,7 @@ async function run(call: RunCall, surroundings: Surroundings): Promise<number> {
     const startedAt = Date.now();
     const starting = surroundings.startHost({
       folder,
+      ...(surroundings.env.DISCORD_WEBHOOK_URL ? { discordWebhook: surroundings.env.DISCORD_WEBHOOK_URL } : {}),
       source,
       check,
       nodes: world.nodes,

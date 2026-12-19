@@ -74,6 +74,9 @@ start (the door goes there: a block is not turned), and give the address of the 
 starts somebody in front of it. An identity has one block: another folder with the same key
 file takes the same place. To give a block another size, stop the host and start it again.
 
+DISCORD_WEBHOOK_URL in the environment of run enables Discord alerts when visitors
+enter and leave the box. Keep the URL private and outside the block folder.
+
 OPTIONS:
     --near <x,z>             Take the free ground nearest to this point, in metres, as the page
                              shows it at its top left. It wins over the remembered place, unless

@@ -1467,6 +1467,14 @@ export class WebClient {
         }
     }
     /**
+     * This is a player's page. Include its signed statement in activity only by choice.
+     * @param {boolean} share
+     * @param {number} now_ms
+     */
+    set_presence(share, now_ms) {
+        wasm.webclient_set_presence(this.__wbg_ptr, share, now_ms);
+    }
+    /**
      * Puts a scene in force for the block the client hosts, in place of the one before.
      * `manifest` is the encoded manifest, the bytes `mv_proto::Manifest::encode` gives and
      * [`Packed::manifest`] holds, and `blobs` the bytes of the blobs it lists, in any order: the

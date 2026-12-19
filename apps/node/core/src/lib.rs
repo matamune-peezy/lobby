@@ -283,6 +283,8 @@ struct Place {
 struct Session {
     version: u16,
     direct_host: bool,
+    /// A page that has asked to count as present.
+    present: bool,
     /// Its name in interest. Mirrors its entry in `Node::members`.
     id: SessionId,
     /// The connection it signed in on.
@@ -322,9 +324,20 @@ struct Session {
     visiting: BTreeSet<PeerKey>,
 }
 
+/// Local change for an optional activity feed. Statements must be verified before use.
+pub struct Presence {
+    /// The identity the session proved.
+    pub identity: IdentityId,
+    /// The session, so closing one tab cannot sign out another.
+    pub conn: ConnId,
+    /// Some on entry or an update (empty for a guest), None on departure.
+    pub statement: Option<Vec<u8>>,
+}
+
 /// A node. See the [crate docs](crate) for how to drive it.
 pub struct Node {
     config: NodeConfig,
+    presence: Option<Vec<Presence>>,
     /// Keys the challenge nonces. Derived from the seed.
     nonce_key: [u8; 32],
     /// How many challenges have been issued.
@@ -390,6 +403,7 @@ impl Node {
     /// nonce or see one twice. A simulator passes a fixed seed to make runs repeatable.
     pub fn new(config: NodeConfig, seed: [u8; 32]) -> Self {
         Self {
+            presence: None,
             nonce_key: blake3::derive_key(NONCE_KEY_CONTEXT, &seed),
             challenges: 0,
             now_ms: 0,
@@ -492,6 +506,14 @@ impl Node {
             (Conn::SignedIn { peer, .. }, ClientToNode::Rooms(rooms)) => self.enter(peer, rooms, now),
             (Conn::SignedIn { peer, .. }, ClientToNode::WatchCrowd(radius)) => self.watch_crowd(peer, radius, now),
             (Conn::SignedIn { peer, .. }, ClientToNode::Following { people }) => self.follow(conn, peer, people, now),
+            (Conn::SignedIn { peer, .. }, ClientToNode::Presence { statement }) => {
+                if let Some(changes) = &mut self.presence
+                    && let Some(session) = self.sessions.get_mut(&peer)
+                {
+                    session.present = true;
+                    changes.push(Presence { identity: session.identity, conn, statement: Some(statement) });
+                }
+            }
             // `in_turn` has taken note of it.
             (Conn::SignedIn { .. }, ClientToNode::Speaks { .. } | ClientToNode::DirectHost { .. }) => {}
             // See `ClientToNode::Bye`: the session is dropped at once. There is nothing left to
@@ -630,6 +652,7 @@ impl Node {
                 conn,
                 identity,
                 direct_host: false,
+                present: false,
                 speaks: SPEAKS_UNTOLD,
                 rooms: Rooms::STREET,
                 inside: None,
@@ -681,6 +704,11 @@ impl Node {
                 }
                 session.speaks = Versions { newest: version, oldest };
                 first && oldest <= version
+            }
+            ClientToNode::Presence { ref statement } => {
+                session.version >= mv_proto::PRESENCE_VERSION
+                    && !session.direct_host
+                    && statement.len() <= mv_proto::MAX_ABOUT_LEN
             }
             ClientToNode::Route { route, .. } => route < MAX_ROUTES,
             ClientToNode::PublishExterior(..) | ClientToNode::GetExterior(..) => session.version >= 2,
@@ -1227,6 +1255,11 @@ impl Node {
         self.release(peer, now);
         self.watch(peer, None);
         let Some(session) = self.sessions.remove(&peer) else { return };
+        if session.present
+            && let Some(changes) = &mut self.presence
+        {
+            changes.push(Presence { identity: session.identity, conn: session.conn, statement: None });
+        }
         self.skyline.forget(peer);
         self.crowds.forget(peer);
         self.relay.remember(peer, session.quota, now);
@@ -1264,6 +1297,16 @@ impl Node {
     fn advance(&mut self, now_ms: u64) -> u64 {
         self.now_ms = self.now_ms.max(now_ms);
         self.now_ms
+    }
+
+    /// Start collecting page arrivals, updates and departures. Call before serving connections.
+    pub fn watch_presence(&mut self) {
+        self.presence = Some(Vec::new());
+    }
+
+    /// Drain after each pass over input and timers, just like the outputs.
+    pub fn drain_presence(&mut self) -> impl Iterator<Item = Presence> {
+        self.presence.iter_mut().flat_map(|changes| changes.drain(..))
     }
 
     /// The nonce for the next [`NodeToClient::Challenge`]. Each is used for one connection only.
