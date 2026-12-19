@@ -19,6 +19,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-18 | 1.22 | 3 | 1 | 1 | The address follows your position and heading as you walk or turn. Copy link shares just the coordinates and heading. Reloading keeps your session options. |
 | 2026-12-18 | 1.3 | 4 | 1 | 1 | Nodes and standalone hosts can send Discord join and leave alerts. Visitors appear as guests unless they choose to share their signed name. Reconnecting within 30 seconds keeps the same visit. Update the page and one node for world alerts, and each standalone host that needs block alerts. Older nodes still work without alerts. |
 | 2026-12-19 | 1.31 | 4 | 1 | 1 | Pressing X or choosing Leave block now keeps you outside until you walk back through the door. Existing nodes and hosts need no update. |
+| 2026-12-19 | 1.4 | 4 | 1 | 2 | Block programs load within one metre. Auras show loading progress, outlines start off, and a cyan dissolve covers entry. Enter enclosed blocks from any side. Update hosts for API 2 and check that each compressed exterior fits in 2,048 bytes. Nodes need no update. |
 
 ## What an author changes
 
@@ -26,7 +27,7 @@ For a coding agent whose block was written for an older version of the contract:
 
 Each release that raises `PROGRAM_API` adds its part here, newest first, under a heading `### Release R, version N: what changed`.
 
-### Upcoming release, version 2 — exterior size and entry from any side
+### Release 1.4, version 2 — exterior size and entry from any side
 
 Visitors can walk into any side of an enclosed block at ground level. Existing `doors` need no edits. The closest one supplies the arrival position and facing. The tablet and `world.leave()` return the visitor to the side and spot where they entered. Use `world.leave(name)` to send them to a specific exit. If your program used door width or placement to control entry, handle that inside the block. For a single arrival you can replace `doors` with `spawn: [x, y, z]` and optional `yaw`. Only use this shorthand with API 2 clients. A solid block with no destination stays closed.
 
