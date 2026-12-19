@@ -206,8 +206,8 @@ const shots = process.env.MV_SHOTS;
 
 // How long the page may take to come up, and a link to open.
 const WAIT_MS = 30_000;
-/** The blobs of the sample block: its six files and block.json. */
-const SAMPLE_BLOBS = 7;
+/** API 2 packs the sample's six scripts and block.json. The cache also holds the manifest. */
+const SAMPLE_BLOBS = 8;
 // How long the sandbox of a program without an inside may stay once its outside is drawn.
 const SANDBOX_GONE_MS = 1000;
 // Where the host's block lies: the corner of lowest x and z, in whole metres. The sample's box is 6 m
@@ -2150,7 +2150,8 @@ async function endings(browser, node) {
   if ((await page.evaluate(() => window.mv.world.backend)) !== 'webgpu') return 'not shown: without WebGPU no inside is drawn';
   const other = await openPage(browser, node);
   for (const one of [page, other.page]) await one.waitForFunction(() => window.mv.entities.blocks.size > 0, null, { timeout: WAIT_MS });
-  await standAt(other.page, 7, 5);
+  // Stay outside the eight-metre block, within the last metre where the host joins the visitor.
+  await standAt(other.page, 4.75, 3);
   // The two must be linked before anything is judged by what one sees of the other, who sees the block's host as well.
   await other.page.waitForFunction(() => window.mv.stage.scene.children.filter((part) => part.name.startsWith('avatar ') && part.visible).length > 1, null, { timeout: WAIT_MS }).catch(() => {
     throw new Error('the two pages never saw each other');
