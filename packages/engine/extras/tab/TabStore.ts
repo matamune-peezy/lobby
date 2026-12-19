@@ -4,7 +4,7 @@
 //
 // One database holds the store of every block this browser hosted, each entry under its block's name and its key.
 // The name comes from the person's root seed and never shows it (`tabStoreName`), so one person's block keeps one
-// store, whichever folder it serves. Everything is read into memory before the store is handed over: a read answers
+// store when it changes folders, separate from every other block. Everything is read into memory before the store is handed over: a read answers
 // from there, and is never behind a write. A write goes to the database in one transaction with every other change
 // made since the last, `FLUSH_MS` after the first of them, when the page is hidden, and when the store is closed.
 //
@@ -35,22 +35,32 @@ export interface TabStore extends BlockStore {
 }
 
 /** The name of the store of the person whose root seed is `rootSeed`: 32 hex digits of a hash over it, which tell nothing of it. */
-export function tabStoreName(rootSeed: Uint8Array): string {
+export function tabStoreName(rootSeed: Uint8Array, id = 'own'): string {
   const both = new Uint8Array(LABEL.length + rootSeed.length);
   both.set(LABEL);
   both.set(rootSeed, LABEL.length);
-  return Array.from(sha256(both).subarray(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const owner = Array.from(sha256(both).subarray(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return id === 'own' ? owner : owner + '/' + id;
 }
 
 let database: Promise<IDBDatabase> | undefined;
 const opened = (): Promise<IDBDatabase> => (database ??= openDatabase(NAME, (made) => void made.createObjectStore(TABLE)));
+
+const keysOf = (name: string): IDBKeyRange => IDBKeyRange.bound([name, ''], [name, []]);
+
+/** Called after the host closes and queues its last writes. */
+export async function forgetTabStore(seed: Uint8Array, id: string): Promise<void> {
+  const transaction = (await opened()).transaction(TABLE, 'readwrite');
+  transaction.objectStore(TABLE).delete(keysOf(tabStoreName(seed, id)));
+  await done(transaction);
+}
 
 /** Everything the store `name` holds, or undefined if the browser would not say. */
 function readAll(name: string): Promise<Map<string, string> | undefined> {
   const read = async (): Promise<Map<string, string>> => {
     const table = (await opened()).transaction(TABLE).objectStore(TABLE);
     // A key is [name, key]; an array sorts after every string, so this is every key of this name.
-    const range = IDBKeyRange.bound([name, ''], [name, []]);
+    const range = keysOf(name);
     const [keys, values] = await Promise.all([asked(table.getAllKeys(range)), asked(table.getAll(range))]);
     const kept = new Map<string, string>();
     keys.forEach((key, at) => {

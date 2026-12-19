@@ -80,7 +80,7 @@ function newerApi(api: number): string {
   const said = `it is written for version ${api} of the contract, and this copy knows ${PROGRAM_API}`;
   const update = 'bring this copy up to date (git pull, or load the page again)';
   if (api > API_BEFORE_RELEASE_1) return `${said}: ${update}`;
-  return `${said}. Versions started again at 1 with release 1: a block written before then that says ${api} is to say 1 (docs/versions.md), and one written since needs you to ${update}`;
+  return `"api" is ${api} and this copy knows ${PROGRAM_API}. Made before release 1? Set "api" to 1 and save. Otherwise, ${update}.`;
 }
 
 /** The file every folder of a block has. */

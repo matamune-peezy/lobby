@@ -27,6 +27,7 @@ export interface TabHostOptions {
   /** The connections, of its own: a transport is one client's. */
   transport: Transport;
   identity: { rootSeed: Uint8Array; deviceSeed: Uint8Array };
+  blockId: string;
   folder: FolderSource;
   /** The ground it is to find: the box it stood in, or the nearest free to a point. */
   place: Placing;
@@ -37,7 +38,7 @@ export interface TabHostOptions {
  * Makes the host's world, not started: `await start()` has it claim its ground and serve the folder, and `stop()`
  * ends the world and then closes the half's store, which writes what the half wrote last.
  */
-export function createTabHost({ transport, identity, folder, place, check }: TabHostOptions): { world: World; start(): Promise<void>; stop(): void } {
+export function createTabHost({ transport, identity, blockId, folder, place, check }: TabHostOptions): { world: World; start(): Promise<void>; stop(): void } {
   const world = createHostWorld();
   let store: TabStore | undefined;
   let stopped = false;
@@ -45,7 +46,7 @@ export function createTabHost({ transport, identity, folder, place, check }: Tab
     world,
     async start(): Promise<void> {
       // The store is read whole before the world starts, since a half is handed what it holds as it starts.
-      const opened = await openTabStore(tabStoreName(identity.rootSeed));
+      const opened = await openTabStore(tabStoreName(identity.rootSeed, blockId));
       if (stopped) return opened.close();
       store = opened;
       await world.init({
@@ -54,7 +55,7 @@ export function createTabHost({ transport, identity, folder, place, check }: Tab
         client: 'host',
         tickMs: HOST_TICK_MS,
         ticks: tabTicks,
-        hosting: { place, maxVisitors: TAB_VISITORS, folder, format: createBlockFormat(packProgram), check },
+        hosting: { place, waitForProgram: true, maxVisitors: TAB_VISITORS, folder, format: createBlockFormat(packProgram), check },
         hostPrograms: { start: tabHalf, store },
       });
     },

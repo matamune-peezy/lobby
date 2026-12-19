@@ -19,9 +19,9 @@ import type { WorldOptions } from '../World';
 import type { World } from '../World';
 import { middleOf, sideFacingStart } from '../extras/block/BlockPlace';
 import type { Box, Side } from '../extras/block/BlockPlace';
-import { hostSeed, keepOwnBlock, readOwnBlock } from '../extras/stores/OwnBlockStore';
-import type { KeptBlock } from '../extras/stores/OwnBlockStore';
-import { BLOCK_FILE, KeptFolder, OpenedFolder, STATUS_FILE, TabFolder, filesPicked, namedIn, resized, sizeIn } from '../extras/tab/TabFolder';
+import { changeLibrary, entryOf, hostSeed, readBlock, readLibrary } from '../extras/stores/OwnBlockStore';
+import type { BlockEntry, BlockLibrary, KeptBlock } from '../extras/stores/OwnBlockStore';
+import { BLOCK_FILE, KeptFolder, OpenedFolder, STATUS_FILE, TabFolder, blockErrors, filesPicked, namedIn, resized, sizeIn } from '../extras/tab/TabFolder';
 import type { Files } from '../extras/tab/TabFolder';
 import type { Transport } from '../extras/transport/Transport';
 import { TabPreviews } from '../extras/tab/TabPreview';
@@ -73,7 +73,10 @@ export interface OwnBlockStatus {
   visitors: number;
   /** What its folder is called, if it has one, and whether the browser lets the page read it, or will ask the person first. */
   folder?: { label: string; open: 'open' | 'asks' | 'copied' };
-  /** What is wrong with the files, a line for each. While there is something the version before is served. */
+  storageError?: string;
+  /** The host has a working version even if a later edit was rejected. */
+  serving: boolean;
+  /** What is wrong with the files, a line for each. */
   wrong: string[];
   /** Why the inside of what is served failed as it ran here, if it did: nobody gets in then. */
   inside?: string;
@@ -122,9 +125,14 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
   #seed: WorldOptions['seed'];
   /** Whether a host of the person's own was found to serve the block at the last look. */
   #ownHost = false;
+  /** A stopped tab host can still be listed for a moment, until the node reports its departure. */
+  #tabKey?: string;
 
   /** The block as this browser keeps it. */
   #kept: KeptBlock | undefined;
+  #index: BlockLibrary = { blocks: [] };
+  #channel?: BroadcastChannel;
+  #storageError = '';
   /** The folder the person opened, and whether the browser lets the page read it now. */
   #opened: { folder: OpenedFolder; granted: boolean } | undefined;
   /** What takes pictures of the block into the opened folder, once there is one and a check page to take them with. */
@@ -169,21 +177,141 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
 
   override start(): void {
     if (!this.#options) return;
-    this.world.network.on('ready', () => void this.#recall());
+    this.world.network.on('ready', () => {
+      if (typeof BroadcastChannel !== 'undefined') {
+        this.#channel = new BroadcastChannel(LOCK);
+        this.#channel.onmessage = () => void this.#recall();
+      }
+      void this.#recall();
+    });
     this.world.network.on('worldChanged', () => this.#sameNodes());
   }
 
-  /** What was kept comes back, and goes up if it was up. */
+  /** The list holds no file bytes. Only the selected block is loaded into this page. */
+  get blocks(): readonly BlockEntry[] {
+    return this.#index.blocks;
+  }
+
+  get selected(): BlockEntry | undefined {
+    return this.#kept && entryOf(this.#kept);
+  }
+
+  #save(): void {
+    const kept = this.#kept;
+    if (!kept) return;
+    void changeLibrary(kept.id, kept).then((index) => {
+      if (this.#kept === kept) this.#index = index;
+    }).catch(() => {
+      if (this.#kept !== kept) return;
+      this.#storageError = 'This browser could not save the latest changes. Save a copy before closing.';
+      this.emit('changed');
+    });
+  }
+
   async #recall(): Promise<void> {
     const turn = this.#turn;
-    const kept = await readOwnBlock();
-    if (!kept || turn !== this.#turn) return;
+    try {
+      const { index, kept } = await readLibrary();
+      if (turn !== this.#turn) return;
+      this.#index = index;
+      if (this.#host && this.#kept && this.#kept.id === kept?.id && kept.up) {
+        this.#kept.name = kept.name;
+        this.emit('changed');
+        return;
+      }
+      await this.#load(kept);
+      if (kept?.up && kept.box && this.#kept === kept) await this.#up();
+    } catch (error) {
+      this.#storageError = messageOf(error);
+      this.emit('changed');
+    }
+  }
+
+  /** Stop the old host before handing the next folder to this tab, including after a switch elsewhere. */
+  async #load(kept?: KeptBlock): Promise<void> {
+    const turn = ++this.#turn;
+    this.#previews?.takes.destroy();
+    this.#previews = undefined;
+    this.#opened = undefined;
+    this.#written = '';
+    this.#lines = [];
+    this.#wrong = [];
+    this.#storageError = '';
     this.#kept = kept;
-    if (kept.folder) this.#opened = { folder: new OpenedFolder(kept.folder), granted: await allowed(kept.folder, false) };
+    await this.#end();
     if (turn !== this.#turn) return;
-    void this.#guide();
-    this.#set('down');
-    if (kept.up && kept.box) await this.#up();
+    this.#letGo();
+    if (kept?.folder) {
+      const granted = await allowed(kept.folder, false);
+      if (turn !== this.#turn) return;
+      this.#opened = { folder: new OpenedFolder(kept.folder), granted };
+      void this.#guide();
+    }
+    if (kept) {
+      this.#wrong = blockErrors(new Map(kept.files).get(BLOCK_FILE));
+      if (kept.invalid && !this.#wrong.length) this.#wrong = ['The last check failed. Check the folder again before hosting.'];
+    }
+    this.#set(kept ? 'down' : 'none');
+  }
+
+  /** A cancelled picker or a failed save leaves the current block running. */
+  async #switch(kept?: KeptBlock): Promise<void> {
+    const previous = this.#kept;
+    this.#index = await changeLibrary(previous?.id, kept);
+    this.#channel?.postMessage('changed');
+    await this.#load(kept);
+  }
+
+  async create(name: string): Promise<void> {
+    if (!this.#options || !name.trim()) return;
+    const { block } = await this.#options.kit();
+    await this.#switch({ id: crypto.randomUUID(), name: name.trim(), files: [...block], up: false });
+  }
+
+  async select(id: string): Promise<void> {
+    if (id === this.#kept?.id) return;
+    const kept = await readBlock(id);
+    kept.up = false;
+    await this.#switch(kept);
+  }
+
+  async rename(name: string): Promise<void> {
+    if (!this.#kept || !name.trim()) return;
+    const kept = { ...this.#kept, name: name.trim() };
+    this.#index = await changeLibrary(kept.id, kept);
+    this.#kept = kept;
+    this.#channel?.postMessage('changed');
+    this.emit('changed');
+  }
+
+  async forget(): Promise<void> {
+    const id = this.#kept?.id;
+    if (!id) return;
+    const remote = this.#state === 'other-tab';
+    await this.#switch();
+    const seed = typeof this.#seed === 'function' ? this.#seed() : this.#seed;
+    if (seed) {
+      const { forgetTabStore } = await import('../extras/tab/TabStore');
+      // A hosting tab flushes the last program writes before it releases this lock.
+      if (remote && navigator.locks) await navigator.locks.request(LOCK, () => forgetTabStore(seed, id));
+      else await forgetTabStore(seed, id);
+    }
+  }
+
+  async backup(): Promise<Blob> {
+    const files = this.#kept?.files;
+    if (!files) throw new Error('No block is selected.');
+    const { zipSync } = await import('three/addons/libs/fflate.module.js');
+    return new Blob([new Uint8Array(zipSync(Object.fromEntries(files), { level: 0 }))], { type: 'application/zip' });
+  }
+
+  /** Keep imports separate even if two folders happen to have the same name. */
+  async #import(label: string, files: Files, folder?: FileSystemDirectoryHandle): Promise<void> {
+    if (!files.has(BLOCK_FILE)) throw new Error('Choose a folder containing block.json.');
+    await this.#switch({
+      id: crypto.randomUUID(), name: label, files: [...files], folder, label, up: false,
+      invalid: !sizeIn(files.get(BLOCK_FILE)),
+    });
   }
 
   status(): OwnBlockStatus {
@@ -199,6 +327,8 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
       ...(size ? { size: [size[0], size[2], size[1]] } : {}),
       visitors: hosting?.visitors.filter((peer) => peer !== me).length ?? 0,
       ...(label === undefined ? {} : { folder: { label, open: this.#opened ? (this.#opened.granted ? 'open' : 'asks') : 'copied' } as const }),
+      storageError: this.#storageError,
+      serving: !!this.#host?.started && !!this.#host.world.hosting.program(),
       wrong: this.#wrong,
       ...(this.#inside ? { inside: this.#inside } : {}),
     };
@@ -221,12 +351,19 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
       // Only what is another is written into somebody's folder.
       if (opened) for (const [path, bytes] of turned) if (!same(current.get(path), bytes)) await opened.write(path, bytes);
       if (turn !== this.#turn) return;
-      this.#kept = { ...this.#kept, files: [...turned], box, up: true };
+      if (!this.#kept) {
+        const first = { id: crypto.randomUUID(), name: 'My block', files: [...turned], box, up: true };
+        this.#index = await changeLibrary(undefined, first);
+        this.#kept = first;
+        this.#channel?.postMessage('changed');
+      } else {
+        this.#kept = { ...this.#kept, files: [...turned], box, up: true };
+        this.#save();
+      }
     } catch (error) {
       if (turn === this.#turn) this.#set('failed', messageOf(error));
       return;
     }
-    void keepOwnBlock(this.#kept);
     await this.#up();
   }
 
@@ -235,7 +372,7 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     const me = this.world.network.identity;
     if (me === undefined) return undefined;
     for (const block of this.world.entities.blocks.values()) {
-      if (block.owner === me) return [block.min.x, block.min.z, block.size.x, block.size.z, block.size.y];
+      if (block.owner === me && block.host !== this.#tabKey) return [block.min.x, block.min.z, block.size.x, block.size.z, block.size.y];
     }
     return undefined;
   }
@@ -271,7 +408,8 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
   async putUp(): Promise<void> {
     if (!this.#kept?.box) return;
     this.#kept.up = true;
-    void keepOwnBlock(this.#kept);
+    this.#index = await changeLibrary(this.#kept.id, this.#kept);
+    this.#channel?.postMessage('changed');
     await this.#up();
   }
 
@@ -280,11 +418,16 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     this.#turn += 1;
     if (this.#kept) {
       this.#kept.up = false;
-      void keepOwnBlock(this.#kept);
+      try {
+        this.#index = await changeLibrary(this.#kept.id, this.#kept);
+      } catch {
+        this.#storageError = 'This browser could not save the change. The block may come back on reload.';
+      }
     }
     await this.#end();
     this.#letGo();
     this.#set(this.#kept ? 'down' : 'none');
+    this.#channel?.postMessage('changed');
   }
 
   /** Whether this browser opens folders for a page, and the page hears of changes there. */
@@ -295,11 +438,12 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
   /**
    * Has the person pick a folder, and serves what is in it from now on. One without a block is given the files the
    * block has now. Every folder is given the guides that tell an agent how to go on. It has to be called from a click.
-   * False if the person picked none.
+   * With separate, keep the selected block intact and import an existing folder. False if the person picked none.
    */
-  async openFolder(): Promise<boolean> {
+  async openFolder(separate = false): Promise<boolean> {
     const options = this.#options;
     if (!options) return false;
+    const turn = this.#turn;
     let handle: FileSystemDirectoryHandle;
     try {
       handle = await pick({ id: 'mv-block', mode: 'readwrite' });
@@ -307,9 +451,18 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
       if (error instanceof DOMException && error.name === 'AbortError') return false;
       throw error;
     }
+    if (turn !== this.#turn) return false;
     const folder = new OpenedFolder(handle);
+    if (separate) {
+      const files = await this.#read(folder, new Map());
+      if (turn !== this.#turn) return false;
+      await this.#import(folder.label, files, handle);
+      return true;
+    }
     const { block, guides } = await options.kit();
+    if (turn !== this.#turn) return false;
     await folder.furnish(new Map(this.#kept?.files ?? block), guides);
+    if (turn !== this.#turn) return false;
     this.#written = '';
     await this.#use({ folder, granted: true });
     return true;
@@ -319,46 +472,58 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
   async reopen(): Promise<boolean> {
     const opened = this.#opened;
     if (!opened || !(await allowed(opened.folder.handle, true))) return false;
+    if (this.#opened !== opened) return false;
     await this.#use({ folder: opened.folder, granted: true });
     return true;
   }
 
   /** Serves the files of a folder as they are now. This is for a browser that does not let a page watch one. False if there is no block in it. */
-  async takeFiles(list: Iterable<File>): Promise<boolean> {
+  async takeFiles(list: Iterable<File>, separate = false): Promise<boolean> {
+    const turn = this.#turn;
     const picked = await filesPicked(list);
-    if (!picked) return false;
-    this.#opened = undefined;
+    if (!picked || turn !== this.#turn) return false;
     const kept = this.#kept;
-    if (!kept) {
-      // There is no ground yet: the files are kept, and the person is to say where.
-      this.#kept = { files: [...picked.files], label: picked.label, up: false };
-      void keepOwnBlock(this.#kept);
-      this.#set('down');
+    if (!kept || separate) {
+      await this.#import(picked.label, picked.files);
       return true;
     }
+    this.#opened = undefined;
     const { folder: _, ...rest } = kept;
     this.#kept = { ...rest, label: picked.label };
     this.#serve(new KeptFolder(picked.files, picked.label));
-    if (!this.#host) this.#kept.files = [...picked.files];
-    void keepOwnBlock(this.#kept);
+    if (!this.#host) this.#offlineFiles(picked.files);
+    this.#save();
     this.emit('changed');
     return true;
   }
 
+  #offlineFiles(files: Files): void {
+    if (!this.#kept) return;
+    this.#wrong = blockErrors(files.get(BLOCK_FILE));
+    this.#kept.invalid = this.#wrong.length > 0;
+    this.#kept.files = [...files];
+  }
+
   /** Goes on with this folder in place of what was served. */
   async #use(opened: { folder: OpenedFolder; granted: boolean }): Promise<void> {
+    this.#previews?.takes.destroy();
+    this.#previews = undefined;
     this.#opened = opened;
     const { folder } = opened;
     if (this.#kept) {
       this.#kept = { ...this.#kept, folder: folder.handle, label: folder.label };
       this.#serve(folder);
-      if (!this.#host) this.#kept.files = [...(await this.#read(folder, new Map(this.#kept.files)))];
+      if (!this.#host) {
+        const files = await this.#read(folder, new Map(this.#kept.files));
+        if (this.#opened !== opened) return;
+        this.#offlineFiles(files);
+      }
     } else {
       const files = await this.#read(folder, new Map());
-      this.#kept = { files: [...files], folder: folder.handle, label: folder.label, up: false };
-      this.#set('down');
+      if (this.#opened === opened) await this.#import(folder.label, files, folder.handle);
+      return;
     }
-    void keepOwnBlock(this.#kept);
+    this.#save();
     this.emit('changed');
     void this.#guide();
     // A folder that holds the version served has no new one to load: its pictures are taken now.
@@ -386,9 +551,13 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     const first = await folder.read(BLOCK_FILE, limit);
     if (!('bytes' in first)) return otherwise;
     const files = new Map([[BLOCK_FILE, first.bytes]]);
+    let remaining = limit;
     for (const path of namedIn(first.bytes)) {
-      const file = await folder.read(path, limit);
-      if ('bytes' in file) files.set(path, file.bytes);
+      const file = await folder.read(path, remaining);
+      if ('bytes' in file) {
+        files.set(path, file.bytes);
+        remaining -= file.bytes.length;
+      }
     }
     return files;
   }
@@ -424,6 +593,7 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     const { graphics } = this.world;
     const webgpu = (graphics.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend;
     const host = createTabHost({
+      blockId: kept.id,
       transport: this.#options!.transport(),
       identity: { rootSeed, deviceSeed: hostSeed() },
       folder,
@@ -447,7 +617,7 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     hosting.on('placed', ({ box }) => {
       if (!mine() || !this.#kept) return;
       this.#kept.box = [...box];
-      void keepOwnBlock(this.#kept);
+      this.#save();
       this.#set('up');
     });
     hosting.on('claimRefused', (why) => {
@@ -464,6 +634,10 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     hosting.on('folderFailed', (lines) => {
       if (!mine()) return;
       this.#wrong = lines;
+      if (this.#kept) {
+        this.#kept.invalid = !hosting.program();
+        this.#save();
+      }
       this.emit('changed');
     });
     const said = (line: string): void => {
@@ -500,9 +674,10 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     const host = this.#host;
     const program = host?.world.hosting.program();
     const blockFile = await folder.source.read(BLOCK_FILE, 1024 * 1024);
-    if (!program || host !== this.#host || !this.#kept || !('bytes' in blockFile)) return;
+    if (!program || host !== this.#host || !this.#kept || !('bytes' in blockFile) || !sizeIn(blockFile.bytes)) return;
+    this.#kept.invalid = false;
     this.#kept.files = [[BLOCK_FILE, blockFile.bytes], ...program.files];
-    void keepOwnBlock(this.#kept);
+    this.#save();
     this.emit('changed');
   }
 
@@ -540,6 +715,7 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
   /** Ends the host that runs, if one does, and waits until it has said goodbye. */
   async #end(): Promise<void> {
     const host = this.#host;
+    if (this.key) this.#tabKey = this.key;
     this.#host = undefined;
     this.#inside = '';
     if (!host) return;
@@ -567,8 +743,19 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
     this.#waits = new AbortController();
     if (!(await take({ signal: this.#waits.signal })) || turn !== this.#turn) return false;
     // The other tab has gone on building meanwhile, or has taken the block down.
-    this.#kept = (await readOwnBlock()) ?? this.#kept;
-    if (!this.#kept?.up || !this.#kept.box) {
+    const { index, kept } = await readLibrary();
+    if (turn !== this.#turn) return false;
+    this.#index = index;
+    if (!kept || kept.id !== this.#kept?.id) {
+      await this.#load(kept);
+      if (kept?.up && kept.box) void this.#up();
+      return false;
+    }
+    const granted = kept.folder && await allowed(kept.folder, false);
+    if (turn !== this.#turn) return false;
+    this.#kept = kept;
+    this.#opened = kept.folder ? { folder: new OpenedFolder(kept.folder), granted: !!granted } : undefined;
+    if (!kept.up || !kept.box) {
       this.#letGo();
       this.#set('down');
       return false;
@@ -601,6 +788,11 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
       this.#inside = failed;
       this.emit('changed');
     }
+    // Repairing a file can produce the same manifest. In that case there is no new scene event.
+    if (this.#wrong.length && this.#host?.started && this.#host.world.hosting.program() && !this.#host.world.hosting.status().folderErrors.length) {
+      this.#wrong = [];
+      void this.#remember(this.#host.folder);
+    }
     const { visitors, state } = this.status();
     if ((state === 'own-host') !== this.#ownHost) {
       this.#ownHost = state === 'own-host';
@@ -622,9 +814,9 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
   async #write(): Promise<void> {
     const opened = this.#opened;
     if (!opened?.granted || !this.#host) return;
-    const { state, box, wrong, inside } = this.status();
+    const { state, box, wrong, inside, serving } = this.status();
     const lines = [
-      wrong.length ? 'NOT IN ORDER: the version before is still served'
+      wrong.length ? (serving ? 'NOT IN ORDER: the version before is still served' : 'NOT IN ORDER: no version is served')
         : inside ? 'NOT IN ORDER: this version is served, and nobody can get in'
         : state === 'up' ? 'OK: this version is served' : 'WAITING: the block does not stand yet',
       ...wrong.map((line) => `  ${line}`),
@@ -648,6 +840,7 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
 
   override destroy(): void {
     this.#turn += 1;
+    this.#channel?.close();
     removeEventListener('beforeunload', this.#leaving);
     this.#previews?.takes.destroy();
     void this.#end();

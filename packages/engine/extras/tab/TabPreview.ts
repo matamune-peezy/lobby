@@ -198,7 +198,9 @@ export class TabPreviews {
         const file = `preview-${name}.png`;
         try {
           await this.#shoot(check, eye, job.size);
-          await this.folder.write(file, new Uint8Array(await (await check.capture()).arrayBuffer()));
+          const bytes = new Uint8Array(await (await check.capture()).arrayBuffer());
+          if (this.#destroyed) break;
+          await this.folder.write(file, bytes);
           written.push(file);
         } catch (error) {
           failed.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);

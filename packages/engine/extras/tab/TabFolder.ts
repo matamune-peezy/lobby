@@ -28,6 +28,12 @@ export function sizeIn(bytes: Uint8Array | undefined): [x: number, y: number, z:
   return read && 'block' in read ? read.block.size : undefined;
 }
 
+export function blockErrors(bytes: Uint8Array | undefined): string[] {
+  if (!bytes) return ['block.json is missing.'];
+  const read = readBlockFile(bytes);
+  return 'errors' in read ? read.errors : [];
+}
+
 /** The files a block.json names, or none if it is not in order. */
 export function namedIn(bytes: Uint8Array): string[] {
   const read = readBlockFile(bytes);

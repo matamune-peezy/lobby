@@ -56,7 +56,7 @@ test('a block of a newer contract is told that versions started again at 1, or t
   const size = [6, 4, 6];
   const refusal = (api) => readBlockFile(bytes(JSON.stringify({ api, size }))).errors[0];
   for (let api = PROGRAM_API + 1; api <= API_BEFORE_RELEASE_1; api += 1) {
-    assert.equal(refusal(api), `block.json: it is written for version ${api} of the contract, and this copy knows ${PROGRAM_API}. Versions started again at 1 with release 1: a block written before then that says ${api} is to say 1 (docs/versions.md), and one written since needs you to bring this copy up to date (git pull, or load the page again)`);
+    assert.equal(refusal(api), `block.json: "api" is ${api} and this copy knows ${PROGRAM_API}. Made before release 1? Set "api" to 1 and save. Otherwise, bring this copy up to date (git pull, or load the page again).`);
   }
   assert.equal(refusal(API_BEFORE_RELEASE_1 + 1), `block.json: it is written for version ${API_BEFORE_RELEASE_1 + 1} of the contract, and this copy knows ${PROGRAM_API}: bring this copy up to date (git pull, or load the page again)`);
   assert.match(apiNote(undefined), /: read docs\/versions\.md, change the program where it says so, and set "api" to \d+$/);

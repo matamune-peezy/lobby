@@ -1,6 +1,8 @@
 import type { World } from '../World';
 import type { OwnBlockStatus } from '../systems/ClientOwnBlock';
 
+const position = (box: NonNullable<OwnBlockStatus['box']>) => `X ${box[0] + box[2] / 2} · Z ${box[1] + box[3] / 2}`;
+
 const get = (id: string) => document.getElementById(id)!;
 
 function text(node: Element, value: string): void {
@@ -49,6 +51,8 @@ export function forHost({ state, box, folder }: OwnBlockStatus, file: string, ex
 
 /** The tablet's page about the person's own block: how it stands, where it goes and what is in it. What it does is ClientOwnBlock's. */
 export class OwnBlockPanel {
+  #separate = false;
+  #displayed?: string;
   readonly #state = get('own-state');
   readonly #note = get('own-note');
   readonly #place = get('own-place');
@@ -72,6 +76,7 @@ export class OwnBlockPanel {
   /** `close` puts the tablet away. */
   constructor(readonly world: World, close: () => void) {
     const { ownBlock, placing } = world;
+    this.#manager();
     this.#place.onclick = () => {
       close();
       const { size } = ownBlock.status();
@@ -81,14 +86,21 @@ export class OwnBlockPanel {
         (world.graphics.renderer.domElement.requestPointerLock() as Promise<void> | undefined)?.catch(() => {});
       }
     };
-    this.#up.onclick = () => void ownBlock.putUp();
-    this.#down.onclick = () => void ownBlock.takeDown();
-    this.#folder.onclick = () => (ownBlock.opensFolders ? this.#try(async () => (await ownBlock.openFolder()) && this.#copy()) : this.#picked.click());
+    this.#up.onclick = () => this.#try(() => ownBlock.putUp());
+    this.#down.onclick = () => this.#try(() => ownBlock.takeDown());
+    this.#folder.onclick = () => {
+      this.#separate = false;
+      if (ownBlock.opensFolders) this.#try(async () => {
+        if (await ownBlock.openFolder() && ownBlock.status().size) await this.#copy();
+      });
+      else this.#picked.click();
+    };
     this.#again.onclick = () => this.#try(() => ownBlock.reopen());
     this.#picked.onchange = () => this.#try(async () => {
-      const taken = await ownBlock.takeFiles(this.#picked.files ?? []);
+      const taken = await ownBlock.takeFiles(this.#picked.files ?? [], this.#separate);
       this.#picked.value = '';
       if (!taken) throw new Error('There is no block.json in that folder');
+      this.#show('detail');
     });
     this.#agent.onclick = () => this.#try(() => this.#copy());
     this.#online.onclick = () => {
@@ -98,6 +110,131 @@ export class OwnBlockPanel {
     get('own-tab').hidden = false;
     this.#unsubscribe = ownBlock.on('changed', () => this.#render());
     this.#render();
+  }
+
+  #show(page: 'library' | 'detail' | 'prompt'): void {
+    get('own-library').hidden = page !== 'library';
+    get('own-detail').hidden = page !== 'detail';
+    get('own-prompt').hidden = page !== 'prompt';
+    get('own').scrollTop = 0;
+    text(this.#said, '');
+    this.#render();
+  }
+
+  #prompt(title: string, explanation: string, action: string, run: () => Promise<void>, name?: string, forget = false): void {
+    const input = get('own-name') as HTMLInputElement;
+    const confirm = get('own-confirm') as HTMLButtonElement;
+    const cancel = get('own-cancel');
+    const back = get('own-detail').hidden ? 'library' : 'detail';
+    text(get('own-question'), title);
+    text(get('own-explain'), explanation);
+    text(confirm, action);
+    get('own-edit').hidden = name === undefined;
+    get('own-backup').hidden = !forget || this.world.ownBlock.status().folder?.open === 'open';
+    confirm.classList.toggle('danger', forget);
+    input.value = name ?? '';
+    input.oninput = () => { confirm.disabled = !input.value.trim(); };
+    input.onkeydown = (event) => {
+      if (event.key === 'Enter' && !event.isComposing) confirm.click();
+    };
+    confirm.disabled = false;
+    cancel.onclick = () => this.#show(back);
+    confirm.onclick = () => this.#try(async () => {
+      confirm.disabled = true;
+      try {
+        await run();
+      } finally {
+        confirm.disabled = false;
+      }
+    });
+    this.#show('prompt');
+    if (name !== undefined) {
+      input.focus();
+      input.select();
+    } else cancel.focus();
+  }
+
+  #manager(): void {
+    const { ownBlock } = this.world;
+    const name = () => (get('own-name') as HTMLInputElement).value;
+    get('own-back').onclick = () => this.#show('library');
+    get('own-new').onclick = () => this.#prompt('New block', this.#leaving() + 'Start with an empty room. You can pick its place and connect a folder next.', 'Create block', async () => {
+      await ownBlock.create(name());
+      this.#show('detail');
+    }, 'Block ' + (ownBlock.blocks.length + 1));
+    get('own-rename').onclick = () => this.#prompt('Rename block', 'This changes the name in this browser. Your folder keeps its name.', 'Save name', async () => {
+      await ownBlock.rename(name());
+      this.#show('detail');
+    }, ownBlock.selected!.name);
+    get('own-import').onclick = () => {
+      const open = async () => {
+        if (ownBlock.opensFolders) {
+          if (await ownBlock.openFolder(true)) this.#show('detail');
+        } else {
+          this.#separate = true;
+          this.#picked.click();
+        }
+      };
+      const leaving = this.#leaving();
+      if (leaving) this.#prompt('Open existing folder', leaving + 'Choose a folder with a block.json file to add it to My blocks.', 'Choose folder', open);
+      else this.#try(open);
+    };
+    get('own-forget').onclick = () => {
+      const { folder } = ownBlock.status();
+      const files = folder ? 'The files in “' + folder.label + '” will stay on disk.' : 'This may be the only copy. Download the files first if you want to keep them.';
+      this.#prompt('Forget “' + ownBlock.selected!.name + '”?', this.#leaving() + 'This removes the saved files, location and program data from this browser. ' + files, 'Forget block', async () => {
+        await ownBlock.forget();
+        this.#show(ownBlock.blocks.length ? 'library' : 'detail');
+      }, undefined, true);
+    };
+    get('own-backup').onclick = () => this.#try(async () => {
+      const link = document.createElement('a');
+      link.download = ownBlock.selected!.name + '.zip';
+      link.href = URL.createObjectURL(await ownBlock.backup());
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    });
+  }
+
+  #leaving(): string {
+    const { ownBlock } = this.world;
+    const { state, visitors, wrong } = ownBlock.status();
+    if (state === 'own-host' || state === 'other-computer') return 'Your other host will keep running. ';
+    if (!['up', 'starting', 'other-tab'].includes(state) || !ownBlock.selected) return '';
+    if (state === 'starting' && wrong.length) return 'This stops checking the folder. ';
+    return 'This takes “' + ownBlock.selected!.name + '” down' + (visitors ? ' and ends current visits. ' : '. ');
+  }
+
+  #list(status: OwnBlockStatus): void {
+    const { ownBlock } = this.world;
+    const { blocks, selected } = ownBlock;
+    text(get('own-summary'), blocks.length ? 'Saved in this browser. You can host one block at a time.' : 'Create your first block or open a folder with a block.json file.');
+    const list = get('own-list');
+    const template = get('own-row') as HTMLTemplateElement;
+    list.replaceChildren(...blocks.map((block) => {
+      const current = selected?.id === block.id;
+      const box = current ? selected.box : block.box;
+      const row = template.content.firstElementChild!.cloneNode(true) as HTMLButtonElement;
+      const badge = row.querySelector('.own-status') as HTMLElement;
+      const live = current && status.state === 'up';
+      const away = current && ['own-host', 'other-tab', 'other-computer'].includes(status.state);
+      const invalid = current ? !!status.wrong.length || status.state === 'failed' : block.invalid;
+      text(row.querySelector('bdi')!, block.name);
+      text(row.querySelector('small')!, box ? position(box) : block.label || 'No place yet');
+      badge.dataset.tone = invalid ? 'warning' : live ? 'live' : '';
+      text(badge, invalid ? (live ? 'Live · edit failed' : 'Invalid') : live ? 'Live' : away ? 'Hosted elsewhere' : current && status.state === 'starting' ? 'Starting' : 'Offline');
+      row.onclick = () => {
+        if (current) return this.#show('detail');
+        const select = async () => {
+          await ownBlock.select(block.id);
+          this.#show('detail');
+        };
+        const leaving = this.#leaving();
+        if (leaving) this.#prompt('Switch to “' + block.name + '”?', leaving + 'You can put either block back up from My blocks.', 'Switch block', select);
+        else this.#try(select);
+      };
+      return row;
+    }));
   }
 
   /** Does what a button is for, and says so if it cannot be done. */
@@ -143,27 +280,47 @@ export class OwnBlockPanel {
     const { ownBlock } = this.world;
     const status = ownBlock.status();
     const { state, box, size, folder, wrong, inside } = status;
-    text(this.#state, {
+    const { selected } = ownBlock;
+    const displayed = selected?.id ?? (ownBlock.blocks.length ? 'library' : 'empty');
+    if (this.#displayed !== displayed) {
+      this.#displayed = displayed;
+      this.#onlineMessage.hidden = true;
+      this.#onlineMessage.value = '';
+      text(this.#onlineSaid, '');
+      text(this.#said, '');
+      get('own-prompt').hidden = true;
+      get('own-library').hidden = !!selected || !ownBlock.blocks.length;
+      get('own-detail').hidden = !get('own-library').hidden;
+    }
+    if (!get('own-library').hidden) this.#list(status);
+    const invalid = wrong.length > 0 && !status.serving;
+    text(get('own-storage'), status.storageError ?? '');
+    get('own-rename').hidden = get('own-forget').hidden = !selected;
+    text(get('own-title'), selected?.name ?? (state === 'none' ? 'A place of your own' : ''));
+    this.#state.hidden = state === 'none';
+    this.#state.dataset.tone = wrong.length || state === 'failed' || inside ? 'warning' : state === 'up' ? 'live' : '';
+    text(this.#state, invalid ? 'Invalid block' : {
       none: 'A place of your own', down: 'Your block is down', starting: 'Putting it up…', up: 'Your block is up',
       'other-tab': 'Hosted in another tab', 'other-computer': 'Hosted on another computer', 'own-host': 'Kept online by your host', failed: 'It could not be put up',
     }[state]);
-    text(this.#note, this.#about(status));
+    text(this.#note, invalid ? (state === 'starting' && folder?.open === 'open' ? 'Nothing is live. Fix the files in your folder and this page will try again.' : 'Nothing is live. Check the folder or forget this block to start fresh.') : this.#about(status));
 
     const here = state === 'up' || state === 'starting' || state === 'failed';
     const elsewhere = state === 'other-tab' || state === 'other-computer';
     this.#place.hidden = elsewhere || state === 'starting' || state === 'own-host';
-    text(this.#place, box ? 'Move it' : size ? 'Place it' : 'Pick a place');
+    (this.#place as HTMLButtonElement).disabled = wrong.length > 0 || (!!selected && !size);
+    text(this.#place, box ? 'Move it' : selected ? 'Place it' : 'Pick a place');
     this.#up.hidden = !box || !(state === 'down' || state === 'failed');
     // A host of the person's own takes it from the page that hosts it, or from none. A folder is where it takes the files from.
-    this.#onlinePart.hidden = !box || !folder || !(state === 'up' || state === 'down' || state === 'own-host');
+    this.#onlinePart.hidden = !size || invalid || !box || !folder || !(state === 'up' || state === 'down' || state === 'own-host');
     text(this.#online, state === 'own-host' ? 'A new key for your host' : 'Keep it online');
     text(this.#onlineNote, state === 'own-host'
       ? 'A computer of yours serves your block, also while this page is closed. Its key lasts 90 days from the day you made it: before then, make a new one here and have your agent put it in place.'
       : 'A Linux, macOS or Windows computer can keep your block online while it stays awake. Visitors connect directly over UDP and can see its IP address. Use a VPS to keep your home IP private. You’ll get a private key file and instructions for your agent.');
     this.#down.hidden = !here && !elsewhere;
-    text(this.#down, elsewhere ? 'Do not wait for it' : 'Take it down');
+    text(this.#down, invalid && state === 'starting' ? 'Stop checking' : elsewhere ? 'Do not wait for it' : 'Take it down');
     // What is to be done next is the one that stands out.
-    this.#place.classList.toggle('primary', !box);
+    this.#place.classList.toggle('primary', !box && !invalid);
     this.#up.classList.toggle('primary', !this.#up.hidden);
 
     const watches = ownBlock.opensFolders;
@@ -171,12 +328,13 @@ export class OwnBlockPanel {
       : !folder ? (watches
       ? 'Your agent builds it in a folder on this computer. Pick an empty one, and you get a message to paste to your agent.'
       : 'Its files are kept in this browser. To build on it with your agent, open this page in Chrome or Edge on a computer.')
-      : folder.open === 'open' ? `It is built from the folder “${folder.label}”. What is saved there is up in a moment.`
+      : folder.open === 'open' ? (state === 'down' ? `Folder “${folder.label}” is connected.` : `This page checks “${folder.label}” for changes while it’s open.`)
       : folder.open === 'asks' ? `The browser asks before this page may read “${folder.label}” again. The last files are served until then.`
       : `Its files are a copy of “${folder.label}”. Pick the folder again after a change.`);
-    this.#again.hidden = folder?.open !== 'asks';
-    text(this.#again, folder ? `Open “${folder.label}” again` : '');
-    this.#agent.hidden = this.#message.hidden = folder?.open !== 'open' || !size || state === 'own-host';
+    const retry = folder?.open === 'open' && invalid && state === 'down';
+    this.#again.hidden = folder?.open !== 'asks' && !retry;
+    text(this.#again, retry ? 'Check folder again' : folder ? `Open “${folder.label}” again` : '');
+    this.#agent.hidden = this.#message.hidden = invalid || folder?.open !== 'open' || !size || state === 'own-host';
     if (!this.#agent.hidden) {
       const message = forAgent(status);
       if (this.#message.value !== message) this.#message.value = message;
@@ -184,19 +342,19 @@ export class OwnBlockPanel {
     text(this.#folder, folder ? 'Another folder' : watches ? 'Build it with your agent' : 'Take its files from a folder');
     // Once the block stands, this is what comes next.
     this.#folder.classList.toggle('primary', watches && !folder && state === 'up');
-    const lines = wrong.length ? ['What was saved last is not up:', ...wrong] : inside ? ['Nobody can get in:', inside] : [];
+    const lines = wrong.length ? [...(status.serving ? ['The last working version is still live.'] : []), ...wrong] : inside ? ['Nobody can get in:', inside] : [];
     this.#wrong.hidden = lines.length === 0;
     text(this.#wrong, lines.join('\n'));
   }
 
   #about({ state, box, size, visitors, said }: OwnBlockStatus): string {
-    const where = box ? `X ${box[0] + box[2] / 2} · Z ${box[1] + box[3] / 2}` : '';
+    const where = box ? position(box) : '';
     const large = size ? `${size[0]} × ${size[1]} m, ${size[2]} m high` : '';
     switch (state) {
       case 'none': return 'Walk to where it should stand, then draw it on the ground. It is there for everybody while this page is open.';
       case 'down': return box ? `It stood at ${where}. Somebody else may take the ground while it is down.` : `It is ${large}, and has no place yet.`;
       case 'starting': return where;
-      case 'up': return `${where}, ${large}. ${visitors === 0 ? 'Nobody else is visiting' : visitors === 1 ? '1 person is visiting' : `${visitors} people are visiting`}. Keep this page open.`;
+      case 'up': return `${[where, large].filter(Boolean).join(', ')}. ${visitors === 0 ? 'Nobody else is visiting' : visitors === 1 ? '1 person is visiting' : `${visitors} people are visiting`}. Keep this page open.`;
       case 'other-tab': return 'This tab takes it over when the other one closes.';
       case 'other-computer': return 'This page takes it over when the other one stops.';
       case 'own-host': return `It stands at ${where}, served by a host of yours: it is up while that runs, also with this page closed.`;

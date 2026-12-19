@@ -52,6 +52,47 @@
       :is(#voices, #own) p { margin: 8px 0 16px; }
       :is(#voices, #own) .pair { flex-wrap: wrap; }
       #own .pair button { flex: 1; }
+      #own { overflow-wrap: anywhere; }
+      #own button { font-size: .94em; }
+      #own button:disabled { opacity: .45; cursor: default; }
+      #own .own-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+      #own .own-head h2 { margin: 0; }
+      #own .own-link { background: none; color: var(--ice); font-size: .88em; padding: 4px; min-height: 36px; gap: 3px; }
+      #own .own-link:hover { text-decoration: underline; }
+      #own .own-link svg { width: 17px; height: 17px; }
+      #own-back { margin-right: auto; }
+      #own #own-forget { color: #ffae9f; margin-left: 8px; }
+      #own #own-confirm.danger { background: #ffae9f; color: #2c0906; }
+      #own .own-sub { color: var(--muted); font-size: .87em; }
+      #own-list { display: grid; gap: 8px; margin: 16px 0 12px; }
+      #own-list button { width: 100%; justify-content: flex-start; text-align: left; padding: 12px; gap: 12px; }
+      #own-list button:hover { border-color: #86ccff80; }
+      #own-list .own-summary { display: grid; gap: 2px; min-width: 0; flex: 1; }
+      #own-list small { font-size: .84em; }
+      #own-list .own-summary > * { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+      #own-list svg { flex: none; color: var(--muted); width: 17px; }
+      #own-list .own-cube { width: 38px; height: 38px; padding: 7px; border-radius: 10px; color: var(--ice); background: #86ccff16; }
+      #own .own-status { display: inline-flex; align-items: center; gap: 7px; font-size: .82em; color: var(--muted); font-weight: 550; }
+      #own .own-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+      #own .own-status[data-tone=live] { color: #83f4c4; }
+      #own .own-status[data-tone=warning], #own-storage { color: #ffce87; }
+      #own-import, #own-backup { width: 100%; }
+      #own-import { border: 1px dashed #ffffff38; background: transparent; color: var(--ice); }
+      #own-import:hover { background: #86ccff0d; }
+      #own-prompt { padding-top: 6px; }
+      #own-prompt label { display: grid; gap: 7px; grid-template-columns: 1fr; padding: 4px 0 18px; color: var(--muted); }
+      #own-name { width: 100%; min-width: 0; background: #060b11; color: white; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--edge); }
+      #own-backup { margin: 0 0 22px; color: var(--ice); }
+      #own .own-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+      #own .own-title h2 { margin: 0; }
+      #own-storage:empty, #own-said:empty { display: none; }
+      #own-detail > small { margin-top: 12px; }
+      @media (max-width: 500px) {
+        #own-list button { gap: 6px; padding-inline: 9px; }
+        #own-list .own-cube { display: none; }
+        #own .own-link { padding-inline: 1px; }
+        #own #own-forget { margin-left: 0; }
+      }
       #own-files { border-top: 1px solid var(--edge); padding-top: 16px; margin-top: 20px; }
       #own-wrong { font: 12px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
         color: #ffce87; background: #ffffff08; border: 1px solid var(--edge); border-radius: 12px; padding: 12px; margin: 14px 0 0; }
@@ -419,31 +460,66 @@
             <input id="address" aria-label="Select and copy this link" readonly hidden />
           </section>
           <section id="own" aria-label="My block" hidden>
-            <h2 id="own-state" role="status"></h2>
-            <p id="own-note"></p>
-            <div class="pair">
-              <button class="outside" id="own-place"></button>
-              <button id="own-up" hidden>Put it up again</button>
-              <button id="own-down" hidden></button>
+            <div id="own-library" hidden>
+              <div class="own-head">
+                <h2>My blocks</h2>
+                <button id="own-new" class="primary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>New block</button>
+              </div>
+              <p class="own-sub" id="own-summary"></p>
+              <div id="own-list"></div>
+              <button id="own-import"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 2h20"/></svg>Open existing folder</button>
+              <template id="own-row">
+                <button>
+                  <svg aria-hidden="true" class="own-cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10"/></svg>
+                  <span class="own-summary"><bdi></bdi><small></small></span>
+                  <span class="own-status"></span>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+              </template>
             </div>
-            <pre id="own-wrong" role="status" hidden></pre>
-            <p id="own-files"></p>
-            <textarea id="own-message" aria-label="What to tell your agent" rows="7" readonly hidden></textarea>
-            <div class="pair">
-              <button class="primary" id="own-again" hidden></button>
-              <button class="primary" id="own-agent" hidden>Copy for your agent</button>
-              <button id="own-folder"></button>
-              <input id="own-picked" type="file" webkitdirectory hidden />
+            <div id="own-prompt" hidden>
+              <h2 id="own-question"></h2>
+              <p id="own-explain"></p>
+              <label id="own-edit">Block name<input id="own-name" maxlength="48" autocomplete="off" /></label>
+              <button id="own-backup" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download saved files (.zip)</button>
+              <div class="pair">
+                <button id="own-cancel">Cancel</button>
+                <button id="own-confirm" class="primary"></button>
+              </div>
+            </div>
+            <div id="own-detail">
+              <div class="own-head">
+                <button id="own-back" class="own-link"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>My blocks</button>
+                <button id="own-rename" class="own-link" hidden>Rename</button>
+                <button id="own-forget" class="own-link" hidden>Forget block</button>
+              </div>
+              <div class="own-title"><h2 id="own-title"></h2><span class="own-status" id="own-state" role="status"></span></div>
+              <p id="own-note"></p>
+              <div class="pair">
+                <button class="outside" id="own-place"></button>
+                <button id="own-up" hidden>Put it up again</button>
+                <button id="own-down" hidden></button>
+              </div>
+              <pre id="own-wrong" role="status" hidden></pre>
+              <p id="own-files"></p>
+              <textarea id="own-message" aria-label="What to tell your agent" rows="7" readonly hidden></textarea>
+              <div class="pair">
+                <button class="primary" id="own-again" hidden></button>
+                <button class="primary" id="own-agent" hidden>Copy for your agent</button>
+                <button id="own-folder"></button>
+                <input id="own-picked" type="file" webkitdirectory hidden />
+              </div>
+              <div id="own-online-part" hidden>
+                <h3>Keep it online</h3>
+                <p id="own-online-note"></p>
+                <textarea id="own-online-message" aria-label="What to tell your agent to keep it online" rows="7" readonly hidden></textarea>
+                <div class="pair"><button id="own-online"></button></div>
+                <div id="own-online-said" role="status"></div>
+              </div>
+              <small>This tab serves your block through a relay by default. Visitors connect directly to a standalone host.</small>
             </div>
             <div id="own-said" role="status"></div>
-            <div id="own-online-part" hidden>
-              <h3>Keep it online</h3>
-              <p id="own-online-note"></p>
-              <textarea id="own-online-message" aria-label="What to tell your agent to keep it online" rows="7" readonly hidden></textarea>
-              <div class="pair"><button id="own-online"></button></div>
-              <div id="own-online-said" role="status"></div>
-            </div>
-            <small>This tab serves your block through a relay by default. Visitors connect directly to a standalone host.</small>
+            <div id="own-storage" role="alert"></div>
           </section>
           <section id="people" aria-label="People" hidden>
             <div id="signed-out">

@@ -353,6 +353,15 @@ test('1. nothing is claimed while the folder is being checked, and what the chec
   }
 });
 
+test('a browser keeps checking an invalid folder and claims ground only when it has a program', async () => {
+  const { folder, network, tick } = await host({ files: { 'block.json': '{' }, options: { waitForProgram: true } });
+  await tick(T);
+  assert.deepEqual(network.calls('claim'), []);
+  for (const [path, text] of Object.entries(ONE_PILLAR)) folder.write(path, text);
+  await tick(T + POLL);
+  assert.deepEqual(network.log.map(([what]) => what), ['setScene', 'claim']);
+});
+
 test('1. a world that hosts and was given no hosting options does not start', async () => {
   const world = new World();
   const network = world.register('network', FakeNetwork);

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './resolve-ts.mjs';
 
-const { openTabStore, tabStoreName } = await import('../extras/tab/TabStore.ts');
+const { forgetTabStore, openTabStore, tabStoreName } = await import('../extras/tab/TabStore.ts');
 
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const sorted = (store) => store.read().sort(([a], [b]) => (a < b ? -1 : 1));
@@ -46,7 +46,10 @@ function fakeIndexedDB() {
         getAllKeys: (range) => request(() => inRange(range).map(({ key }) => key)),
         getAll: (range) => request(() => inRange(range).map(({ value }) => value)),
         put: (value, key) => void rows.set(JSON.stringify(key), { key, value }),
-        delete: (key) => void rows.delete(JSON.stringify(key)),
+        delete(key) {
+          if (key.lower) for (const row of inRange(key)) rows.delete(JSON.stringify(row.key));
+          else rows.delete(JSON.stringify(key));
+        },
       });
       setTimeout(() => setTimeout(() => transaction.oncomplete?.()));
       return transaction;
@@ -129,4 +132,20 @@ test('what is written is read at once, written in one transaction soon after, an
   assert.deepEqual(again.read(), [['count', '2']]);
   assert.deepEqual((await openTabStore('theirs')).read(), [['lamp', 'false']]);
   again.close();
+});
+
+test('the original block keeps its old store and forgetting another deletes only its own keys', async () => {
+  const seed = new Uint8Array(32).fill(8);
+  assert.equal(tabStoreName(seed, 'own'), tabStoreName(seed));
+  for (const id of ['own', 'studio', 'garden']) {
+    const store = await openTabStore(tabStoreName(seed, id));
+    store.write('name', id);
+    store.close();
+  }
+  await forgetTabStore(seed, 'studio');
+  for (const id of ['own', 'studio', 'garden']) {
+    const store = await openTabStore(tabStoreName(seed, id));
+    assert.deepEqual(store.read(), id === 'studio' ? [] : [['name', id]]);
+    store.close();
+  }
 });

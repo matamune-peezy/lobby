@@ -13,6 +13,9 @@
 //             for others too, and stays down through another load.
 //   folder    A folder is opened: an empty one is given the files and the guides. A change is served, one that is broken
 //             is not and is said in the folder and on the tablet, and another size puts the block up anew.
+//   library   Create, rename, switch, back up, import and forget blocks while another person watches.
+//   migration A browser with the old single block gets a library and puts it up in the same place.
+//   recovery  A bad edit, a bad first reading, a repair, and forgetting a block with another tab waiting.
 //   shared    A folder is picked once, as in a browser that opens none: the plate (packages/engine/tests/blocks/plate),
 //             whose program keeps at the host what its visitors share. The tab runs that half: somebody steps on the
 //             plate, the lamp comes on for another, and whoever comes later finds it on.
@@ -407,6 +410,183 @@ async function folder() {
   await seen(bob, [24, 30, 16, 10, 8]);
 }
 
+async function library() {
+  const ann = await open(await person(), '32,43');
+  const bob = await open(await person(), '34,44');
+  const box = await quick(ann);
+  await seen(bob, box);
+  await panel(ann);
+  const name = async (button, value) => {
+    await ann.click(button);
+    await ann.fill('#own-name', value);
+    await ann.click('#own-confirm');
+    await until(ann, 'the name is saved', (value) => document.getElementById('own-title').textContent === value, value);
+  };
+  await name('#own-rename', 'Roof garden');
+  await ann.click('#own-back');
+  await name('#own-new', 'Studio');
+  await gone(bob);
+  check(!(await status(ann)).box, 'a fresh block inherited the last place');
+  await ann.evaluate(() => mv.engine.ownBlock.place([24, 30, 16, 10, 8], '-x'));
+  await up(ann);
+  await seen(bob, [24, 30, 16, 10, 8]);
+  await shot(ann, 'live');
+  await ann.click('#own-back');
+  await ann.click('#own-new');
+  await ann.fill('#own-name', 'Observatory');
+  await shot(ann, 'new');
+  await ann.click('#own-cancel');
+  await ann.click('#own-list button:has-text("Roof garden")');
+  await shot(ann, 'switch');
+  await ann.click('#own-cancel');
+  check((await status(ann)).state === 'up', 'cancelling a switch took the block down');
+  await ann.click('#own-list button:has-text("Roof garden")');
+  await ann.click('#own-confirm');
+  await gone(bob);
+  await ann.click('#own-up');
+  await up(ann);
+  await seen(bob, box);
+  await ann.reload();
+  await ready(ann);
+  await up(ann);
+  await panel(ann);
+  check(await ann.locator('#own-title').textContent() === 'Roof garden', 'the selection was lost on reload');
+  await ann.click('#own-forget');
+  const [download] = await Promise.all([ann.waitForEvent('download'), ann.click('#own-backup')]);
+  check(download.suggestedFilename() === 'Roof garden.zip' && readFileSync(await download.path()).includes('main.js'), 'no backup of the browser files');
+  await shot(ann, 'backup');
+  await ann.click('#own-cancel');
+  await ann.click('#own-back');
+  await ann.evaluate(async () => {
+    const file = await (await window.showDirectoryPicker()).getFileHandle('block.json', { create: true });
+    const out = await file.createWritable();
+    await out.write(JSON.stringify({ api: 3, size: [12, 6, 12] }));
+    await out.close();
+  });
+  await ann.click('#own-import');
+  await ann.click('#own-confirm');
+  await until(ann, 'the invalid folder is identified', () => document.getElementById('own-state').textContent === 'Invalid block');
+  check(await ann.locator('#own-place').isDisabled(), 'can place an invalid block');
+  await gone(bob);
+  await shot(ann, 'invalid');
+  await name('#own-rename', 'Old workshop');
+  await ann.click('#own-back');
+  await ann.click('#own-list button:has-text("Roof garden")');
+  await ann.click('#own-up');
+  await up(ann);
+  await seen(bob, box);
+  await ann.click('#own-back');
+  check(await ann.locator('#own-list button').count() === 3, 'blocks were lost');
+  await shot(ann, 'library');
+  await ann.setViewportSize({ width: 390, height: 844 });
+  await shot(ann, 'mobile');
+  check(await ann.evaluate(() => document.getElementById('own').scrollWidth <= document.getElementById('own').clientWidth), 'the list is too wide for a phone');
+  await ann.setViewportSize({ width: 1280, height: 720 });
+  await ann.click('#own-list button:has-text("Old workshop")');
+  await ann.click('#own-confirm');
+  await ann.click('#own-forget');
+  await shot(ann, 'forget');
+  await ann.click('#own-confirm');
+  await until(ann, 'only the other two blocks remain', () => mv.engine.ownBlock.blocks.length === 2 && !mv.engine.ownBlock.selected);
+  check(await ann.evaluate(async () => JSON.parse(await (await (await (await window.showDirectoryPicker()).getFileHandle('block.json')).getFile()).text()).api === 3), 'forget changed the folder');
+  await ann.reload();
+  await ready(ann);
+  await panel(ann);
+  await until(ann, 'the remaining list is restored', () => document.querySelectorAll('#own-list button').length === 2 && !document.getElementById('own-library').hidden);
+  await shot(ann, 'after');
+}
+
+async function migration() {
+  const ann = await open(await person(), '32,43');
+  const box = await quick(ann);
+  await ann.evaluate(() => mv.engine.ownBlock.takeDown());
+  // Recreate the old database with the one 'own' record and no list.
+  await ann.evaluate(async () => {
+    const database = await new Promise((resolve) => {
+      const request = indexedDB.open('mv.own-block');
+      request.onsuccess = () => resolve(request.result);
+    });
+    const transaction = database.transaction('block', 'readwrite');
+    const table = transaction.objectStore('block');
+    const request = table.get(mv.engine.ownBlock.selected.id);
+    request.onsuccess = () => {
+      const { box, files } = request.result;
+      table.clear();
+      table.put({ files, box, label: 'Original', up: true }, 'own');
+    };
+    await new Promise((resolve) => { transaction.oncomplete = resolve; });
+    database.close();
+  });
+  await ann.reload();
+  await ready(ann);
+  await up(ann);
+  await seen(ann, box);
+  const migrated = await ann.evaluate(() => mv.engine.ownBlock.blocks);
+  check(migrated.length === 1 && migrated[0].id === 'own' && migrated[0].name === 'Original', 'the old block did not keep its identity');
+  await ann.evaluate(() => mv.engine.ownBlock.create('Another'));
+  await ann.evaluate(() => mv.engine.ownBlock.select('own'));
+  check(String((await status(ann)).box) === String(box), 'the old box was lost on switching');
+  await ann.evaluate(() => mv.engine.ownBlock.forget());
+  await ann.reload();
+  await ready(ann);
+  await until(ann, 'the forgotten block is not migrated again', () => mv.engine.ownBlock.blocks.length === 1 && mv.engine.ownBlock.blocks[0].name === 'Another');
+}
+
+async function recovery() {
+  const context = await person();
+  const ann = await open(context, '32,43');
+  const bob = await open(await person(), '34,44');
+  const box = await quick(ann);
+  await seen(bob, box);
+  await panel(ann);
+  await ann.click('#own-folder');
+  await until(ann, 'the folder is ready', () => mv.engine.ownBlock.status().folder?.open === 'open');
+  const api = (version) => ann.evaluate(async (version) => {
+    const handle = await (await window.showDirectoryPicker()).getFileHandle('block.json');
+    const block = JSON.parse(await (await handle.getFile()).text());
+    const out = await handle.createWritable();
+    await out.write(JSON.stringify({ ...block, api: version }));
+    await out.close();
+  }, version);
+  await api(3);
+  await until(ann, 'the last good version is identified', () => document.getElementById('own-wrong').textContent.includes('last working version'));
+  await seen(bob, box);
+  await api(1);
+  await until(ann, 'reverting to the same version clears the warning', () => !mv.engine.ownBlock.status().wrong.length);
+  await ann.click('#own-down');
+  await gone(bob);
+  await api(3);
+  await ann.click('#own-up');
+  await until(ann, 'a bad first reading is not live', () => document.getElementById('own-state').textContent === 'Invalid block' && !mv.engine.ownBlock.status().serving);
+  await ann.waitForTimeout(1000);
+  check(await bob.evaluate(() => !mv.entities.blocks.size), 'the broken block claimed empty ground');
+  await ann.evaluate(() => {
+    document.getElementById('own').scrollTop = 0;
+    document.getElementById('holder').scrollTo(0, 0);
+  });
+  await shot(ann, 'recovery');
+  await api(1);
+  await up(ann);
+  await seen(bob, box);
+  await ann.click('#own-down');
+  await gone(bob);
+  await ann.click('#own-forget');
+  await ann.click('#own-confirm');
+  await until(ann, 'no block remains', () => !mv.engine.ownBlock.selected);
+  await quick(ann);
+  const second = await open(context, '34,44');
+  await until(second, 'the other tab waits', () => mv.engine.ownBlock.status().state === 'other-tab');
+  await ann.click('#own-forget');
+  await ann.click('#own-confirm');
+  await until(second, 'the waiting tab forgets too', () => !mv.engine.ownBlock.selected && mv.engine.ownBlock.status().state === 'none');
+  await gone(bob);
+  await ann.reload();
+  await ready(ann);
+  await panel(ann);
+  await shot(ann, 'fresh');
+  check(!(await ann.evaluate(() => mv.engine.ownBlock.blocks.length)), 'the forgotten block returned');
+}
+
 async function shared() {
   const ann = await open(await person(), '32,43');
   await panel(ann);
@@ -595,7 +775,7 @@ async function previews(hidden = false) {
   check(await ann.evaluate(() => !document.getElementById('own-guides') && !document.getElementById('own-guides-update')), 'the tablet still offers new guides');
 }
 
-const cases = { draw, touch, cancel, again, folder, shared, tabs, online, previews: () => previews(), hidden: () => previews(true) };
+const cases = { draw, touch, cancel, again, folder, library, recovery, migration, shared, tabs, online, previews: () => previews(), hidden: () => previews(true) };
 const asked = process.argv.slice(2);
 for (const name of asked) check(cases[name], `no case is called ${name}`);
 check(existsSync(nodeBin), `node not found at ${nodeBin}; run: cargo build -p mv-node`);
