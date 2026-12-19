@@ -44,7 +44,6 @@
 //   reload    The host's folder is edited while the page is inside. In every frame until the new mesh is
 //             in, the old one is still drawn, and afterwards no sandbox frame is left in the document.
 //   auras     A nearby glow, walking away during compilation and starting again, then replacing a ready interior.
-//   heatmap   The loading overlay follows an exterior and records the visit, files, build and first render pipelines.
 //   skyline   A real host of the starter (dev/blocks/starter): distant view, quality change, approach, visit,
 //             departure and disconnect.
 //   cache     With `?webgl`: the first approach makes one sandboxed frame, which is gone within a second
@@ -1086,7 +1085,16 @@ async function auras(browser, node) {
     interiors.on('pipelines', host => window.builds.push(host));
     return world.backend === 'webgpu';
   });
-  check(await page.evaluate(() => !window.glow.visible && document.getElementById('load-map').hidden), 'a distant aura or the diagnostics appeared');
+  check(await page.evaluate(() => !window.glow.visible), 'a distant aura appeared');
+  // The first block is within 50 m of the camera. The other one is further off to the side.
+  await move(18, 31);
+  await wait(() => window.glow.geometry.instanceCount === 1 && window.glow.geometry.attributes.aura.getW(0) === 1);
+  await move(18, 35);
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => window.glow.geometry.instanceCount === 1 &&
+    window.glow.geometry.attributes.aura.getW(0) === 1), 'full detail lost its aura within the 54 m departure range');
+  await move(18, 38);
+  await wait(() => !window.glow.visible);
   await move(25, 14);
   await wait(() => window.glow.visible && window.glow.geometry.instanceCount === 2);
   check(await page.evaluate(() => !mv.world.blockOutlines && [...mv.entities.blocks.values()].every(b => !b.object.visible)),
@@ -1118,36 +1126,6 @@ async function auras(browser, node) {
   }
   check(!errors.length && !complaints.length, [...errors, ...complaints].join('; '));
   return gpu ? 'two auras in one draw, stopped GPU requests, re-entered, replaced and released' : 'two auras in one draw';
-}
-
-async function heatmap(browser, node) {
-  startHostOf(node, STARTER, '12,-24');
-  const { page, errors, complaints } = await openPage(browser, node, { query: 'at=18,52,0&heatmap' });
-  const wait = condition => page.waitForFunction(condition, null, { timeout: WAIT_MS });
-  const move = z => page.evaluate(z => window.mv.world.rig.position.set(18, 0, z), z);
-  await wait(() => document.querySelector('#load-target').textContent === 'Block at 12, -24');
-  await page.keyboard.press('KeyL');
-  await wait(() => document.querySelector('#load-lock').textContent.includes('Unlock'));
-  check(await page.innerText('#load-level') !== 'Full detail', 'full exterior outside close range');
-  await move(18);
-  await wait(() => document.querySelector('#load-level').textContent === 'Full detail');
-  check((await page.innerText('#load-range')).includes('50 m'), 'missing node detail range');
-  if (shots) await page.screenshot({ path: join(shots, 'heatmap-street.png') });
-  check(await page.evaluate(() => !window.mv.engine.network.visits().size && !window.__sandboxes.made), 'map opened a visit');
-  await page.keyboard.press('KeyH');
-  check(await page.isHidden('#load-map'), 'heat map did not hide');
-  await move(-11);
-  await wait(() => window.mv.content.list()[0]?.complete);
-  await page.keyboard.press('KeyH');
-  if (await page.evaluate(() => window.mv.world.backend === 'webgpu')) {
-    await wait(() => document.querySelector('#load-state').textContent === 'Interior ready');
-    if (shots) await page.screenshot({ path: join(shots, 'heatmap-door.png') });
-    const events = await page.innerText('#load-events');
-    check(events.split('1.00 m').length === 7, 'missing loading milestone at one metre: ' + events);
-    check(parseInt(await page.innerText('#load-count')) > 0, 'no GPU pipeline count');
-  }
-  check(!errors.length && !complaints.length, [...errors, ...complaints].join('; '));
-  return 'preview to detail, locked target, hidden during loading, visit timeline at the wall';
 }
 
 // The person stands about 270 m from the block: within the default view distance and beyond the low quality's
@@ -3604,7 +3582,7 @@ async function recovery(browser, node) {
   return 'safe mode and clear preserved position, node and identity';
 }
 
-const cases = { avenues, auras, heatmap, skyline, neighbourhood, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, enclosed, closed, start, address, world };
+const cases = { avenues, auras, skyline, neighbourhood, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, enclosed, closed, start, address, world };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {

@@ -5,15 +5,38 @@ import * as T from 'three/webgpu';
 import { attribute, positionGeometry, vec3, vec4 } from 'three/tsl';
 import { CLOSE_DETAIL_M, KEEP_DETAIL_M } from '../entities/Exterior';
 import { DOORSTEP_M } from '../extras/block/Doorstep';
-import { LOAD_COLORS, strip, type LoadPhase } from '../extras/block/LoadBands';
 import { System } from './System';
 
 const colors = {
-  request: new T.Color(LOAD_COLORS.request),
-  build: new T.Color(LOAD_COLORS.build),
-  gpu: new T.Color(LOAD_COLORS.gpu),
-  ready: new T.Color(LOAD_COLORS.ready),
+  request: new T.Color('#ffb441'),
+  build: new T.Color('#b487ff'),
+  gpu: new T.Color('#ff579d'),
+  ready: new T.Color('#4bf4aa'),
 };
+
+/** A cross-section is a row of [radius, height, brightness] stops. Emit the
+ * offset from each corner separately so instances can share the same strip. */
+function strip(indices: number[], first: number, steps: number, stops: number[][],
+  vertex: (u: number, v: number, x: number, y: number, z: number, light: number) => void): void {
+  const width = stops.length;
+  for (let corner = 0; corner < 4; corner++) {
+    const u = corner === 0 || corner === 3 ? 1 : 0;
+    const v = corner < 2 ? 1 : 0;
+    for (let step = 0; step <= steps; step++) {
+      const angle = (corner + step / steps) * Math.PI / 2;
+      for (const [r, height, light] of stops) {
+        vertex(u, v, r * Math.cos(angle), height, r * Math.sin(angle), light);
+      }
+    }
+  }
+  const end = first + 4 * (steps + 1) * width;
+  for (let i = first; i < end; i += width) {
+    const next = i + width === end ? first : i + width;
+    for (let k = 0; k < width - 1; k++) {
+      indices.push(i+k, next+k, i+k+1, i+k+1, next+k, next+k+1);
+    }
+  }
+}
 
 function template() {
   const position: number[] = [], corners: number[] = [], indices: number[] = [];
@@ -47,7 +70,7 @@ function material() {
   const tint = attribute('aura', 'vec4');
   const base = bounds.xy.add(bounds.zw.mul(corner.xy));
   surface.positionNode = positionGeometry.add(vec3(base.x, 0, base.y));
-  const { r, g, b } = new T.Color(LOAD_COLORS.detail);
+  const { r, g, b } = new T.Color('#39deff');
   const blue = vec3(r, g, b).mul(tint.w);
   const rgb = tint.rgb.mul(corner.w.oneMinus()).add(blue.mul(corner.w));
   surface.fragmentNode = vec4(rgb.mul(corner.z), 1);
@@ -117,10 +140,10 @@ export class ClientAuras extends System {
     this.world.interiors.on('dropped', () => { this.#warming = undefined; });
   }
 
-  phase(host: string): LoadPhase {
+  #color(host: string): T.Color {
     const state = this.world.interiors.state(host);
-    if (state === 'starting') return this.#warming === host ? 'gpu' : 'build';
-    return state === 'ready' || state === 'entered' ? 'ready' : 'request';
+    if (state === 'starting') return this.#warming === host ? colors.gpu : colors.build;
+    return state === 'ready' || state === 'entered' ? colors.ready : colors.request;
   }
 
   postLateUpdate(): void {
@@ -142,7 +165,7 @@ export class ClientAuras extends System {
         this.#box.max.y = 1.6;
         if (!this.#frustum.intersectsBox(this.#box.expandByScalar(DOORSTEP_M))) continue;
         if (batch.count === CAPACITY) batch = this.#batches[++index] ?? this.#add();
-        batch.add(min.x, min.z, size.x, size.z, colors[this.phase(host)], full);
+        batch.add(min.x, min.z, size.x, size.z, this.#color(host), full);
       }
     }
     for (const one of this.#batches) one.finish();

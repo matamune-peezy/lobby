@@ -115,7 +115,7 @@ export interface InteriorHost {
   /** Whether a scene outside the picture may do another warm pass. */
   canWarm?(): boolean;
   /** New WebGPU render pipelines requested by an interior's warm pass. */
-  onPipelines?(count: number): void;
+  onPipelines?(): void;
   /** One short line for the panel about how far `create` has come. */
   report(text: string): void;
 }
@@ -353,10 +353,8 @@ const whose = (owner: string) => `${owner.slice(0, 8)}'s`;
 
 /** What `ClientInteriors` emits. */
 export interface InteriorsEvents {
-  /** Loading milestones for the street diagnostics, before physics and entry. */
-  building: [host: string];
-  pipelines: [host: string, count: number];
-  built: [host: string];
+  /** The aura changes colour when the GPU starts compiling the interior. */
+  pipelines: [host: string];
   /**
    * The panel's line about interiors, whenever there is something new to say and not in every tick:
    * the interior the visitor is in or the one being got ready, before any other.
@@ -735,7 +733,6 @@ export class ClientInteriors extends System<InteriorsEvents> {
       drawing: false,
     };
     this.#held = one;
-    this.emit('building', program.host);
     if (one.sparePanel) one.spare.object.add(one.sparePanel.object);
     this.#project(one);
     const host: InteriorHost = {
@@ -748,8 +745,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
         const block = this.world.entities.blocks.get(program.host);
         return one.wanted && block?.visit === 'visiting' && distanceToBlock(block, this.world.graphics.rig.position) <= DOORSTEP_M;
       },
-      onPipelines: (count) => {
-        if (one.wanted && one.state === 'starting') this.emit('pipelines', program.host, count);
+      onPipelines: () => {
+        if (one.wanted && one.state === 'starting') this.emit('pipelines', program.host);
       },
       report: (text) => {
         if (one.state !== 'starting' || !one.wanted) return;
@@ -767,7 +764,6 @@ export class ClientInteriors extends System<InteriorsEvents> {
           one.interior = interior;
           interior.resize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
           one.state = 'ready';
-          this.emit('built', program.host);
           one.report = '';
           this.#tell();
         },

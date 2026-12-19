@@ -339,10 +339,9 @@ async function visit() {
   // Look through the open front from six metres away, before starting a visit.
   const at = `node=${web.node}&at=32,22,180`;
   const boxes = { before: () => { if (window === top) localStorage.setItem('lobby.outlines', 'on'); } };
-  const ann = await open(`${at}&heatmap`, boxes);
+  const ann = await open(at, boxes);
   await ann.page.waitForSelector('#arrival', { state: 'detached', timeout: WAIT_MS });
-  await ann.page.waitForFunction(() => document.getElementById('load-level').textContent === 'Full detail');
-  await ann.page.keyboard.press('h');
+  await reads(ann.page, 'the block before a visit', /^blocks +1 near$/m);
   await eyes(ann);
   const plain = await open(`${at}&safemode`, boxes);
   await reads(plain.page, 'the page in safe mode', /^blocks +1 near$/m);

@@ -193,12 +193,6 @@ export class ClientOutsides extends System {
     return this.#exteriors.get(host)?.level;
   }
 
-  /** A node can supply detail before a visit, even on a fresh page. */
-  hasNodeDetail(host: string): boolean {
-    const exterior = this.#exteriors.get(host);
-    return !!(exterior?.previewSite && this.#skyline?.hasDetail(exterior.previewSite));
-  }
-
   of(host: string): OutsideInfo | undefined {
     const drawn = this.#exteriors.get(host);
     return drawn && { host, vertices: drawn.vertices, triangles: drawn.triangles, corner: drawn.site?.min };

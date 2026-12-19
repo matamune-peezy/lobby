@@ -147,7 +147,6 @@ test('a checked visit survives departure but not reassignment, resizing or delis
     outsides.release('host');
     outsides.prepare(view,720,1);
     assert.equal(outsides.level('host'),2);
-    assert.equal(outsides.hasNodeDetail('host'),false);
     assert.equal(stage.raycast(ray()).distance,5);
     if (reason === 'owner') block.owner = 'other';
     if (reason === 'size') block.size = {...block.size,x:3};

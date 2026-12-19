@@ -18,7 +18,6 @@ import { ClientFollows } from './systems/ClientFollows';
 import { ClientGraphics } from './systems/ClientGraphics';
 import { ClientHud } from './systems/ClientHud';
 import { ClientInteriors } from './systems/ClientInteriors';
-import { ClientLoadMap } from './systems/ClientLoadMap';
 import { Network } from './systems/Network';
 import { ClientOutsides } from './systems/ClientOutsides';
 import { ClientOwnBlock } from './systems/ClientOwnBlock';
@@ -114,7 +113,6 @@ export function createClientWorld(): World {
   world.register('follows', ClientFollows);
   world.register('chat', ClientChat);
   world.register('auras', ClientAuras);
-  if (new URLSearchParams(location.search).has('heatmap')) world.register('loadMap', ClientLoadMap);
   world.register('interiors', ClientInteriors);
   return world;
 }

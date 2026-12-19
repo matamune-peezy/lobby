@@ -261,23 +261,6 @@
       #hud { position: fixed; right: var(--right); top: calc(var(--top) + 52px); padding: 14px; margin: 0;
         font: 12px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 14px;
         max-width: min(560px, 88vw); max-height: 62dvh; overflow: auto; user-select: text; }
-      #load-map { position: fixed; top: var(--top); left: var(--left); z-index: 2; pointer-events: none;
-        width: 264px; background: #070d1bf2; border: 1px solid #b0deff38; border-radius: 14px;
-        box-shadow: 0 6px 22px #0005; padding: 12px 14px; font: 12px/1.65 system-ui, sans-serif;
-        font-variant-numeric: tabular-nums; transform-origin: top left; }
-      .loading #load-map, body:has(dialog[open]) #load-map { display: none; }
-      #load-map svg { display: block; width: 100%; height: auto; stroke: none; margin: 8px 0; border-radius: 6px;
-        background: radial-gradient(#718ba94a 1px, transparent 1px) center / 14px 14px, #131f31; }
-      #load-map div { display: flex; align-items: baseline; gap: 8px; }
-      #load-map b { font-size: 11px; letter-spacing: .12em; }
-      #load-map span { margin-left: auto; }
-      #load-map small { color: #a6b8d0; font-size: 11px; }
-      #load-map .events { margin: 8px 0; padding: 7px 0; border-block: 1px solid #ffffff20; display: grid;
-        grid-template-columns: 1fr auto auto; gap: 0 10px; text-align: right; }
-      #load-map .events :nth-child(3n+1) { text-align: left; }
-      #load-map .events span { margin: 0; }
-      @media (max-height: 530px), (max-width: 600px) { #load-map { transform: scale(.76); } }
-      @media (max-height: 440px) { #load-map svg { display: none; } }
       #stick, .pad { position: fixed; display: none; touch-action: none; filter: drop-shadow(0 1px 4px #000); }
       #stick { left: calc(var(--left) + 16px); bottom: calc(var(--bottom) + 28px); width: 120px; height: 120px;
         border: 1.5px solid #ffffffad; border-radius: 50%; pointer-events: none; background: #05081738; }
@@ -433,22 +416,6 @@
       <button id="placing-cancel">Cancel</button>
     </div>
     <pre id="hud" aria-label="Diagnostics" tabindex="0" hidden></pre>
-    <aside id="load-map" hidden aria-label="Block loading diagnostics">
-      <div><b>LOAD MAP</b><span id="load-frame"></span></div>
-      <svg viewBox="-90 -50 180 100" aria-label="Nearby blocks, north up">
-        <g id="load-sites"></g>
-        <path id="load-heading" d="M0 -18 L-9 -8 L0 -4 L9 -8 Z" fill="#ffffff50"/>
-        <circle r="2.6" fill="white" stroke="#081223" stroke-width="1"/>
-        <circle id="load-eye" r="1.5" fill="#39deff"/>
-        <text x="80" y="-41" fill="#a6b8d0" font-size="6">N</text>
-      </svg>
-      <div><strong id="load-target"></strong><span id="load-level"></span></div>
-      <div style="color:#39deff"><div id="load-range"></div><span id="load-camera"></span></div>
-      <div style="color:#ffb441"><div id="load-range-feet"></div><span id="load-feet"></span></div>
-      <div class="events" id="load-events"></div>
-      <div><strong id="load-state"></strong><span id="load-count"></span></div>
-      <div><small id="load-lock">L &nbsp; Lock block</small><span><small>H &nbsp; Hide map</small></span></div>
-    </aside>
     <div id="privacy" role="status" hidden>Nearby standalone block hosts can learn your IP address before you enter. Nodes and hosts may post visits to Discord.</div>
     <div id="stick" aria-hidden="true"><div id="stick-knob"></div></div>
     <button id="jump" class="pad" aria-label="Jump, double-tap to fly">A</button>

@@ -322,7 +322,7 @@ export function createInteriorScene(
   renderer: THREE.WebGPURenderer,
   report: (kind: ReportKind, about: number, message: string) => void,
   spare?: THREE.Object3D,
-  onPipelines?: (count: number) => void,
+  onPipelines?: () => void,
 ): InteriorScene {
   const scene = new THREE.Scene();
   scene.name = 'interior';
@@ -1054,8 +1054,7 @@ export function createInteriorScene(
       renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.setRenderTarget(small);
       sight(camera);
-      const requested = inBackground(renderer, () => pipeline.render());
-      if (requested) onPipelines?.(requested);
+      if (inBackground(renderer, () => pipeline.render())) onPipelines?.();
     } finally {
       warming = false;
       things = [];
