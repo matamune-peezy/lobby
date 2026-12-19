@@ -37,7 +37,8 @@ export function reached(world) {
 /** The page's policy, a directive each, for `world`. */
 export function pagePolicy(world) {
   return [
-    "default-src 'none'", // what is not named below is not loaded: no picture, font, sound or plugin from anywhere
+    "default-src 'none'", // what is not named below is not loaded: no font, sound or plugin from anywhere
+    "img-src 'self'", // the page's own icons, which a browser may load under the page's policy
     // The page's own files alone: no script written in the page, none evaluated from text, none from a blob. A
     // block's program needs eval, and has it in its own frame, which does not take this policy over (FRAME_PATH).
     // 'wasm-unsafe-eval': the page compiles its WebAssembly (the client, PhysX), which is no script.
