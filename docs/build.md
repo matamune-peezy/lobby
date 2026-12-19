@@ -79,6 +79,7 @@ Look at all four sides, and from all four walls: people walk round it and, unles
 The contract's LIMITS says all of them. Those that shape a block from the start:
 
 - **The outside:** one mesh of at most 65,535 vertices and 32,768 triangles, 512 shapes, done in 500 ms at the host. Keep it plain: the inside is where the work goes.
+- **Nearby detail** fits in the node cache up to 2,048 compressed bytes. A larger exterior still passes. Nodes share only the preview, so people approaching for the first time see full detail once they connect to the host. Check the size in the Block panel or `block-status.txt`, or run `mv-host validate` or `mv-host status`. To reduce it, try fewer shapes or reuse dimensions and colours. Measure again after each edit.
 - **The inside:** 2,000,000 triangles in view, 1,000 objects, 32 lights of which 2 cast shadows, textures up to 4,096 on a side, 120 seconds of sound. What would pass a limit is left out and reported, and the rest is drawn.
 - **What is solid:** 4,096 solid objects, each instance counted, and 300,000 of their triangles. Beyond, what comes later is drawn and passable. Grass, leaves and small clutter are passable anyway.
 - **The files:** 1,024, all named in `block.json`'s `files`, 16 MiB together.

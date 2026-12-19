@@ -103,26 +103,27 @@
  * network, no storage, no document and no graphics device. What it makes crosses to the visitor's
  * page as data, is checked there, and is drawn by the page. One start goes like this:
  *
- * 1. The visitor comes within 8 m of the block, or is about to: at the pace they go they will be
- *    there within a second. The page fetches the program's files from the block's host and verifies
- *    every byte against the name of the program's version.
- * 2. The sandbox starts, and every file reachable from the main file is loaded, dependencies
- *    first. CODE AT THE TOP LEVEL OF A FILE RUNS NOW, once.
- * 3. If the main file exports `outside` and the visitor's browser holds no mesh for this version
- *    yet, `outside(mesh, block)` is called, once. The mesh is checked and drawn.
- * 4. If the main file exports `init` and the visitor's browser can draw an inside (it needs
- *    WebGPU), `init(block)` is called, once, and awaited. What `init` adds to `scene` of 'mv' is
- *    the inside. The page gets it ready to draw, which may take seconds; `flush()` sends what is
- *    there so far, so that this work starts before `init` returns. An `init` that has not returned
- *    after 60 seconds is given up. NOBODY IS LET IN BEFORE THE INSIDE IS READY: until then the wall
- *    of the box stops the visitor, and the page says that the block is loading. Somebody who walks
- *    up takes one to two seconds to the wall, so an inside that is ready by then is never seen
- *    closed. A program without `init` is open at once.
+ * 1. From the street the page can show the node's exterior drawing. When the visitor's feet
+ *    come within 1 m of the block's box, the page asks to visit, fetches the program's files
+ *    from the host and verifies them against the name of the program's version.
+ * 2. When a sandbox starts, it loads every file reachable from the main file, dependencies
+ *    first. CODE AT THE TOP LEVEL OF A FILE RUNS NOW, once per sandbox.
+ * 3. If the main file exports `outside`, the sandbox calls `outside(mesh, block)` before
+ *    `init`, even if the page already has a checked mesh for this version. The page may
+ *    also run a separate sandbox just to make the outside while the inside waits.
+ * 4. If the browser supports WebGPU and the main file exports `init`, the page starts the
+ *    inside when the visitor is in the box or within 1 m and stopped or heading in. It calls
+ *    `init(block)` once and awaits it. What `init` adds to `scene` of 'mv' is the inside.
+ *    The page gets it ready to draw, which may take seconds. `flush()` sends what is there
+ *    so far, so that this work starts before `init` returns. An `init` that has not returned
+ *    after 60 seconds is given up. The wall stops the visitor until the inside is ready
+ *    and the page says that the block is loading. Keep first entry quick. A program
+ *    without `init` opens as soon as the page knows it has no inside.
  * 5. The moment the visitor passes a wall of the box, `enter()` is called. From then on
  *    `frame(f)` is called once for each picture, and what changed in the scene is drawn. When
  *    they step out, `leave()` is called and the calls to `frame` stop. They may step in again.
- * 6. Half a minute after the visitor has walked away, the sandbox is closed. Nothing of it is
- *    kept. When they come back, everything starts again from step 2.
+ * 6. Leaving the 1 m zone cancels unfinished startup. The page ends the visit beyond 4 m
+ *    and can keep one finished inside for five more seconds. Starting another replaces it.
  *
  * A program does not know who visits. It is never told a name, an identity or an address, nor where a
  * visitor is or what they press while they are outside the box.
@@ -147,12 +148,9 @@
  *
  * THE OUTSIDE
  *
- * Every visitor runs `outside`, in the block's sandbox, as step 3 above says. The host runs it
- * once as well, as its check before it serves the folder, and sends no mesh: a host is somebody's
- * home computer, and what it uploads must stay small, so the few kilobytes of code travel and the
- * mesh is made where it is seen. A visitor's browser keeps the mesh it made, under the name of the
- * program's version, and draws the block from that when it sees it again. So `outside` runs once
- * for a version in a browser, and the same mesh must come out of it everywhere and every time:
+ * The host checks `outside` before serving the folder and publishes a compact drawing to
+ * the node. A visitor's browser can also run `outside` and keep the checked mesh under the
+ * name of the program's version. Every call must produce the same mesh for that version.
  *
  * - `outside` is handed the mesh writer and `{ size, random() }` and nothing else. What it draws
  *   must depend on NOTHING BUT THE PROGRAM'S FILES AND THE BOX. No `Math.random()`, no `Date`, no
@@ -179,6 +177,9 @@
  * - The full exterior fits in one mesh of at most 65,535 vertices and 32,768 triangles.
  *   The host and visitor check every shape against the box and recompute the full costs.
  *   A refused drawing cannot be served. The visitor can still enter if its own drawing failed.
+ * - Nodes can share the full exterior before a visit if it fits in 2,048 bytes after compression.
+ *   A larger drawing still passes. Nodes share only the preview until the host supplies the full
+ *   block on a visit. Check the size in block-status.txt or with mv-host validate.
  *
  * DRAWING WITH THE MESH WRITER
  *
@@ -554,8 +555,8 @@
  *
  * Who is who. A program never learns a name or a key. A visitor is a NUMBER, given by the host for
  * one visit: whole, from 1 up, and not given twice for as long as the host runs. A visit lasts while
- * the visitor stays near the block, through every restart of the host half; walking away (12 m)
- * and coming back is a new visit and a new number. The `from` of an event is the number of the
+ * the visitor stays near the block, through every restart of the host half. Moving more than 4 m
+ * away and coming back starts a new visit with a new number. The `from` of an event is the number of the
  * visit its message came in on, which the host knows from the link and no sender can choose.
  *
  * Who is inside. The host half is told, in every `frame`, of every welcomed visitor whose feet are

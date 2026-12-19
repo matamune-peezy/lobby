@@ -8,6 +8,9 @@ import type { PlacedMesh } from '../sandbox/wire';
 export type Site = Pick<BlockInfo, 'min' | 'size'>;
 type Level = 0 | 1 | 2;
 
+export const CLOSE_DETAIL_M = 50;
+export const KEEP_DETAIL_M = 54;
+
 interface Layer extends Coverage {
   shapes?: Shape[];
   handles: StageHandle[];
@@ -40,7 +43,7 @@ export class Exterior extends Entity {
   get site() { return this.#site; }
   get level() { return this.#level; }
   inCloseRange(distance: number): boolean {
-    return distance <= (this.#level === 2 ? 54 : 50);
+    return distance <= (this.#level === 2 ? KEEP_DETAIL_M : CLOSE_DETAIL_M);
   }
 
   get hasFull() { return !!(this.#layers[2].shapes?.length); }

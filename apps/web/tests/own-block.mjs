@@ -150,7 +150,7 @@ const status = (page) => page.evaluate(() => mv.engine.ownBlock.status());
 const up = (page) => until(page, 'the own block is up', () => mv.engine.ownBlock.status().state === 'up');
 /**
  * Somebody sees a block, comes to its door and is let into it: its inside is ready. `box` says which block it has
- * to be. They stand still two metres in front of its wall at the highest z, where its inside is got ready
+ * to be. They stand still one metre in front of its wall at the highest z, where its inside is got ready
  * (packages/engine/extras/block/Doorstep.ts).
  */
 async function seen(page, box) {
@@ -158,7 +158,7 @@ async function seen(page, box) {
   await until(page, `a block at ${box} is seen`, listed, box);
   await page.evaluate((box) => {
     const { min, size } = [...mv.entities.blocks.values()].find(({ min, size }) => String([min.x, min.z, size.x, size.z, size.y]) === String(box));
-    mv.player.body.reset(mv.player.body.position.clone().set(min.x + size.x / 2, 0, min.z + size.z + 2));
+    mv.player.body.reset(mv.player.body.position.clone().set(min.x + size.x / 2, 0, min.z + size.z + 1));
   }, box);
   await until(page, `a block at ${box} is seen and its inside ready`, (box) => {
     const block = [...mv.entities.blocks.values()].find(({ min, size }) => String([min.x, min.z, size.x, size.z, size.y]) === String(box));
@@ -190,9 +190,6 @@ async function drawn(page, from, to) {
   await page.waitForTimeout(400);
 }
 
-/** A block's outside and inside are its visitors' alone, and a visitor is who is some 8 m from it. */
-const near = (page) => page.evaluate(() => mv.player.body.position.setZ(50));
-
 async function draw() {
   const ann = await open(await person(), '32,58');
   await drawn(ann, [0.3, -0.55], [-0.35, -0.25]);
@@ -222,7 +219,6 @@ async function draw() {
   check(String([box[2], box[3], box[4]]) === String(higher.size), `it was drawn as ${higher.size} and stands as ${box}`);
   check(box[2] >= 8 && box[3] >= 8, `what was drawn came out small: ${box}`);
   await shot(ann, 'far');
-  await near(ann);
   await seen(ann, box);
   const front = await ann.evaluate(async () => {
     const program = mv.content.list()[0];
@@ -273,7 +269,6 @@ async function touch() {
   await up(ann);
   const { box } = await status(ann);
   check(String([box[2], box[3], box[4]]) === String(size), `it was drawn as ${size} and stands as ${box}`);
-  await near(ann);
   await seen(ann, box);
   await shot(ann, 'phone-up');
   return `${size.join(' x ')} m`;
@@ -385,17 +380,37 @@ async function folder() {
   await shot(ann, 'agent');
 
   const main = await read('main.js');
+  await told('the compressed exterior size', /^OK[\s\S]*Compressed exterior uses \d+ of 2048 bytes/);
   const before = await bob.evaluate(() => mv.content.list()[0].scene.manifest);
   await write('main.js', main.replace('const LINE = 0xffc478', 'const LINE = 0xff2200'));
   await until(bob, 'a change reaches the visitor', (before) => mv.content.list()[0]?.scene?.manifest !== before && mv.content.list()[0]?.complete, before);
 
+  // Change only the outside so the visitor can still enter the last good version after a bad edit.
+  await write('main.js', main.replace('export function outside(mesh, block) {', `export function outside(mesh, block) {
+    for (let i = 0; i < 512; i++) {
+      mesh.box(block.random() * 8 - 4, block.random() * 4 + 1, block.random() * 8 - 4, 1, 1, 1);
+    }
+    return;
+  `));
+  await told('that the live drawing exceeds the cache limit', /^OK[\s\S]*Compressed exterior is \d+ bytes, over the 2048-byte limit/);
+  await until(ann, 'the tablet warns without rejecting the edit', () => {
+    const notice = document.getElementById('own-exterior');
+    return notice.dataset.tone === 'warning' && !notice.hidden && notice.textContent.includes('preview') &&
+      document.getElementById('own-state').dataset.tone === 'live' && !mv.engine.ownBlock.status().wrong.length;
+  });
+  await ann.locator('#own-exterior').scrollIntoViewIfNeeded();
+  await shot(ann, 'exterior');
   await write('main.js', `${main}\nthis is no program`);
   await told('that it is broken', /^NOT IN ORDER[\s\S]*main\.js: /);
   check((await status(ann)).wrong.length > 0, 'the tablet says nothing of a broken file');
   await shot(ann, 'broken');
   await seen(bob, box);
   await write('main.js', main);
-  await told('that it is in order again', /^OK/);
+  await told('that it is in order again', /^OK[\s\S]*Compressed exterior uses \d+ of 2048 bytes/);
+  await until(ann, 'the smaller exterior clears the warning', () => {
+    const notice = document.getElementById('own-exterior');
+    return !notice.dataset.tone && notice.textContent.includes('of 2048 bytes');
+  });
 
   await write('block.json', (await read('block.json')).replace('[12, 6, 12]', '[16, 8, 10]'));
   await until(ann, 'the block has its new size', () => {

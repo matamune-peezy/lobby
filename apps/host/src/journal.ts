@@ -12,7 +12,7 @@
 // pushes out only its own older lines and no event of the host. Who comes and goes is up to strangers in
 // the same way, and is kept apart for the same reason.
 
-import type { Box } from './types.ts';
+import type { Box, Outside } from './types.ts';
 
 /**
  * What a host says of the outside of a scene, as its check found it: `drawn: false` for a program that
@@ -20,7 +20,7 @@ import type { Box } from './types.ts';
  * milliseconds the program took to load and to draw it, and how far the mesh reaches, as the lowest
  * corner of the box around its vertices and the highest, six numbers in metres from the block's corner.
  */
-export type OutsideSaid = { drawn: false } | { drawn: true; vertices: number; triangles: number; ms: number; reach: number[] };
+export type OutsideSaid = { drawn: false } | ({ drawn: true } & Outside);
 
 /**
  * What a host says of where its block stands (`placeSaid` of `./place.ts`).

@@ -11,14 +11,29 @@ function length(kind: number, points: number): number {
   throw Error('Invalid shape');
 }
 
+/** Keep the measurement even when only the preview can be published. */
+interface Compression {
+  compressedBytes: number | null;
+  exterior?: Uint8Array;
+}
+
+export function exteriorReport(bytes: number | null | undefined): { text: string; warning: boolean } | undefined {
+  if (bytes === undefined || bytes === 0) return;
+  if (bytes !== null && bytes <= LIMIT) {
+    return { text: `Compressed exterior uses ${bytes} of ${LIMIT} bytes.`, warning: false };
+  }
+  const reason = bytes === null ? 'Exterior compression unavailable.' : `Compressed exterior is ${bytes} bytes, over the ${LIMIT}-byte limit.`;
+  return { text: `${reason} Nodes can only share the preview. Visitors get full detail when they connect to the host.`, warning: true };
+}
+
 /** Only called on an already checked outside. Failure leaves the ordinary preview intact. */
-export async function compressExterior(raw: Uint8Array): Promise<Uint8Array | undefined> {
-  if (!raw.length) return;
+export async function compressExterior(raw: Uint8Array): Promise<Compression> {
+  if (!raw.length) return { compressedBytes: 0 };
   try {
     const records: Uint8Array[] = [];
     for (let i = 0; i < raw.length;) {
       const end = i + length(raw[i], raw[i + 5]);
-      if (end > raw.length || records.length >= MAX_SHAPES) return;
+      if (end > raw.length || records.length >= MAX_SHAPES) return { compressedBytes: null };
       records.push(raw.subarray(i, end));
       i = end;
     }
@@ -30,9 +45,10 @@ export async function compressExterior(raw: Uint8Array): Promise<Uint8Array | un
     }
     const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
     const packed = new Uint8Array(await new Response(stream).arrayBuffer());
-    if (packed.length <= LIMIT) return packed;
+    return { compressedBytes: packed.length, exterior: packed.length <= LIMIT ? packed : undefined };
   } catch {
     // Compression is optional on older browsers.
+    return { compressedBytes: null };
   }
 }
 

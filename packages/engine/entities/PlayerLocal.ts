@@ -312,7 +312,11 @@ export class PlayerLocal extends Entity {
     const wanted = (was: number, far: number) => (!third ? 0 : door === undefined ? far : Math.min(far, (was * door) / (door + delta)));
     this.#shoulder = this.#extend(1, 0, this.#shoulder, wanted(this.#shoulder, CAMERA_SHOULDER), delta);
     this.#away = this.#extend(0, 1, this.#away, wanted(this.#away, distance), delta);
-    camera.position.y += CAMERA_LIFT - (this.world.physics.raycast(camera.position, DOWN, CAMERA_LIFT) ?? CAMERA_LIFT);
+    // A ray starting within a block's thin boundary hits at zero even just
+    // under its roof. Only solid ground should lift the camera in that case.
+    let below = this.world.physics.raycast(camera.position, DOWN, CAMERA_LIFT);
+    if (below === 0) below = this.world.physics.raycast(camera.position, DOWN, CAMERA_LIFT, Layers.environment);
+    if (below !== undefined) camera.position.y += CAMERA_LIFT - below;
   }
 
   /** In how many seconds the person goes through the open side of a block, by what they ask for now, if that is within `DOOR_SECONDS`. */

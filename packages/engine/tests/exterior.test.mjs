@@ -146,6 +146,8 @@ test('a checked visit survives departure but not reassignment, resizing or delis
     outsides.set('host',placed());
     outsides.release('host');
     outsides.prepare(view,720,1);
+    assert.equal(outsides.level('host'),2);
+    assert.equal(outsides.hasNodeDetail('host'),false);
     assert.equal(stage.raycast(ray()).distance,5);
     if (reason === 'owner') block.owner = 'other';
     if (reason === 'size') block.size = {...block.size,x:3};
@@ -306,20 +308,28 @@ test('a block that moves while one of another size takes its place keeps its bui
 });
 
 test('the close drawing survives mixed record lengths and stays within both size limits', async () => {
-  const { compressExterior, expandExterior } = await import('../extras/block/ExteriorDetail.ts');
+  const { compressExterior, expandExterior, exteriorReport } = await import('../extras/block/ExteriorDetail.ts');
   const { deflateSync } = await import('node:zlib');
   const raw = Uint8Array.from([18,22,22,18,74].flatMap((size, kind) => {
     const record = Array.from({ length: size }, (_, i) => kind + i);
     record[5] = kind === 4 ? 16 : 0;
     return record;
   }));
-  const packed = await compressExterior(raw);
+  const { exterior: packed, compressedBytes } = await compressExterior(raw);
+  assert.equal(compressedBytes, packed.length);
+  assert.equal(exteriorReport(2048).warning, false);
+  assert.equal(exteriorReport(2049).warning, true);
+  assert.equal(exteriorReport(undefined), undefined);
+  assert.equal(exteriorReport(0), undefined);
+  assert.match(exteriorReport(null).text, /unavailable/);
   assert.deepEqual(await expandExterior(packed), raw);
-  assert.equal(await compressExterior(raw.slice(0, -1)), undefined);
-  assert.equal(await compressExterior(new Uint8Array(513 * 18)), undefined);
+  assert.deepEqual(await compressExterior(raw.slice(0, -1)), { compressedBytes: null });
+  assert.deepEqual(await compressExterior(new Uint8Array(513 * 18)), { compressedBytes: null });
   const noisy = new Uint8Array(512 * 18);
   for (let i = 0; i < noisy.length; i += 18) crypto.getRandomValues(noisy.subarray(i + 6, i + 18));
-  assert.equal(await compressExterior(noisy), undefined);
+  const over = await compressExterior(noisy);
+  assert.ok(over.compressedBytes > 2048);
+  assert.equal(over.exterior, undefined);
   await assert.rejects(expandExterior(new Uint8Array(2049)), /length/);
   await assert.rejects(expandExterior(deflateSync(new Uint8Array(512 * 74 + 3))), /Oversized/);
   await assert.rejects(expandExterior(deflateSync(Uint8Array.of(1, 0, 0, 0, 0, 0, 0, 0))), /length/);

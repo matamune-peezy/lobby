@@ -17,6 +17,7 @@ import { System } from './System';
 import { certify_device } from '../wasm/mv_client_web';
 import type { WorldOptions } from '../World';
 import type { World } from '../World';
+import { exteriorReport } from '../extras/block/ExteriorDetail';
 import { middleOf, sideFacingStart } from '../extras/block/BlockPlace';
 import type { Box, Side } from '../extras/block/BlockPlace';
 import { changeLibrary, entryOf, hostSeed, readBlock, readLibrary } from '../extras/stores/OwnBlockStore';
@@ -76,6 +77,8 @@ export interface OwnBlockStatus {
   storageError?: string;
   /** The host has a working version even if a later edit was rejected. */
   serving: boolean;
+  /** Detail available to nodes for the version being served, even after a rejected edit. */
+  exterior?: ReturnType<typeof exteriorReport>;
   /** What is wrong with the files, a line for each. */
   wrong: string[];
   /** Why the inside of what is served failed as it ran here, if it did: nobody gets in then. */
@@ -329,6 +332,7 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
       ...(label === undefined ? {} : { folder: { label, open: this.#opened ? (this.#opened.granted ? 'open' : 'asks') : 'copied' } as const }),
       storageError: this.#storageError,
       serving: !!this.#host?.started && !!this.#host.world.hosting.program(),
+      exterior: exteriorReport(hosting?.outside?.compressedBytes),
       wrong: this.#wrong,
       ...(this.#inside ? { inside: this.#inside } : {}),
     };
@@ -814,13 +818,14 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
   async #write(): Promise<void> {
     const opened = this.#opened;
     if (!opened?.granted || !this.#host) return;
-    const { state, box, wrong, inside, serving } = this.status();
+    const { state, box, wrong, inside, serving, exterior } = this.status();
     const lines = [
       wrong.length ? (serving ? 'NOT IN ORDER: the version before is still served' : 'NOT IN ORDER: no version is served')
         : inside ? 'NOT IN ORDER: this version is served, and nobody can get in'
         : state === 'up' ? 'OK: this version is served' : 'WAITING: the block does not stand yet',
       ...wrong.map((line) => `  ${line}`),
       ...(inside ? [`  inside: ${inside}`] : []),
+      ...(exterior ? [exterior.text] : []),
       ...(box && state === 'up' ? [`stands at: x ${box[0]} to ${box[0] + box[2]}, z ${box[1]} to ${box[1] + box[3]}, ${box[4]} m high`, `the start of the world is towards: ${sideFacingStart(box)}`] : []),
       ...(this.#lines.length ? ['the program at the host said:', ...this.#lines.map((line) => `  ${line}`)] : []),
       ...(this.#previews?.takes.said ? [this.#previews.takes.said] : []),

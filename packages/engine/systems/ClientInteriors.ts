@@ -71,6 +71,7 @@ import { suit } from './ClientGraphics';
 import { outside } from '../extras/world/boxes';
 import type { Box } from '../extras/world/boxes';
 import { ControlPriorities } from '../extras/world/ControlPriorities';
+import { distanceToBlock, DOORSTEP_M } from '../extras/block/Doorstep';
 import { JUMP_HEIGHT, PLAYER, STREET } from '../extras/world/PlayerBody';
 import type { Asked, Door, Given } from '../sandbox/control';
 import { nearestDoor, outsideDoor, outsideNearest } from '../extras/block/Doors';
@@ -111,6 +112,10 @@ export interface InteriorHost {
    * drawn with, so that the first to come inside costs no long frame. Left out where nobody can come.
    */
   spare?: THREE.Object3D;
+  /** Whether a scene outside the picture may do another warm pass. */
+  canWarm?(): boolean;
+  /** New WebGPU render pipelines requested by an interior's warm pass. */
+  onPipelines?(count: number): void;
   /** One short line for the panel about how far `create` has come. */
   report(text: string): void;
 }
@@ -237,19 +242,8 @@ const STEP = 0.3;
 /** How high the inside of a low block reaches all the same, in metres: whoever jumps in it does not leave it. */
 const LOWEST = PLAYER.height + JUMP_HEIGHT;
 
-/**
- * How far from a closed block's wall, or above its roof, the page still says why it is closed, in metres: a
- * little farther than where the wall stops the visitor, so that the line does not come and go as they press
- * and let go.
- */
-const SAID_M = PLAYER.radius + 1.2;
-
-/**
- * How long an interior is kept after the visit to its block ended, in seconds. A visit ends when the
- * visitor walks some metres away or the node is lost for a moment, and a program takes seconds to get
- * ready again, so its interior outlives a walk around the corner.
- */
-const LINGER_SECONDS = 30;
+/** A quick return can reuse the one finished scene until another takes its place. */
+const LINGER_SECONDS = 5;
 
 /**
  * The most device pixels to one CSS pixel while an interior is drawn. The world draws at up to 2 (see
@@ -306,21 +300,11 @@ function writeState(renderer: THREE.WebGPURenderer, state: RendererState): strin
   return changed;
 }
 
-/**
- * The most interiors that are kept although their blocks are not visited any more. The ones that
- * were left longest ago go first. A program behind the wall holds a frame, a worker and whatever
- * memory it took, and a walk along a street would otherwise leave one behind at every door for
- * `LINGER_SECONDS`.
- */
-const MAX_LINGERING = 2;
-
 /** The interior of a program and how the page stands with it. It is this system's alone to make and to change. */
-export interface HeldInterior {
+interface HeldInterior {
   program: Program;
   /** Whose block it was made for. It goes with the block when that changes hands. */
   owner: string;
-  /** How many interiors had been begun in this page before it: the one begun first is looked at first. */
-  begun: number;
   /** What makes the interior, and what gives it up while it is still being made. */
   source: InteriorSource;
   state: InteriorState;
@@ -369,6 +353,10 @@ const whose = (owner: string) => `${owner.slice(0, 8)}'s`;
 
 /** What `ClientInteriors` emits. */
 export interface InteriorsEvents {
+  /** Loading milestones for the street diagnostics, before physics and entry. */
+  building: [host: string];
+  pipelines: [host: string, count: number];
+  built: [host: string];
   /**
    * The panel's line about interiors, whenever there is something new to say and not in every tick:
    * the interior the visitor is in or the one being got ready, before any other.
@@ -380,11 +368,10 @@ export interface InteriorsEvents {
    */
   closed: [why: string];
   /**
-   * The interior of the block `host` hosts is held no longer, for whatever cause: it was asked to be
-   * dropped, its block went or changed hands, it was not visited for too long, or its program has no
-   * inside. Its program has been ended. It comes once for each `hold`.
+   * The program has ended. Emitted once per hold. With `retry`, the same
+   * version may start again on approach, even during the same network visit.
    */
-  dropped: [host: string];
+  dropped: [host: string, retry: boolean];
   /** A program began to hold the visitor (true), or they have themselves back (false), for whatever cause. */
   steered: [on: boolean];
 }
@@ -392,15 +379,12 @@ export interface InteriorsEvents {
 const { clamp } = THREE.MathUtils;
 
 /**
- * The interiors as a system: it keeps the interior of every block it was handed a program for
- * (`hold`), for as long as the block is visited and a while longer, and in every tick's
- * `postLateUpdate`, when everything else of the tick is done, draws the one the visitor is inside in
- * place of the world. In every tick's `update`, after `controls` has moved the rig, it stands the rig
- * where the program asks, if that holds the visitor: before anything reads the rig for the pose.
+ * Holds at most one interior. In `update`, a program steering the visitor
+ * can move the rig after controls and before the pose is read. In
+ * `postLateUpdate`, an entered interior draws in place of the street.
  */
 export class ClientInteriors extends System<InteriorsEvents> {
-  /** How many interiors have been begun. */
-  #begun = 0;
+  #held?: HeldInterior;
 
   /**
    * What the panel says of a visited block whose program the renderer cannot draw, when no interior is
@@ -457,7 +441,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
 
   /** Whether the walls and roof of this block stop whoever is in it as well as whoever is not: its inside is ready and has them so. */
   enclosed(block: BlockInfo): boolean {
-    const one = this.world.entities.programs.get(block.host)?.heldInterior;
+    const one = this.#for(block.host);
     return (one?.state === 'ready' || one?.state === 'entered') && one.interior?.walls === true;
   }
 
@@ -477,12 +461,14 @@ export class ClientInteriors extends System<InteriorsEvents> {
 
   /** What is known of each interior. For a test or the console. */
   list(): InteriorInfo[] {
-    return this.#all().map(({ program: { host }, owner, state, report }) => ({ host, owner, state, report }));
+    if (!this.#held) return [];
+    const { program: { host }, owner, state, report } = this.#held;
+    return [{ host, owner, state, report }];
   }
 
   /** The interior of this host's block once it is ready. For a test or the console. */
   of(host: string): Interior | undefined {
-    return this.world.entities.programs.get(host)?.heldInterior?.interior;
+    return this.#for(host)?.interior;
   }
 
   /** The box whose sides the camera stays on one side of, and at which the picture changes if the block has an inside that is ready: its own, or a higher one for the inside of a low block. */
@@ -493,23 +479,21 @@ export class ClientInteriors extends System<InteriorsEvents> {
 
   /** Where the interior of this host's block stands, if one is held. */
   state(host: string): InteriorState | undefined {
-    return this.world.entities.programs.get(host)?.heldInterior?.state;
+    return this.#for(host)?.state;
   }
 
   /**
-   * Begins to hold the interior of `program`, one of `world.entities.programs`, which `source` makes: it is
-   * `starting` until `create` has answered. `owner` is whose block it is now. An interior that the program has
-   * already is dropped first. Whoever calls this has decided that the program is to run now, and for a
-   * renderer that can draw an interior.
+   * Drop the previous interior before starting this one, even when changing blocks.
+   * The new one stays in `starting` until its source answers `create`.
    */
   hold(program: Program, owner: string, source: InteriorSource): void {
-    if (program.heldInterior) this.#drop(program.heldInterior);
+    if (this.#held) this.#drop(this.#held, this.#held.program !== program);
     this.#begin(program, owner, source);
   }
 
   /** Gives up the interior of the block `host` hosts, if one is held, and ends its program. Emits `dropped`. */
   drop(host: string): void {
-    const held = this.world.entities.programs.get(host)?.heldInterior;
+    const held = this.#for(host);
     if (held) this.#drop(held);
   }
 
@@ -633,13 +617,12 @@ export class ClientInteriors extends System<InteriorsEvents> {
     blink.classList.add('on');
   }
 
-  /** Every interior that is held, the one begun first before the others. */
-  #all(): HeldInterior[] {
-    return [...this.world.entities.programs.values()].flatMap(({ heldInterior }) => heldInterior ?? []).sort((a, b) => a.begun - b.begun);
+  #for(host: string): HeldInterior | undefined {
+    return this.#held?.program.host === host ? this.#held : undefined;
   }
 
   #entered(): HeldInterior | undefined {
-    return this.#all().find(({ state }) => state === 'entered');
+    return this.#held?.state === 'entered' ? this.#held : undefined;
   }
 
   /**
@@ -692,8 +675,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
    */
   #tellClosed(): void {
     const { position } = this.world.graphics.rig;
-    const far = (block: BlockInfo): number => outside(position, PLAYER.height, block);
-    const near = this.#entered() ? [] : [...this.world.entities.blocks.values()].filter((block) => far(block) <= SAID_M);
+    const far = (block: BlockInfo): number => distanceToBlock(block, position);
+    const near = this.#entered() ? [] : [...this.world.entities.blocks.values()].filter((block) => far(block) <= DOORSTEP_M);
     near.sort((a, b) => far(a) - far(b));
     let why = '';
     for (const block of near) if ((why = this.world.programs.closed(block) ?? this.#uncooked(block))) break;
@@ -707,11 +690,9 @@ export class ClientInteriors extends System<InteriorsEvents> {
     return this.state(block.host) === 'ready' && !this.world.physics.cooked(block.host) ? 'This block is loading: building its inside' : '';
   }
 
-  /** Emits the panel's line: the interior the visitor is in or the one being got ready, before any other. */
+  /** Report the current interior, if any. */
   #tell(): void {
-    const all = this.#all();
-    const order: InteriorState[] = ['entered', 'starting', 'failed', 'ready'];
-    const first = order.flatMap((state) => all.filter((one) => one.state === state))[0];
+    const first = this.#held;
     if (!first) return this.emit('said', this.#undrawn || 'none');
     const name = whose(first.owner);
     if (first.state === 'entered') this.emit('said', `inside ${name}`);
@@ -739,7 +720,6 @@ export class ClientInteriors extends System<InteriorsEvents> {
     const one: HeldInterior = {
       program,
       owner,
-      begun: this.#begun++,
       source,
       state: 'starting',
       report: '',
@@ -754,7 +734,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
       before: undefined,
       drawing: false,
     };
-    program.heldInterior = one;
+    this.#held = one;
+    this.emit('building', program.host);
     if (one.sparePanel) one.spare.object.add(one.sparePanel.object);
     this.#project(one);
     const host: InteriorHost = {
@@ -763,6 +744,13 @@ export class ClientInteriors extends System<InteriorsEvents> {
       eye: one.eye,
       feet: one.feet,
       spare: one.spare.object,
+      canWarm: () => {
+        const block = this.world.entities.blocks.get(program.host);
+        return one.wanted && block?.visit === 'visiting' && distanceToBlock(block, this.world.graphics.rig.position) <= DOORSTEP_M;
+      },
+      onPipelines: (count) => {
+        if (one.wanted && one.state === 'starting') this.emit('pipelines', program.host, count);
+      },
       report: (text) => {
         if (one.state !== 'starting' || !one.wanted) return;
         one.report = text;
@@ -779,6 +767,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
           one.interior = interior;
           interior.resize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
           one.state = 'ready';
+          this.emit('built', program.host);
           one.report = '';
           this.#tell();
         },
@@ -790,10 +779,10 @@ export class ClientInteriors extends System<InteriorsEvents> {
   }
 
   /** Gives an interior up, for good, and ends its program: one that is still being made is given up by its source. Emits `dropped`. */
-  #drop(one: HeldInterior): void {
+  #drop(one: HeldInterior, retry = false): void {
     const { program } = one;
-    if (program.heldInterior !== one) return;
-    program.heldInterior = undefined;
+    if (this.#held !== one) return;
+    this.#held = undefined;
     if (one.state === 'entered') this.#stepOut(one);
     const starting = one.state === 'starting';
     one.wanted = false;
@@ -807,7 +796,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
     one.spare.dispose();
     one.sparePanel?.dispose();
     this.#tell();
-    this.emit('dropped', program.host);
+    this.emit('dropped', program.host, retry);
   }
 
   #stepIn(one: HeldInterior): void {
@@ -902,13 +891,13 @@ export class ClientInteriors extends System<InteriorsEvents> {
   #resized(width: number, height: number): void {
     const { renderer, pixelRatio } = this.world.graphics;
     if (this.#entered()) renderer.setPixelRatio(Math.min(pixelRatio, INSIDE_PIXEL_RATIO));
-    for (const one of this.#all()) {
-      this.#project(one);
-      try {
-        one.interior?.resize(width, height, renderer.getPixelRatio());
-      } catch (error) {
-        this.#fail(one, error);
-      }
+    const one = this.#held;
+    if (!one) return;
+    this.#project(one);
+    try {
+      one.interior?.resize(width, height, renderer.getPixelRatio());
+    } catch (error) {
+      this.#fail(one, error);
     }
   }
 
@@ -918,50 +907,50 @@ export class ClientInteriors extends System<InteriorsEvents> {
    * the world is still to be drawn this tick. `time` and `delta` are the tick's, in seconds.
    */
   #draw(time: number, delta: number): boolean {
-    let entered: HeldInterior | undefined;
-    let enteredBlock: BlockInfo | undefined;
-    for (const one of this.#all()) {
-      const block = this.world.entities.blocks.get(one.program.host);
-      // A block that went, or went to another owner, takes its interior with it.
-      if (!block || block.owner !== one.owner) {
-        this.#drop(one);
-        continue;
-      }
-      // Where the visitor stands is told to every interior, not only to the one they are in: the nearest is got ready first.
-      if (one.state !== 'entered') one.feet.copy(this.world.graphics.rig.position).sub({ x: block.min.x + block.size.x / 2, y: 0, z: block.min.z + block.size.z / 2 });
-      // Nobody goes in before every solid thing of the inside is in the page's physics.
-      const cooked = one.state !== 'ready' || this.world.physics.cooked(block.host);
-      // Through solid walls one goes by a door, whose trigger their feet are in, and out when the program asks.
-      if (one.state === 'ready' && cooked && !this.steering && this.#wallsOf(one) && this.world.programs.closed(block) === null) {
-        const door = this.world.physics.door(block.host);
-        if (door >= 0 && door < one.interior!.doors.length) this.#arrive(one, block, door);
-      } else if (one.state === 'entered') {
-        const door = this.#leaving(one);
-        if (door !== null) this.#putOut(one, block, door);
-      }
-      const inside = this.#isInside(block);
-      if (one.state === 'ready' && inside && cooked) this.#stepIn(one);
-      else if (one.state === 'entered' && !inside) this.#stepOut(one);
-      // Whoever stands in an interior keeps it, visited or not.
-      one.unvisited = block.visit === 'visiting' || one.state === 'entered' ? 0 : one.unvisited + delta;
-      if (one.unvisited > LINGER_SECONDS) this.#drop(one);
-      else if (one.state === 'entered') [entered, enteredBlock] = [one, block];
-    }
-    // Of those that only linger, no more than a few are kept: the ones left longest ago go.
-    const lingering = this.#all().filter((one) => one.unvisited > 0).sort((a, b) => a.unvisited - b.unvisited);
-    for (const one of lingering.slice(MAX_LINGERING)) this.#drop(one);
     if (this.#visit && !this.#isInside(this.#visit.box)) this.#visit = null;
-    if (!entered || !enteredBlock) return false;
+    const one = this.#held;
+    if (!one) return false;
+    const block = this.world.entities.blocks.get(one.program.host);
+    if (!block || block.owner !== one.owner) {
+      this.#drop(one);
+      return false;
+    }
+    const feet = this.world.graphics.rig.position;
+    // The visit may stay open for several more metres. Stop its unfinished
+    // sandbox now, and allow a return during this same visit to start it again.
+    if (one.state === 'starting' && (block.visit !== 'visiting' || distanceToBlock(block, feet) > DOORSTEP_M)) {
+      this.#drop(one, true);
+      return false;
+    }
+    if (one.state !== 'entered') one.feet.copy(feet).sub({ x: block.min.x + block.size.x / 2, y: 0, z: block.min.z + block.size.z / 2 });
+    // Nobody goes in before every solid thing of the inside is in the page's physics.
+    const cooked = one.state !== 'ready' || this.world.physics.cooked(block.host);
+    // Through solid walls one goes by a door, whose trigger their feet are in, and out when the program asks.
+    if (one.state === 'ready' && cooked && !this.steering && this.#wallsOf(one) && this.world.programs.closed(block) === null) {
+      const door = this.world.physics.door(block.host);
+      if (door >= 0 && door < one.interior!.doors.length) this.#arrive(one, block, door);
+    } else if (one.state === 'entered') {
+      const door = this.#leaving(one);
+      if (door !== null) this.#putOut(one, block, door);
+    }
+    const inside = this.#isInside(block);
+    if (one.state === 'ready' && inside && cooked) this.#stepIn(one);
+    else if (one.state === 'entered' && !inside) this.#stepOut(one);
+    if (one.state !== 'entered') {
+      one.unvisited = block.visit === 'visiting' ? 0 : one.unvisited + delta;
+      if (one.unvisited >= LINGER_SECONDS) this.#drop(one, true);
+      return false;
+    }
+    one.unvisited = 0;
     // The box and not the block, which may have another one by the time the visitor has left this ground.
-    const { min, size } = enteredBlock;
+    const { min, size } = block;
     const visit = (this.#visit ??= { box: { min, size }, silences: 0 });
     visit.box = { min, size };
 
     // The picture before is still being drawn: it stays on the canvas, and the world is not drawn over it.
-    if (entered.drawing) return true;
-    const one = entered;
+    if (one.drawing) return true;
     const interior = one.interior!;
-    this.#place(one, enteredBlock);
+    this.#place(one, block);
     try {
       const { controls, entities: { player }, graphics } = this.world;
       // A body that a program moves stands on the floor or on nothing.
@@ -973,7 +962,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
         one.panels.update();
       }
       interior.update(time, delta);
-      this.world.stage.gather({ block: enteredBlock, people: interior.people, known: interior.known });
+      this.world.stage.gather({ block: block, people: interior.people, known: interior.known });
       // The program's panels on the screen go over the picture, as its last step (../systems/ClientPanels).
       interior.overlay?.(this.world.panels?.drawScreen(this.world.graphics.renderer) ?? null);
       const drawn = interior.render();

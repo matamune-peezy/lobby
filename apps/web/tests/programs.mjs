@@ -161,11 +161,11 @@ const serve = ({ page }, files, host = HOST, size = SIZE) =>
 const leave = ({ page }, host = HOST) => page.evaluate((host) => window.stage.leave(host), host);
 
 /**
- * Has the visitor stand still at the door of the blocks at CORNER and at [-5, -16], two metres from their walls
+ * Has the visitor stand still at the door of the blocks at CORNER and at [-5, -16], one metre from their walls
  * along z = -6 (packages/engine/extras/block/Doorstep.ts), or where they start, six metres from them, which is
  * not at their door.
  */
-const stand = ({ page }, where) => page.evaluate((z) => void window.stage.world.graphics.rig.position.set(0, 0, z), where === 'door' ? -4 : 0);
+const stand = ({ page }, where) => page.evaluate((z) => void window.stage.world.graphics.rig.position.set(0, 0, z), where === 'door' ? -5 : 0);
 
 /** The sample's files with a band around each pillar: one more box in each of the four. */
 function banded(files) {

@@ -274,8 +274,7 @@ export function sideFacingStart(box: Ground): Side {
 }
 
 /**
- * How far from a block somebody who is to look at it is put, in metres: the nearest and the farthest. A
- * block is an empty box until one is `visit_enter_m` (8 m, packages/network/client-core) from it.
+ * Viewing distance in metres. The street drawing lets somebody see the block from here without visiting it.
  */
 const LOOK_NEAREST_M = 3;
 export const LOOK_FARTHEST_M = 7;

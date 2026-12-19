@@ -11,7 +11,7 @@
 // WHEN A PROGRAM IS STARTED. All of these have to hold:
 //
 // - every file of the program is held and checked (`complete` of ./ClientContent);
-// - the visit to its block stands (the node admitted this client, which it does within a few metres);
+// - the visit to its block stands (the node admitted this client);
 // - the node lists the block with exactly the box the program's manifest declares. A program is
 //   written for one box, and nothing of it is drawn or run while the block's box is another;
 // - the page is looked at. A browser slows the timers of a hidden page and gives it no frames, so a
@@ -53,10 +53,10 @@
 //
 // AT THE DOOR. Getting an inside ready costs the page's thread long frames, and nobody sees an inside
 // before they step in. So a block's inside is started only once the visitor is at its door
-// (../extras/block/Doorstep: in its box, on their way into it, or standing still close by), and never for
+// (../extras/block/Doorstep: inside or within a metre and stopped or heading in), and never for
 // a block they walk past, however near. Until then only its outside is made and drawn. Of the blocks
-// whose inside waits for that, the one whose door the visitor is nearest is started in a tick, and one
-// that was started goes on when the visitor walks away again: its interior is ./ClientInteriors' to keep.
+// whose inside waits for that, the nearest is started. ClientInteriors stops an unfinished one as
+// soon as the visitor steps away. A return during the same visit can start it again.
 // The visitor who walks into a block whose inside is not ready waits at its wall (WHO IS LET IN).
 //
 // A mesh from the cache is the raw mesh as a sandbox once handed it over. It is held to the rule of
@@ -384,7 +384,7 @@ export class ClientPrograms extends System {
     content.on('complete', (host) => this.#whole(host));
     content.on('refused', (host) => this.#refused(host));
     content.on('gone', (host) => this.#gone(host, true));
-    interiors.on('dropped', (host) => this.#dropped(host));
+    interiors.on('dropped', (host, retry) => this.#dropped(host, retry));
     network.on('peerProgram', (peer, bytes) => this.#heardFrom(peer, bytes));
     network.on('peerSection', (peer, bytes) => {
       // The channel of the block that it is about takes it. There is one that could, as good as always.
@@ -448,9 +448,9 @@ export class ClientPrograms extends System {
 
   /** How far the visitor is from the door of this block, or undefined if they are not at it (AT THE DOOR, at the top of this file). */
   #atDoor(block: BlockInfo | undefined): number | undefined {
-    if (!block) return undefined;
+    if (!block || (this.world.interiors.drawn && this.world.interiors.drawn !== block.host)) return undefined;
     const { player } = this.world.entities;
-    return atDoor(block, player.pivot, player.body.velocity);
+    return atDoor(block, this.world.graphics.rig.position, player.body.velocity);
   }
 
   /** How the program of every block stands whose program is whole or whose interior is held. */
@@ -737,16 +737,24 @@ export class ClientPrograms extends System {
     held.waits = undefined;
     held.inside = undefined;
     held.door = undefined;
-    if (!held.heldInterior) this.world.entities.programs.delete(host);
+    const state = this.world.interiors.state(host);
+    if (state === 'starting') this.world.interiors.drop(host);
+    else if (!state) this.world.entities.programs.delete(host);
   }
 
   /** The interiors hold nothing for this host any more: no version runs there, and the copy's channel is closed for good. */
-  #dropped(host: string): void {
+  #dropped(host: string, retry: boolean): void {
     const held = this.world.entities.programs.get(host);
     if (!held) return;
     held.copy?.channel.close(performance.now());
     held.copy = undefined;
     if (!held.version) this.world.entities.programs.delete(host);
+    else if (retry) {
+      const block = this.world.entities.blocks.get(host);
+      if (!block || held.inside === false || held.barred) return;
+      const run = ++held.run;
+      held.door = { owner: block.owner, version: held.version, start: this.#start(host, block.owner, held.version), run };
+    }
   }
 
   /** Takes back what was started of a program and has it wait: nothing of it is drawn or runs until `waits` holds again. */
@@ -809,22 +817,22 @@ export class ClientPrograms extends System {
     return this.#sandbox;
   }
 
-  /**
-   * Has the outside of `version` made and drawn, and its inside started, by the table at the top of
-   * this file. `run` is the count this was begun under: once the record has moved on, what comes back
-   * is still kept for the version, and nothing of it is shown.
-   */
-  async #make(held: Program, owner: string, version: WholeProgram, run: number): Promise<void> {
-    const stale = (): boolean => held.run !== run;
-    const { host } = held;
-    const canDrawInside = this.world.graphics.backend === 'webgpu';
-    const start: ProgramStart = {
+  #start(host: string, owner: string, version: WholeProgram): ProgramStart {
+    return {
       files: { main: version.main, files: version.files },
       name: nameBytes(version.name),
       host,
       owner,
       size: version.size,
     };
+  }
+
+  /** Start the outside and, at the door, the inside. A superseded run may only fill the cache. */
+  async #make(held: Program, owner: string, version: WholeProgram, run: number): Promise<void> {
+    const stale = (): boolean => held.run !== run;
+    const { host } = held;
+    const canDrawInside = this.world.graphics.backend === 'webgpu';
+    const start = this.#start(host, owner, version);
 
     let kept = await this.#cache.get(version.name);
     if (stale()) return;
@@ -863,15 +871,14 @@ export class ClientPrograms extends System {
     // A sandbox that still runs this host's outside for a version before has to answer first.
     await this.#alone.get(host);
     if (stale()) return;
-    // At the door already, or a copy of this version runs still (it was kept while the visitor was away, and its
-    // outside was not): the outside and the inside in one sandbox, as nothing would wait for the other.
-    if (canDrawInside && (held.copy?.name === version.name || this.#atDoor(this.world.entities.blocks.get(host)) !== undefined)) {
-      if (!(await this.#paced(host, stale))) return;
+    if (!(await this.#paced(host, stale))) return;
+    // Check after pacing: the visitor may have moved while the sandbox waited.
+    const block = this.world.entities.blocks.get(host);
+    if (canDrawInside && block?.visit === 'visiting' && this.#atDoor(block) !== undefined) {
       return this.#inside(sandbox, held, owner, version, start, run, true);
     }
 
     // The outside alone.
-    if (!(await this.#paced(host, stale))) return;
     this.#begun(host);
     const answer = sandbox.program.runOutside(start, canDrawInside ? 'webgpu' : 'webgl2');
     this.#alone.set(host, answer);
@@ -885,7 +892,7 @@ export class ClientPrograms extends System {
     if (keep) held.inside = inside;
     // Where the page itself ended the outside, whether an inside follows is not known, and none is started this visit.
     if (outside.state === 'failed' && outside.by === 'page') held.barred = outside.kind === 'clock' ? 'slow' : outside.kind === 'skipped' ? 'skipped' : 'broken';
-    if (!inside) return;
+    if (!inside || held.copy?.name === version.name) return;
     if (!canDrawInside) return this.world.interiors.undrawn(owner);
     this.#wait(held, { owner, version, start, run });
   }
@@ -909,7 +916,7 @@ export class ClientPrograms extends System {
     });
   }
 
-  /** Starts the inside that waited at the door, after the version's outside is drawn: what that outside answers again is only timed. */
+  /** Starts a waiting inside. Reuse the outside if the previous run finished drawing it. */
   async #enter(held: Program, { owner, version, start, run }: Door): Promise<void> {
     const stale = (): boolean => held.run !== run;
     const { host } = held;
@@ -924,7 +931,13 @@ export class ClientPrograms extends System {
     await this.#alone.get(host);
     if (stale()) return;
     if (!(await this.#paced(host, stale))) return;
-    this.#inside(sandbox, held, owner, version, start, run, false);
+    const block = this.world.entities.blocks.get(host);
+    if (block?.visit !== 'visiting' || this.#atDoor(block) === undefined) {
+      held.door = { owner, version, start, run };
+      return;
+    }
+    // A cancelled combined run may still owe the page its first outside.
+    this.#inside(sandbox, held, owner, version, start, run, held.outside === 'making');
   }
 
   /**
@@ -995,7 +1008,8 @@ export class ClientPrograms extends System {
    */
   #inside(sandbox: Sandbox, held: Program, owner: string, version: WholeProgram, start: ProgramStart, run: number, heed: boolean): void {
     const { NoInside, sandboxedProgram } = sandbox.program;
-    const stale = (): boolean => held.run !== run;
+    let stopped = false;
+    const stale = (): boolean => stopped || held.run !== run;
     const { host } = held;
     const whose = `block ${owner.slice(0, 8)}`;
     this.#begun(host);
@@ -1061,7 +1075,11 @@ export class ClientPrograms extends System {
             return null;
           },
         ),
-      stop: () => program.stop(),
+      stop: () => {
+        // stop() can synchronously answer the outstanding outside with a cancellation.
+        stopped = true;
+        program.stop();
+      },
     };
     // Whatever was held for this host is dropped by this, and with it the copy before and its channel.
     this.world.interiors.hold(held, owner, source);

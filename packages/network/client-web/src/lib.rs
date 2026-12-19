@@ -180,7 +180,8 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use mv_client_core::{
-    Client, ClientConfig, ClientEvent, ClientOutput, NodeLostReason, NodeSlot, ProgramSend, Said, Sight, VisitStatus,
+    Client, ClientConfig, ClientEvent, ClientOutput, NodeLostReason, NodeSlot, ProgramSend, Said, Sight, VisitDistance,
+    VisitStatus,
 };
 use mv_content::{Content, ContentConfig, ContentEvent, ContentOutput, Progress, StoreRequest};
 use mv_proto::mv_identity::{Bytes32, DeviceCert, DeviceIdentity, DeviceKey, DevicePublicKey, IdentityId, RootKey};
@@ -266,8 +267,8 @@ pub struct ClientOptions {
 
 #[wasm_bindgen]
 impl ClientOptions {
-    /// The values of a tab, which are those [`WebClient::new`] uses: it visits the four blocks
-    /// nearest its avatar, holds [`SCENE_BUDGET_BYTES`] for one block and
+    /// The values of a tab, which are those [`WebClient::new`] uses: it visits up to four blocks
+    /// within a metre of its avatar, holds [`SCENE_BUDGET_BYTES`] for one block and
     /// [`CACHE_BUDGET_BYTES`] beyond the blocks it visits, sends what it serves at the rate
     /// `mv-content` sets by itself, and has a certificate for one day.
     #[wasm_bindgen(constructor)]
@@ -363,9 +364,17 @@ impl Default for ClientOptions {
 }
 
 impl ClientOptions {
-    /// The client's settings with these options: its own but for how many blocks it visits.
+    /// The street has its own exterior drawings. Only start a visit and fetch the program
+    /// within a metre of the box, even at a sprint. Keep the visit through small steps back.
     fn client(&self) -> ClientConfig {
-        ClientConfig { direct_host: self.direct_host, max_visits: self.max_visits as usize, ..ClientConfig::default() }
+        ClientConfig {
+            direct_host: self.direct_host,
+            max_visits: self.max_visits as usize,
+            visit_distance: VisitDistance::Box,
+            visit_enter_m: 1.0,
+            visit_leave_m: 4.0,
+            ..ClientConfig::default()
+        }
     }
 
     /// The content machine's settings with these options: its own but for the upload rate, the
@@ -2302,6 +2311,51 @@ mod tests {
     }
 
     #[test]
+    fn the_street_and_a_predicted_approach_do_not_start_a_visit() {
+        let mut client = web_client();
+        sign_in(&mut client, 1);
+        let near = block(9, [12, 12]);
+        listed(&mut client, &[near]);
+        for (x, y, z, vx, vz) in [
+            (7.0, 0.0, 14.0, 0.0, 8.7),  // centre of a ten metre lane
+            (7.0, 0.0, 14.0, 21.6, 0.0), // sprint straight at the wall
+            (10.99, 0.0, 14.0, 0.0, 0.0),
+            (11.2, 0.0, 11.2, 0.0, 0.0), // outside the radius at a corner
+            (14.0, 4.1, 14.0, 0.0, 0.0), // flying above the roof
+        ] {
+            let mut pose = [0.0; POSE_FLOATS];
+            pose[..6].copy_from_slice(&[x, y, z, vx, 0.0, vz]);
+            client.set_pose(&pose, T).unwrap();
+            assert!(client.visits().is_empty());
+        }
+        let visit = ClientToNode::Visit { host: near.host };
+        assert!(!to_node(&outputs(&mut client)).contains(&visit));
+        stand_at(&mut client, 11.0, 14.0, T);
+        assert!(to_node(&outputs(&mut client)).contains(&visit));
+        stand_at(&mut client, 10.0, 14.0, T);
+        assert!(!client.visits().is_empty());
+        stand_at(&mut client, 7.0, 14.0, T);
+        assert!(client.visits().is_empty());
+    }
+
+    #[test]
+    fn a_full_block_is_only_asked_again_at_the_wall() {
+        let mut client = web_client();
+        sign_in(&mut client, 1);
+        let near = block(9, [12, 12]);
+        listed(&mut client, &[near]);
+        stand_at(&mut client, 11.0, 14.0, T);
+        frame(&mut client, NodeToClient::VisitRefused { host: near.host, reason: VisitRefusal::Full }, T);
+        outputs(&mut client);
+        stand_at(&mut client, 10.0, 14.0, T);
+        client.tick(T + RETRY);
+        let visit = ClientToNode::Visit { host: near.host };
+        assert!(!to_node(&outputs(&mut client)).contains(&visit));
+        stand_at(&mut client, 11.0, 14.0, T + RETRY);
+        assert!(to_node(&outputs(&mut client)).contains(&visit));
+    }
+
+    #[test]
     fn the_visits_are_listed_as_host_and_standing_through_asking_visiting_waiting_and_refused() {
         let mut client = web_client();
         sign_in(&mut client, 1);
@@ -2310,7 +2364,7 @@ mod tests {
         listed(&mut client, &[near]);
         assert_eq!(client.visits(), Vec::<String>::new(), "no pose yet, so nothing is near");
 
-        stand_at(&mut client, 8.0, 12.0, T);
+        stand_at(&mut client, 11.0, 12.0, T);
         assert_eq!(client.visits(), [host.clone(), "asking".into()]);
         assert_eq!(events(&mut client), [("block-seen", host.clone(), hex(near.owner.as_bytes()))]);
 
@@ -3010,7 +3064,7 @@ mod tests {
         let (host_key, tab_key) = (peer_key(&host.key()).expect("a key is hex"), peer_key(&tab.key()).expect("hex"));
         let listed_as = Block { host: host_key, owner: host.client.id(), bounds: the_box(), max_visitors: 5 };
         listed(&mut tab, &[listed_as]);
-        stand_at(&mut tab, 8.0, 12.0, T);
+        stand_at(&mut tab, 11.0, 12.0, T);
         assert_eq!(tab.visits(), [host.key(), "asking".into()]);
         frame(&mut tab, NodeToClient::Visiting { host: host_key }, T);
         frame(&mut host, NodeToClient::VisitorJoined { peer: tab_key }, T);
@@ -3388,10 +3442,18 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_is_made_with_what_a_client_was_always_made_with_and_a_host_differs_in_three_things() {
+    fn a_tab_visits_at_the_wall_and_a_host_differs_in_three_things() {
         let tab = ClientOptions::new();
         assert_eq!(tab, ClientOptions::default());
-        assert_eq!(tab.client(), ClientConfig::default());
+        assert_eq!(
+            tab.client(),
+            ClientConfig {
+                visit_distance: VisitDistance::Box,
+                visit_enter_m: 1.0,
+                visit_leave_m: 4.0,
+                ..ClientConfig::default()
+            }
+        );
         let default = ContentConfig::default();
         assert_eq!(
             tab.content(),
@@ -3400,7 +3462,7 @@ mod tests {
         assert_eq!(tab.cert_lifetime_ms, CERT_LIFETIME_MS);
 
         let host = ClientOptions::host();
-        assert_eq!(host.client(), ClientConfig { max_visits: 0, ..ClientConfig::default() });
+        assert_eq!(host.client(), ClientConfig { max_visits: 0, ..tab.client() });
         assert_eq!(host.content(), default);
         assert_eq!(host.cert_lifetime_ms, HOST_CERT_LIFETIME_MS);
     }
@@ -3413,7 +3475,7 @@ mod tests {
         options.set_scene_budget_bytes(1e6);
         options.set_cache_budget_bytes(2.5e6);
         options.set_cert_lifetime_ms(1234.9);
-        assert_eq!(options.client(), ClientConfig { max_visits: 2, ..ClientConfig::default() });
+        assert_eq!(options.client(), ClientConfig { max_visits: 2, ..ClientOptions::new().client() });
         let content = ContentConfig {
             upload_bytes_per_s: 4096,
             scene_budget_bytes: 1_000_000,
@@ -3449,7 +3511,7 @@ mod tests {
         for (mut client, visits) in [(made_as_host(), vec![]), (web_client(), vec![peer_hex(&near), "asking".into()])] {
             sign_in(&mut client, 1);
             listed(&mut client, &[near]);
-            stand_at(&mut client, 8.0, 12.0, T);
+            stand_at(&mut client, 11.0, 12.0, T);
             assert_eq!(client.visits(), visits);
             let asked = to_node(&outputs(&mut client));
             let visit = ClientToNode::Visit { host: near.host };
@@ -3475,7 +3537,7 @@ mod tests {
         let near = block(HOST, [12, 12]);
         let host = peer_hex(&near);
         listed(&mut client, &[near]);
-        stand_at(&mut client, 8.0, 12.0, T);
+        stand_at(&mut client, 11.0, 12.0, T);
         frame(&mut client, NodeToClient::Visiting { host: near.host }, T);
         let introduced = PeerUpdate { peer: near.host, identity: near.owner, receive: false, send: false };
         frame(&mut client, NodeToClient::Peers { updates: vec![introduced], gone: vec![] }, T);
@@ -3894,7 +3956,7 @@ mod tests {
         // which is sooner than the client's next announcement.
         let mut client = web_client();
         sign_in(&mut client, 1);
-        stand_at(&mut client, 8.0, 12.0, T);
+        stand_at(&mut client, 11.0, 12.0, T);
         let small = bytes(1, 100);
         let large = bytes(2, 12 * BLOB_CHUNK_LEN);
         let peer = device(HOST).key.public();
@@ -3954,7 +4016,7 @@ mod tests {
         let near = Block { owner: device(40).id(), ..block(HOST, [12, 12]) };
         let host = peer_hex(&near);
         listed(&mut client, &[near]);
-        stand_at(&mut client, 8.0, 12.0, T);
+        stand_at(&mut client, 11.0, 12.0, T);
         frame(&mut client, NodeToClient::Visiting { host: near.host }, T);
         let introduced = PeerUpdate { peer: near.host, identity: near.owner, receive: false, send: false };
         frame(&mut client, NodeToClient::Peers { updates: vec![introduced], gone: vec![] }, T);

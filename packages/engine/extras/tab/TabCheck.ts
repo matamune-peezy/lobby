@@ -53,6 +53,10 @@ export const tabCheck = (backend: () => 'webgpu' | 'webgl2'): FolderCheck => asy
     backend(),
   );
   const checked = checkedOf(outside, inside, size, performance.now() - began);
-  if (outside.state === 'drawn') checked.exterior = await compressExterior(new Uint8Array(outside.raw.buffer));
+  if (outside.state === 'drawn' && checked.outside) {
+    const { compressedBytes, exterior } = await compressExterior(new Uint8Array(outside.raw.buffer));
+    checked.outside.compressedBytes = compressedBytes;
+    checked.exterior = exterior;
+  }
   return checked;
 };

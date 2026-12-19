@@ -44,8 +44,7 @@
 //             epoch without its welcome are dropped, and after two seconds the page tells the program
 //             `offline` and asks again with a new session. What a copy sends that has not taken the
 //             welcome of a new run yet, because it is busy, does not reach that run.
-//   two       Two blocks whose programs run at once: each copy hears its own host alone and speaks to
-//             its own host alone.
+//   two       Walking to the next block retires the first copy. A late message cannot reach the new one.
 //   things    What a program shares. A ball that the program takes is claimed of the host with a spot and
 //             a moment, and goes with the page's poses to the host and to whoever its roster names, and
 //             to nobody once the visitor has stepped out. What somebody else moves is drawn
@@ -216,14 +215,14 @@ async function stand(stage, at, inside) {
 
 /**
  * The block is listed and visited, the link to its host is open, and the host names the program: gives
- * the version's name and the first `join` the network took. The rig is put at the block's door first, two
- * metres in front of its wall at the highest z, so that its inside is started (packages/engine/extras/block/Doorstep.ts),
+ * the version's name and the first `join` the network took. The rig is put at the block's door first, one
+ * metre in front of its wall at the highest z, so that its inside is started (packages/engine/extras/block/Doorstep.ts),
  * and with `inside` in the box.
  */
 async function begin(stage, { host = HOST, corner = CORNER, files = program(), inside = false } = {}) {
   const { page } = stage;
   const from = await mark(stage);
-  const at = [corner[0] + SIZE[0] / 2, 0, inside ? corner[1] + SIZE[2] / 2 : corner[1] + SIZE[2] + 2];
+  const at = [corner[0] + SIZE[0] / 2, 0, inside ? corner[1] + SIZE[2] / 2 : corner[1] + SIZE[2] + 1];
   await page.evaluate((at) => window.stage.world.graphics.rig.position.set(...at), at);
   const name = await page.evaluate(([host, owner, corner, size, files]) => {
     window.stage.list(host, owner, corner, size);
@@ -723,15 +722,10 @@ async function two() {
   const stage = await open('pace=0');
   const other = 'b3'.padEnd(64, '0');
   const mine = await begin(stage);
-  const theirs = await begin(stage, { host: other, corner: [8, -16], files: program('the neighbour') });
   let from = await mark(stage);
   await say(stage, HOST, { kind: 'welcome', session: mine.join.frame.session, epoch: 1, you: 7, state: '{"whose":"one"}' });
-  await say(stage, other, { kind: 'welcome', session: theirs.join.frame.session, epoch: 4, you: 2, state: '{"whose":"two"}' });
   const one = await sent(stage, 'saw', from, HOST);
-  const second = await sent(stage, 'saw', from, other);
   check(one.data.state.whose === 'one' && one.data.me === 7 && one.frame.epoch === 1, `the first copy saw ${JSON.stringify(one.data)}`);
-  check(second.data.state.whose === 'two' && second.data.me === 2 && second.frame.epoch === 4, `the second copy saw ${JSON.stringify(second.data)}`);
-
   // An event of one host reaches its own copy alone, and the answer goes to that host alone.
   from = await mark(stage);
   await say(stage, HOST, event('ping', 'to the first', 1));
@@ -739,7 +733,13 @@ async function two() {
   await sleep(400);
   const all = (await handed(stage, from)).filter((entry) => entry.frame?.kind === 'send');
   check(all.length === 1 && all[0].peer === HOST && pong.data.data === 'to the first', `an event of the first host was answered as ${all.map((entry) => `${entry.peer.slice(0, 2)}: ${entry.frame.data}`).join('; ')}`);
-  // One host says what only the other may: its frames go to its own copy, where they are dropped.
+  const theirs = await begin(stage, { host: other, corner: [8, -16], files: program('the neighbour') });
+  from = await mark(stage);
+  await say(stage, other, { kind: 'welcome', session: theirs.join.frame.session, epoch: 4, you: 2, state: '{"whose":"two"}' });
+  const second = await sent(stage, 'saw', from, other);
+  check(second.data.state.whose === 'two' && second.data.me === 2 && second.frame.epoch === 4, `the second copy saw ${JSON.stringify(second.data)}`);
+  check(!(await talk(stage, HOST)) && !(await seen(stage, HOST)).interior, 'the first copy survived the change of blocks');
+  // A late message from the first host cannot be heard by the second copy.
   from = await mark(stage);
   await say(stage, HOST, event('ping', 'with the epoch of the other', 4));
   await say(stage, HOST, { kind: 'welcome', session: theirs.join.frame.session, epoch: 4, you: 2, state: '{"whose":"stolen"}' });
@@ -748,10 +748,10 @@ async function two() {
   await sleep(400);
   const heard = (await handed(stage, from)).filter((entry) => entry.frame?.kind === 'send');
   check(heard.length === 1 && heard[0].peer === other && same(patched.data.state, { whose: 'two', more: 1 }), `after one host said what only the other may, the copies sent ${heard.map((entry) => `${entry.peer.slice(0, 2)}: ${entry.frame.data}`).join('; ')}`);
-  const [first, neighbour] = [await talk(stage, HOST), await talk(stage, other)];
-  check(first.dropped.session === 1 && first.dropped.early === 1 && first.epoch === 1 && neighbour.epoch === 4 && neighbour.welcomes === 1, `the two copies stand as ${JSON.stringify([first, neighbour])}`);
+  const neighbour = await talk(stage, other);
+  check(neighbour.epoch === 4 && neighbour.welcomes === 1, 'a message went to the wrong copy');
   quiet(stage);
-  return `two copies welcomed by their own hosts (numbers ${one.data.me} and ${second.data.me}, epochs ${one.frame.epoch} and ${second.frame.epoch}); an event of one host was answered by its own copy alone, to that host alone; a welcome and an event that one host sent for the other's copy were dropped at its own`;
+  return 'the first copy was retired and a late event and welcome could not reach the next one';
 }
 
 /**

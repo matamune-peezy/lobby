@@ -14,7 +14,6 @@
 
 import { Entity } from './Entity';
 import type { WholeProgram } from '../systems/ClientContent';
-import type { HeldInterior } from '../systems/ClientInteriors';
 import type { Copy, Door, OutsideState, Waits } from '../systems/ClientPrograms';
 
 /** The program of the block one host hosts, whose `id` is that host. */
@@ -40,7 +39,6 @@ export class Program extends Entity {
 
   /** The copy whose inside runs or is being started, and what is drawn of it: both from when ../systems/ClientInteriors is handed the interior until it drops it. */
   copy: Copy | undefined;
-  heldInterior: HeldInterior | undefined;
 
   /**
    * Counts what was begun for this host. Everything that is waited for remembers the count it was

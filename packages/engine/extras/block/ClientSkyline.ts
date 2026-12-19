@@ -44,6 +44,11 @@ export class ClientSkyline {
     if (forget) void this.#store.clear();
   }
 
+  /** Whether the node advertises a close drawing for this preview. */
+  hasDetail(site: Site): boolean {
+    return !!this.#sites.get(key(site))?.hash;
+  }
+
   start(): void {
     const { network, graphics } = this.#world;
     network.on('ready', () => {

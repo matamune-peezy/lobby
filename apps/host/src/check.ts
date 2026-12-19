@@ -147,11 +147,13 @@ export function createCheck(settings: CheckSettings = {}): HostCheck {
       // What is wrong may well be that the contract has changed since the program was written.
       const note = apiNote(reading.api);
       if (checked.errors.length > 0 && note !== undefined) checked.errors.push(note);
-      if (result.verdict.is === 'drawn') {
+      if (result.verdict.is === 'drawn' && checked.outside) {
         const { decodeShapes } = await import('../../../packages/engine/extras/block/ExteriorShapes.ts');
         const { pack } = await import('../../../packages/engine/extras/block/FacadePreview.ts');
         const { compressExterior } = await import('../../../packages/engine/extras/block/ExteriorDetail.ts');
-        checked.exterior = await compressExterior(result.verdict.raw);
+        const { compressedBytes, exterior } = await compressExterior(result.verdict.raw);
+        checked.outside.compressedBytes = compressedBytes;
+        checked.exterior = exterior;
         checked.facade = pack(decodeShapes(result.verdict.raw), reading.size!);
       }
       return checked;

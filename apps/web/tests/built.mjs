@@ -271,8 +271,7 @@ async function reads(page, what, pattern, ms = WAIT_MS) {
 }
 
 /**
- * Waits until the page is signed in and draws the block's outside. Its inside gets ready only once the person
- * is at the block's door, which `walkIn` takes them to.
+ * Waits until the page is signed in at the wall and draws the block's outside.
  */
 async function drawn(page, who) {
   await reads(page, who, /^node +signed in$/m);
@@ -337,7 +336,7 @@ async function visit() {
   // Everybody looks through their own eyes: their avatar, which is drawn anew in every picture, is in none.
   const eyes = ({ page }) => page.keyboard.press('v');
   startHost();
-  const at = `node=${web.node}&at=32,22,180`;
+  const at = `node=${web.node}&at=32,27,180`;
   const ann = await open(at);
   await drawn(ann.page, 'ann');
   await eyes(ann);
@@ -360,7 +359,7 @@ async function visit() {
   const still = await compare(alone, await picture(ann.page, 'ann-alone-again', spot));
   // Bob faces ann and the street, and comes in backwards by the open front, since the room's other walls are solid,
   // past her to near the back wall.
-  const bob = await open(`node=${web.node}&at=34,22,0`);
+  const bob = await open(`node=${web.node}&at=34,27,0`);
   await drawn(bob.page, 'bob');
   await eyes(bob);
   await walkIn(bob.page, 'bob', 2100, 's');
@@ -415,7 +414,7 @@ async function hosts() {
     .catch(async () => { throw new Error(`the block does not stand: ${await state()}; the console says: ${ann.said.join('; ')}`); });
   const said = await state();
   const [, x, z, , deep] = /X (-?[\d.]+) · Z (-?[\d.]+), (\d+) × (\d+) m/.exec(said).map(Number);
-  const bob = await open(`node=${web.node}&at=${x},${z + deep / 2 + 5},0`);
+  const bob = await open(`node=${web.node}&at=${x},${z + deep / 2 + 1},0`);
   await drawn(bob.page, 'bob');
   await walkIn(bob.page, 'bob');
   await ann.page.waitForFunction(() => /1 person is visiting/.test(document.getElementById('own-note').textContent), undefined, { timeout: WAIT_MS })
@@ -539,7 +538,7 @@ async function deploy() {
     await reads(old.page, 'the open page, its node back', /^node +signed in$/m);
     await reads(old.page, 'the open page, its node back', /^blocks +1 near$/m);
     await old.page.keyboard.down('w');
-    await old.page.waitForFunction(() => Number(document.getElementById('coords').textContent.split('Z ')[1]) > 18, undefined, { timeout: WAIT_MS });
+    await old.page.waitForFunction(() => Number(document.getElementById('coords').textContent.split('Z ')[1]) >= 27, undefined, { timeout: WAIT_MS });
     await old.page.keyboard.up('w');
     await drawn(old.page, 'the open page at the block');
     await walkIn(old.page, 'the visitor with the old page');
@@ -548,7 +547,7 @@ async function deploy() {
     // (packages/engine/sandbox/inside/frame.js), so the open page takes the new build's.
     const others = web.asked.filter((line) => !/^(200|304) \/sandbox\.html$/.test(line));
     check(others.length === 0, `the open page asked for ${others.join(', ')}`);
-    const fresh = await open(`node=${web.node}&at=32,22,180`);
+    const fresh = await open(`node=${web.node}&at=32,27,180`);
     await drawn(fresh.page, 'a page of the new build');
     await walkIn(fresh.page, 'a page of the new build');
     quiet(old, fresh);

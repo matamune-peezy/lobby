@@ -194,8 +194,9 @@
 //! * **Standalone hosts.** A [`NodeToClient::VisitingDirect`] grant for a requested visit means
 //!   the link in the following introduction uses only WebRTC. Both sides can learn the other's
 //!   address before the avatar enters. The driver checks [`Client::direct_only`] on every attempt.
-//! * **A little ahead.** What a block shows inside takes a while to arrive and to build, so the
-//!   client asks early for an avatar that is on its way: one that will come within
+//! * **Where to measure.** With [`VisitDistance::Box`] the avatar must actually reach the box's
+//!   vicinity, including in flight. With [`VisitDistance::GroundAhead`] the client asks early
+//!   for an avatar that is on its way over the ground: one that will come within
 //!   `visit_enter_m` in the next [`VISIT_AHEAD_S`], at the velocity of its pose, counts as there
 //!   already. One that only stands somewhere takes no place in a block farther away than that.
 //!   A visit that began with the avatar farther away than `visit_enter_m` is left when the avatar
@@ -218,7 +219,7 @@
 //!   [`ClientConfig::host_pose_m`] set, as it is by default, poses go to that host at the
 //!   fastest interval whatever the flags are (see [`PeerDatagram::Pose`]).
 //! * **Which blocks.** Near more blocks than [`ClientConfig::max_visits`], the client visits the
-//!   nearest, with each as far away as the avatar comes to it in the next [`VISIT_AHEAD_S`]. When
+//!   nearest by [`ClientConfig::visit_distance`]. When
 //!   the nearest are chosen, a visit the client holds at any node (asked for and not answered
 //!   yet, or admitted) counts as `visit_leave_m - visit_enter_m` nearer than it is. Without that,
 //!   an avatar that sways a step between two blocks equally far away would leave one and ask
@@ -605,6 +606,15 @@ const SIGNAL_NODES_KEPT_MS: u64 = 5_000;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct NodeSlot(pub u16);
 
+/// How the client measures distance when choosing which blocks to visit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VisitDistance {
+    /// Distance to the footprint, looking [`VISIT_AHEAD_S`] ahead along the avatar's velocity.
+    GroundAhead,
+    /// Distance from the avatar's feet to the box now, including height above its roof.
+    Box,
+}
+
 /// The client's own timing choices. Everything else is set by the protocol or by each node's
 /// [`SessionParams`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -623,9 +633,9 @@ pub struct ClientConfig {
     /// How far, in metres, the avatar must be from where it last announced to a node before the
     /// client sends that node a [`ClientToNode::Announce`] ahead of the heartbeat.
     pub announce_epsilon: f32,
-    /// How near a block's box the avatar must come, in metres over the ground, for the client to
-    /// ask to visit it. One that moves is taken to be where it is going in the next
-    /// [`VISIT_AHEAD_S`] too (see the crate docs under *Visiting*). Default 8.
+    /// How distances for visits are measured. Default [`VisitDistance::GroundAhead`].
+    pub visit_distance: VisitDistance,
+    /// How near a block's box the avatar must come, in metres, for the client to ask to visit it. Default 8.
     pub visit_enter_m: f32,
     /// How far from the box of a block it visits, or is asking to visit, the avatar must go for
     /// the client to leave it, or farther if the visit began from farther away (see the crate docs
@@ -659,6 +669,7 @@ impl Default for ClientConfig {
             link_timeout_ms: 15_000,
             link_retry_ms: 2_000,
             announce_epsilon: 0.05,
+            visit_distance: VisitDistance::GroundAhead,
             visit_enter_m: 8.0,
             visit_leave_m: 12.0,
             max_visits: 4,
@@ -1157,6 +1168,7 @@ struct Timing {
     link_timeout_ms: u64,
     link_retry_ms: u64,
     announce_epsilon: f32,
+    visit_distance: VisitDistance,
     visit_enter_m: f32,
     visit_leave_m: f32,
     max_visits: usize,
@@ -1667,6 +1679,7 @@ impl Client {
                 link_timeout_ms: u64::from(config.link_timeout_ms).max(1),
                 link_retry_ms: u64::from(config.link_retry_ms).max(1),
                 announce_epsilon: config.announce_epsilon,
+                visit_distance: config.visit_distance,
                 visit_enter_m: config.visit_enter_m,
                 visit_leave_m: config.visit_leave_m.max(config.visit_enter_m),
                 max_visits: if config.direct_host { 0 } else { config.max_visits.min(MAX_VISITS) },
@@ -2652,7 +2665,7 @@ impl Client {
     /// With each comes how far the avatar may go before the visit is left, going by where it is now.
     ///
     /// A block that is not among the visits yet is near if the avatar comes within
-    /// [`ClientConfig::visit_enter_m`] of it in the next [`VISIT_AHEAD_S`], and one that is while
+    /// [`ClientConfig::visit_enter_m`] of it by [`ClientConfig::visit_distance`], and one that is while
     /// the avatar is within its [`Visit::leave_m`]. A visit the client holds at any node ranks
     /// as the difference between the two distances of [`ClientConfig`] nearer than it is, so that
     /// two blocks about equally far away do not keep taking each other's place (see the crate docs
@@ -2664,15 +2677,25 @@ impl Client {
             .blocks
             .values()
             .filter_map(|block| {
-                let apart = block.bounds.distance_to(pose.position);
-                let ahead = nearest_ahead(&block.bounds, pose);
-                let visit = self.visits.get(&block.host);
-                let in_reach = match visit {
-                    Some(visit) => apart <= visit.leave_m,
-                    None => ahead <= self.timing.visit_enter_m,
+                let ground = block.bounds.distance_to(pose.position);
+                let (apart, nearest) = match self.timing.visit_distance {
+                    VisitDistance::GroundAhead => (ground, nearest_ahead(&block.bounds, pose)),
+                    VisitDistance::Box => {
+                        let y = pose.position[1];
+                        let vertical = (-y).max(y - f32::from(block.bounds.height)).max(0.0);
+                        let distance = if vertical > 0.0 { ground.hypot(vertical) } else { ground };
+                        (distance, distance)
+                    }
                 };
                 let held = self.holds_visit(&block.host);
-                let rank = if held { ahead - advantage } else { ahead };
+                let in_reach = match self.visits.get(&block.host) {
+                    // A refused or waiting visit must still be at the wall to retry.
+                    Some(visit) if held || self.timing.visit_distance == VisitDistance::GroundAhead => {
+                        apart <= visit.leave_m
+                    }
+                    _ => nearest <= self.timing.visit_enter_m,
+                };
+                let rank = if held { nearest - advantage } else { nearest };
                 let leave_m = apart.max(self.timing.visit_enter_m) + advantage;
                 in_reach.then_some((rank, block.host, leave_m))
             })

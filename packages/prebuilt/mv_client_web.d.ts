@@ -24,8 +24,8 @@ export class ClientOptions {
      */
     static host(): ClientOptions;
     /**
-     * The values of a tab, which are those [`WebClient::new`] uses: it visits the four blocks
-     * nearest its avatar, holds [`SCENE_BUDGET_BYTES`] for one block and
+     * The values of a tab, which are those [`WebClient::new`] uses: it visits up to four blocks
+     * within a metre of its avatar, holds [`SCENE_BUDGET_BYTES`] for one block and
      * [`CACHE_BUDGET_BYTES`] beyond the blocks it visits, sends what it serves at the rate
      * `mv-content` sets by itself, and has a certificate for one day.
      */

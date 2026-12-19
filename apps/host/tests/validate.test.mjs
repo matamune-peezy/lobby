@@ -63,17 +63,28 @@ test('the block folders of the repository pass, each with the counts of its outs
     reach.slice(1).forEach((side, axis) => assert.ok(Number(side) > 0 && Number(side) <= block.size[axis], `${name}: ${lines[2]}`));
     // A program whose api is newer than a copy takes one that says none for carries its block.json.
     const files = block.files.length + (block.api > API_UNSAID && !block.files.includes('block.json') ? 1 : 0);
-    assert.match(lines[3], new RegExp(`^program: ${files} files?, \\d+ bytes; main\\.js exports outside( and init)?$`));
-    assert.equal(lines.length, 5, ended.out);
+    assert.match(lines[3], /^  Compressed exterior uses \d+ of 2048 bytes\.$/);
+    assert.match(lines[4], new RegExp(`^program: ${files} files?, \\d+ bytes; main\\.js exports outside( and init)?$`));
+    assert.equal(lines.length, 6, ended.out);
     console.log(`      ${name}: ${lines[1].trim()}; ${lines[2].trim()}`);
   }
+});
+
+test('validate explains the preview fallback without failing a valid block', async (t) => {
+  const result = await validate(t, { 'main.js': outsideOf(`
+    for (let i = 0; i < 512; i++) {
+      mesh.box(block.random() * 8 - 4, block.random() * 2 + 1, block.random() * 8 - 4, 1, 1, 1, Math.floor(block.random() * 0x1000000));
+    }`) });
+  assert.deepEqual([result.status, result.err], [0, ''], result.out);
+  assert.match(result.out, /Compressed exterior is \d+ bytes, over the 2048-byte limit\. Nodes can only share the preview/);
 });
 
 test('a program that draws is ok, with its counts, its reach and what its main file exports', async (t) => {
   const drawn = await validate(t, { 'main.js': outsideOf('  mesh.box(0, 0.5, 0, 1, 1, 1);') });
   assert.deepEqual([drawn.status, drawn.err], [0, '']);
   assert.match(drawn.lines[1], /^ {2}24 of 65535 vertices, 12 of 32768 triangles, \d+ of 500 ms$/);
-  assert.deepEqual([drawn.lines[0], ...drawn.lines.slice(2)], [
+  assert.match(drawn.lines[3], /^  Compressed exterior uses \d+ of 2048 bytes\.$/);
+  assert.deepEqual([drawn.lines[0], drawn.lines[2], ...drawn.lines.slice(4)], [
     'outside: ok',
     '  reaches 1 x 1 x 1 m of its 10 x 4 x 10 m box',
     'program: 1 file, 73 bytes; main.js exports outside',
@@ -87,8 +98,8 @@ test('a program that draws is ok, with its counts, its reach and what its main f
     'parts/lamp.js': 'export function lamp(mesh) {\n  mesh.box(0, 0.5, 0, 1, 1, 1);\n}\n',
   });
   assert.equal(both.status, 0, both.out);
-  assert.match(both.lines[3], /^program: 2 files, \d+ bytes; main\.js exports outside and init$/);
-  assert.deepEqual(both.lines.slice(4), [
+  assert.match(both.lines[4], /^program: 2 files, \d+ bytes; main\.js exports outside and init$/);
+  assert.deepEqual(both.lines.slice(5), [
     '  this check runs the outside alone: init, enter, frame and leave were not run',
     '  log: drawing 1',
     '  warn: a\\nb \\u001b[2J',

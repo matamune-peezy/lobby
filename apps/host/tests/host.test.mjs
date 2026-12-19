@@ -245,8 +245,9 @@ test('a host with its check serves a folder once its outside was run, says what 
   assert.deepEqual(Object.keys(loaded), ['event', 'manifest', 'files', 'outside']);
   assert.deepEqual({ ...loaded, outside: { ...loaded.outside, ms: 0 } }, {
     event: 'scene-loaded', manifest: good.manifest, files: 1,
-    outside: { drawn: true, vertices: 24, triangles: 12, ms: 0, reach: [4.5, 0, 4.5, 5.5, 1, 5.5] },
+    outside: { drawn: true, compressedBytes: loaded.outside.compressedBytes, vertices: 24, triangles: 12, ms: 0, reach: [4.5, 0, 4.5, 5.5, 1, 5.5] },
   });
+  assert.ok(loaded.outside.compressedBytes > 0 && loaded.outside.compressedBytes <= 2048);
   assert.ok(loaded.outside.ms > 0 && loaded.outside.ms < 500, `it took ${loaded.outside.ms} ms`);
   const served = host.status();
   assert.deepEqual([served.scene, served.files, served.outside, served.folderErrors], [good.manifest, 1, loaded.outside, []]);

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+const { DOORSTEP_M } = await import('../extras/block/Doorstep.ts');
 const {
   BLOCK_GAP_M, BLOCK_MARGIN_M, CELL_SIZE_M, DISTRICT_SIZE_M, LOOK_FARTHEST_M, MAX_SIDE_CENTRAL_M, MAX_SIDE_M, START_CLEAR_M,
   bestCorner, clearIn, clearOf, districtSpan, inDistrict, inView, laneBetween, lookAt, middleOf, mostSideAt, rulesAt, sideFacingStart, wholeDistrict,
@@ -72,9 +73,6 @@ test('the rules of a box are those of the protocol, and the view is the one a no
   assert.ok(inView([(cells + 1) * 64 + 200 + cells * 64, 1], large) && !inView([(cells + 1) * 64 + 200 + (cells + 1) * 64, 1], large));
   assert.ok(inView([1, 1], [-200, -8, 260, 8]) && inView([1, 1], [-200, -64 * cells + 2, 260, 8]));
   assert.ok(!inView([1, 1], [-200, -64 * cells - 8, 260, 8]));
-  // Whoever is sent to look at a block stands where the block shows itself, with a metre to spare.
-  const client = readFileSync(new URL('../../network/client-core/src/lib.rs', import.meta.url), 'utf8');
-  assert.equal(LOOK_FARTHEST_M, Number(/visit_enter_m: ([\d.]+),/.exec(client)?.[1]) - 1);
 });
 
 test('two boxes are clear of each other with 10 m between them along x or along z', () => {
@@ -210,6 +208,7 @@ test('whoever looks at a block is near enough to see what is in it however large
     const [x, z] = lookAt(box, sideFacingStart(box), taken);
     assert.ok(taken.every((other) => x < other[0] || x > other[0] + other[2] || z < other[1] || z > other[1] + other[3]), `${x},${z} in front of ${box}`);
     const off = Math.hypot(Math.max(box[0] - x, x - box[0] - box[2], 0), Math.max(box[1] - z, z - box[1] - box[3], 0));
+    assert.ok(off > DOORSTEP_M, 'looking at a block leaves the visitor off its doorstep');
     assert.ok(off >= 3 && off <= LOOK_FARTHEST_M, `${off} m before ${box}`);
   }
 });

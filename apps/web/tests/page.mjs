@@ -43,6 +43,8 @@
 //             mesh and without it.
 //   reload    The host's folder is edited while the page is inside. In every frame until the new mesh is
 //             in, the old one is still drawn, and afterwards no sandbox frame is left in the document.
+//   auras     A nearby glow, walking away during compilation and starting again, then replacing a ready interior.
+//   heatmap   The loading overlay follows an exterior and records the visit, files, build and first render pipelines.
 //   skyline   A real host of the starter (dev/blocks/starter): distant view, quality change, approach, visit,
 //             departure and disconnect.
 //   cache     With `?webgl`: the first approach makes one sandboxed frame, which is gone within a second
@@ -912,7 +914,7 @@ async function geometry(browser, node) {
     const backend = await page.evaluate(() => window.mv.world.backend);
     await page.screenshot({ path: join(shots, `${name}-${backend}.png`) });
   };
-  await standBefore(page, 4);
+  await standBefore(page, 1);
   await outsideDrawn(page);
   // The sample has no inside, so its sandbox goes once that is known.
   await sandboxesGone(page);
@@ -1070,6 +1072,82 @@ async function reload(browser, node) {
   return `${after.backend}: over ${frames.length} frames (${took} ms) the vertices drawn went ${steps.join(', ')}, never fewer; ${made} sandbox frame made, none left`;
 }
 
+async function auras(browser, node) {
+  startHostOf(node, STARTER, '12,-24');
+  startHostOf(node, STARTER, '42,-24');
+  const { page, errors, complaints } = await openPage(browser, node, { query: 'at=18,55,0' });
+  const wait = condition => page.waitForFunction(condition, null, { timeout: WAIT_MS });
+  const move = (x, z) => page.evaluate(([x, z]) => window.mv.player.body.reset(window.mv.world.rig.position.clone().set(x, 0, z)), [x, z]);
+  await wait(() => window.mv.entities.blocks.size === 2);
+  const gpu = await page.evaluate(() => {
+    const { stage, interiors, world } = window.mv;
+    window.glow = stage.scene.getObjectByName('Block auras');
+    window.builds = [];
+    interiors.on('pipelines', host => window.builds.push(host));
+    return world.backend === 'webgpu';
+  });
+  check(await page.evaluate(() => !window.glow.visible && document.getElementById('load-map').hidden), 'a distant aura or the diagnostics appeared');
+  await move(25, 14);
+  await wait(() => window.glow.visible && window.glow.geometry.instanceCount === 2);
+  await page.waitForTimeout(900);
+  if (shots) await page.screenshot({ path: join(shots, 'auras.png') });
+  const version = () => page.evaluate(() => window.glow.geometry.attributes.aura.version);
+  const before = await version();
+  await move(25, 13);
+  await page.waitForTimeout(300);
+  check(before === await version(), 'movement rewrote unchanged aura buffers');
+  check(await page.evaluate(() => !window.mv.content.list().length), 'the aura opened a visit');
+  if (gpu) {
+    await move(18, -11);
+    await wait(() => window.builds.length && window.mv.interiors.list()[0]?.state === 'starting');
+    await move(18, -9);
+    await wait(() => !window.mv.interiors.list().length && window.mv.programs.list()[0]?.door);
+    const count = await page.evaluate(() => window.builds.length);
+    await page.waitForTimeout(350);
+    check(await page.evaluate(n => window.builds.length === n && window.mv.engine.network.visits().size === 1, count), 'warm pass ran after walking away or visit was already gone');
+    await move(18, -11);
+    await wait(() => window.mv.interiors.list()[0]?.state === 'ready');
+    await move(48, -11);
+    await wait(() => window.mv.interiors.list().some(one => one.host !== window.builds[0] && one.state === 'ready'));
+    check(await page.evaluate(() => window.mv.interiors.list().length === 1), 'two scenes retained');
+    await move(48, 18);
+    await wait(() => !window.mv.engine.network.visits().size);
+    await wait(() => !window.mv.interiors.list().length);
+  }
+  check(!errors.length && !complaints.length, [...errors, ...complaints].join('; '));
+  return gpu ? 'two auras in one draw, stopped GPU requests, re-entered, replaced and released' : 'two auras in one draw';
+}
+
+async function heatmap(browser, node) {
+  startHostOf(node, STARTER, '12,-24');
+  const { page, errors, complaints } = await openPage(browser, node, { query: 'at=18,52,0&heatmap' });
+  const wait = condition => page.waitForFunction(condition, null, { timeout: WAIT_MS });
+  const move = z => page.evaluate(z => window.mv.world.rig.position.set(18, 0, z), z);
+  await wait(() => document.querySelector('#load-target').textContent === 'Block at 12, -24');
+  await page.keyboard.press('KeyL');
+  await wait(() => document.querySelector('#load-lock').textContent.includes('Unlock'));
+  check(await page.innerText('#load-level') !== 'Full detail', 'full exterior outside close range');
+  await move(18);
+  await wait(() => document.querySelector('#load-level').textContent === 'Full detail');
+  check((await page.innerText('#load-range')).includes('50 m'), 'missing node detail range');
+  if (shots) await page.screenshot({ path: join(shots, 'heatmap-street.png') });
+  check(await page.evaluate(() => !window.mv.engine.network.visits().size && !window.__sandboxes.made), 'map opened a visit');
+  await page.keyboard.press('KeyH');
+  check(await page.isHidden('#load-map'), 'heat map did not hide');
+  await move(-11);
+  await wait(() => window.mv.content.list()[0]?.complete);
+  await page.keyboard.press('KeyH');
+  if (await page.evaluate(() => window.mv.world.backend === 'webgpu')) {
+    await wait(() => document.querySelector('#load-state').textContent === 'Interior ready');
+    if (shots) await page.screenshot({ path: join(shots, 'heatmap-door.png') });
+    const events = await page.innerText('#load-events');
+    check(events.split('1.00 m').length === 7, 'missing loading milestone at one metre: ' + events);
+    check(parseInt(await page.innerText('#load-count')) > 0, 'no GPU pipeline count');
+  }
+  check(!errors.length && !complaints.length, [...errors, ...complaints].join('; '));
+  return 'preview to detail, locked target, hidden during loading, visit timeline at the wall';
+}
+
 // The person stands about 270 m from the block: within the default view distance and beyond the low quality's
 // (extras/world/viewDistance).
 async function skyline(browser, node) {
@@ -1120,7 +1198,17 @@ async function skyline(browser, node) {
   await walk(5);
   await wait('reusing the drawing', () => window.mv.stage.geometry.size > 36);
   check(await page.evaluate(() => window.__details.length === 1), 'returning fetched the same drawing twice');
+  // The front wall is at z = -12. Walk along the middle of a ten metre lane.
   await walk(-7);
+  await page.keyboard.down('KeyA');
+  await wait('walking along the lane', () => window.mv.world.rig.position.x < 17);
+  await page.keyboard.up('KeyA');
+  await walk(-10.5);
+  await page.waitForTimeout(500);
+  check(await page.evaluate(() => window.mv.entities.blocks.size === 1 && !window.mv.engine.network.visits().size &&
+    !window.mv.content.list().length && !window.mv.programs.list().length && !window.__sandboxes.made),
+    'a pass down the lane or stopping 1.5 m from the wall started a visit or program');
+  await walk(-11);
   await outsideDrawn(page);
   await walk(5);
   await wait('the visit ended', () => !window.mv.content.list().length);
@@ -1150,7 +1238,7 @@ async function skyline(browser, node) {
 async function cache(browser, node) {
   startHost(node);
   const { page, errors, complaints } = await openPage(browser, node, { query: 'webgl' });
-  await standBefore(page, 4);
+  await standBefore(page, 1);
   await outsideDrawn(page);
   // Under WebGL 2 the sandbox is opened for the outside alone, and is closed on its answer.
   const gone = await sandboxesGone(page, SANDBOX_GONE_MS).catch(() => undefined);
@@ -1178,7 +1266,7 @@ async function cache(browser, node) {
   // The page is loaded anew: what it remembered is gone, and what it stored is not.
   await page.reload();
   await page.waitForFunction(() => window.mv && !document.body.classList.contains('loading') && document.getElementById('hud').textContent.includes('fps'), null, { timeout: WAIT_MS });
-  await standBefore(page, 4);
+  await standBefore(page, 1);
   await outsideDrawn(page);
   await page.waitForTimeout(500);
   const third = await seenOutside(page);
@@ -1226,7 +1314,7 @@ const keptIn = ({ page }) => page.evaluate(() => window.mv.keptBlobs.held());
 
 async function returns(browser, node) {
   const [ours, theirs] = [startHostOf(node, 'sample', '29,29'), startHostOf(node, 'sample', '-40,29')];
-  const [here, there] = ['32,38', '-37,38'];
+  const [here, there] = ['32,36', '-37,36'];
   const visitor = await openPage(browser, node, { query: 'at=200,200' });
   const whole = (how, { sent, all }) => check(sent >= all && sent < all + 1500, `${how}: the host sent ${sent} bytes, and the block has ${all}`);
   const nothing = (how, { sent, received }) => check(sent === 0 && received === 0, `${how}: the host sent ${sent} bytes and was asked with ${received}`);
@@ -1318,11 +1406,11 @@ async function stores(browser, node) {
   const said = [];
   for (const how of ['none', 'refused', 'never opens', 'never lists', 'never reads', 'full']) {
     const visitor = await openPage(browser, node, { query: 'at=200,200' });
-    await visitAnew(visitor, host, '32,38');
+    await visitAnew(visitor, host, '32,36');
     await keptIn(visitor);
     await visitor.page.addInitScript(breakStore, how);
     const from = Date.now();
-    const { sent, all, links } = await visitAnew(visitor, host, '32,38', { forget: how === 'full' });
+    const { sent, all, links } = await visitAnew(visitor, host, '32,36', { forget: how === 'full' });
     said.push(`${how} ${Date.now() - from} ms`);
     check(sent >= all, `a store that is ${how}: the host sent ${sent} of ${all} bytes`);
     check(links === 1, `a store that is ${how}: ${links} links were made`);
@@ -1330,22 +1418,22 @@ async function stores(browser, node) {
     await visitor.context.close();
   }
   const visitor = await openPage(browser, node, { query: 'at=200,200' });
-  await visitAnew(visitor, host, '32,38');
+  await visitAnew(visitor, host, '32,36');
   for (const how of ['a bit', 'shorter', 'empty', 'no bytes']) {
     await keptIn(visitor);
     const spoiled = await visitor.page.evaluate(spoilStore, how);
     check(spoiled === SAMPLE_BLOBS, `${spoiled} blobs were spoiled`);
-    const { sent, all, links } = await visitAnew(visitor, host, '32,38');
+    const { sent, all, links } = await visitAnew(visitor, host, '32,36');
     check(sent >= all && links === 1, `kept bytes that are wrong (${how}): the host sent ${sent} of ${all} bytes over ${links} links`);
     await keptIn(visitor);
-    const again = await visitAnew(visitor, host, '32,38');
+    const again = await visitAnew(visitor, host, '32,36');
     check(again.sent === 0, `wrong bytes (${how}) were not replaced: the host sent ${again.sent} once more`);
   }
   // A disk without room, and a visit that brings nothing new: what is kept stays.
   await keptIn(visitor);
   await visitor.page.addInitScript(breakStore, 'full');
   for (let visit = 0; visit < 2; visit += 1) {
-    const { sent } = await visitAnew(visitor, host, '32,38');
+    const { sent } = await visitAnew(visitor, host, '32,36');
     const held = await keptIn(visitor);
     check(sent === 0 && held.entries === SAMPLE_BLOBS, `a full store and nothing new: the host sent ${sent} bytes, and ${held.entries} of ${SAMPLE_BLOBS} blobs are kept`);
   }
@@ -1591,7 +1679,7 @@ async function plate(browser, node) {
 
   if (backend !== 'webgpu') {
     // No inside is drawn, so no copy of the program runs in this page and nothing is asked of the host half.
-    await standBefore(ann.page, 2);
+    await standBefore(ann.page, 1);
     await outsideDrawn(ann.page);
     await standAt(ann.page, PLATE.x, PLATE.z);
     const half = await halfUntil(host, 'its host half does not run', (program) => program.state === 'running');
@@ -2215,7 +2303,11 @@ function watchSelf() {
     if (before && before.covered !== covered) seen.away.push(Math.max(away, before.away));
     if (!interiors.steering) {
       const within = Math.min(x - min.x, min.x + size.x - x, z - min.z, min.z + size.z - z, size.y - y);
-      seen.beyond = Math.max(seen.beyond, covered ? -within : within);
+      const beyond = covered ? -within : within;
+      if (beyond > seen.beyond) {
+        seen.beyond = beyond;
+        seen.crossed = { frame: seen.frames, covered, eye: [x, y, z], pivot: player.pivot.toArray(), feet: world.rig.position.toArray() };
+      }
     }
     before = { covered, away };
   };
@@ -2227,7 +2319,7 @@ async function through(browser, node) {
   const { page, errors } = await openPage(browser, node);
   if ((await page.evaluate(() => window.mv.world.backend)) !== 'webgpu') return 'not shown: without WebGPU no inside is drawn';
   // At the door, where its inside is got ready (packages/engine/extras/block/Doorstep.ts), and then back to eight metres.
-  await standBefore(page, 3);
+  await standBefore(page, 1);
   await page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'ready', null, { timeout: WAIT_MS });
   await standBefore(page, 8);
   const stands = () => page.evaluate(() => {
@@ -2324,7 +2416,7 @@ async function through(browser, node) {
 
   const all = await page.evaluate(() => window.seen);
   check(all.inside > 0 && all.inside < all.frames && all.wrong + all.unseen === 0, `of ${all.frames} frames their avatar was in a scene that was not drawn in ${all.wrong}, and not shown, or shown while they were held, in ${all.unseen}`);
-  check(all.beyond < 0.001, `the camera was ${all.beyond} m on the other side of a wall`);
+  check(all.beyond < 0.001, `the camera was ${all.beyond} m on the other side of a wall: ${JSON.stringify(all.crossed)}`);
   check(errors.length === 0, `the page threw: ${errors.join('; ')}`);
   return `in through the top and out through a wall with the camera ${seen.away.map((far) => far.toFixed(2)).join(' and ')} m away; taken out of the air and dropped; no flight where it is forbidden; seen by themselves in all ${all.frames} frames, ${all.inside} of them inside`;
 }
@@ -2403,7 +2495,7 @@ async function others(browser, node) {
     player.face(Math.PI, 0);
     player.distance = 0;
   });
-  await standAt(bob.page, 0.5, 6);
+  await standAt(bob.page, 0.5, 5);
   await entered(ann);
   for (const one of both) {
     await until(one, 'the other did not join', () => window.mv.entities.people.size === 2, null, WAIT_MS);
@@ -2482,7 +2574,7 @@ async function others(browser, node) {
   await sees(ann, 'ann came back and bob is not drawn', { inside: true, visible: true });
 
   // Next door, over the 10 m that lie between any two blocks: ann walks there, and bob is there from one frame to the next.
-  // The lane is wider than the distance a visit begins at, so its inside loads while ann crosses it.
+  // The next inside starts when ann reaches the far wall of the lane.
   const [x, z] = CORNER.split(',').map(Number);
   startHostOf(node, folder, `${x + 18},${z}`);
   for (const one of both) {
@@ -2803,7 +2895,7 @@ async function wall(browser, node) {
   // One place, and somebody in it.
   const small = `${29 + 64 * 3},29`;
   startHostOf(node, door, small, 1);
-  const at = `at=${29 + 64 * 3 + 4},${29 + 8 + 4}`;
+  const at = `at=${29 + 64 * 3 + 4},${29 + 8 + 1}`;
   const ann = await openPage(browser, node, { query: at });
   await ann.page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'ready', null, { timeout: WAIT_MS });
   const bob = await openPage(browser, node, { query: at });
@@ -2821,7 +2913,7 @@ async function wall(browser, node) {
   // No inside, and nothing that runs an inside.
   const open = `${29 + 64 * 6},29`;
   startHostOf(node, 'sample', open);
-  const cat = await openPage(browser, node, { query: `at=${29 + 64 * 6 + 3},${29 + 6 + 4}` });
+  const cat = await openPage(browser, node, { query: `at=${29 + 64 * 6 + 3},${29 + 6 + 1}` });
   await outsideDrawn(cat.page);
   await cat.page.waitForFunction(() => window.mv.programs.list()[0]?.inside === false, null, { timeout: WAIT_MS });
   await walkIn(cat.page, 1);
@@ -2929,7 +3021,7 @@ async function closed(browser, node) {
     throw new Error(`${what}: the person is at ${JSON.stringify(await page.evaluate(() => [window.mv.world.rig.position.toArray(), window.mv.player.body.velocity.toArray(), [...window.mv.entities.blocks.values()].map(({ host, owner, min, size, maxVisitors, visit }) => ({ host, owner, min, size, maxVisitors, visit })), window.mv.interiors.list(), window.mv.programs.closed([...window.mv.entities.blocks.values()][0])]))}`);
   });
   // At the door, where its inside is started (packages/engine/extras/block/Doorstep.ts).
-  await standBefore(page, 3);
+  await standBefore(page, 1);
   await until('the program did not fail', () => /failed/.test(window.mv.programs.closed([...window.mv.entities.blocks.values()][0]) ?? ''));
   await page.evaluate(watchWall);
   /** Puts them so many metres from the middle of the block's floor, looking this way, and has the keys down for what `act` does. */
@@ -3503,7 +3595,7 @@ async function recovery(browser, node) {
   return 'safe mode and clear preserved position, node and identity';
 }
 
-const cases = { avenues, skyline, neighbourhood, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, enclosed, closed, start, address, world };
+const cases = { avenues, auras, heatmap, skyline, neighbourhood, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, enclosed, closed, start, address, world };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {

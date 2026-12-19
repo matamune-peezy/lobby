@@ -9,6 +9,7 @@
 //     outside: ok                                                                      status 0
 //       1071 of 65535 vertices, 800 of 32768 triangles, 14 of 500 ms
 //       reaches 5.04 x 2.5 x 5.04 m of its 6 x 3 x 6 m box
+//       Compressed exterior uses 213 of 2048 bytes.
 //     program: 6 files, 1429 bytes; main.js exports outside
 //
 //     outside: none                                                                    status 0
@@ -38,6 +39,7 @@
 
 import { readFile } from 'node:fs/promises';
 
+import { compressExterior, exteriorReport } from '../../../packages/engine/extras/block/ExteriorDetail.ts';
 import { apiNote } from '../../../packages/engine/extras/host/HostFolder.ts';
 import { initSync, limits } from '../../../packages/engine/wasm/mv_mesh_web.js';
 
@@ -75,6 +77,7 @@ export function report(
   bytes: number,
   result: OutsideResult,
   most: { vertices: number; triangles: number; ms: number },
+  compressedBytes?: number | null,
 ): string[] {
   const { verdict } = result;
   const main = reading.main ?? '';
@@ -91,6 +94,8 @@ export function report(
         `  ${verdict.vertices} of ${most.vertices} vertices, ${verdict.triangles} of ${most.triangles} triangles, ${Math.ceil(result.ms)} of ${most.ms} ms`,
         `  reaches ${metres(highX - lowX)} x ${metres(highY - lowY)} x ${metres(highZ - lowZ)} m of its ${x} x ${y} x ${z} m box`,
       );
+      const detail = exteriorReport(compressedBytes);
+      if (detail) lines.push(`  ${detail.text}`);
     } else {
       lines.push('outside: none', `  ${main} exports no outside: the block has no look from the street`);
     }
@@ -141,7 +146,8 @@ export async function validateFolder(
   const most = { vertices: rule.maxMeshVertices, triangles: rule.maxMeshTriangles, ms: rule.hostOutsideMs };
   rule.free();
   const bytes = [...program.values()].reduce((sum, file) => sum + file.length, 0);
-  for (const line of report(reading, bytes, result, most)) out(line);
+  const detail = result.verdict.is === 'drawn' ? await compressExterior(result.verdict.raw) : undefined;
+  for (const line of report(reading, bytes, result, most, detail?.compressedBytes)) out(line);
   const note = apiNote(reading.api);
   if (note !== undefined) out(`note: ${note}`);
   return notPassed(result.verdict) ? 1 : 0;

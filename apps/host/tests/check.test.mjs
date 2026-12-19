@@ -68,13 +68,26 @@ test('a reading that passes is no line and what was drawn, or the word that noth
   assert.deepEqual(Object.keys(drawn), ['errors', 'outside', 'inside']);
   assert.deepEqual({ ...drawn, outside: { ...drawn.outside, ms: 0 } }, {
     errors: [],
-    outside: { vertices: 24, triangles: 12, ms: 0, reach: [4.5, 0, 4.5, 5.5, 1, 5.5] },
+    outside: { compressedBytes: exterior.length, vertices: 24, triangles: 12, ms: 0, reach: [4.5, 0, 4.5, 5.5, 1, 5.5] },
     inside: false,
   });
   assert.ok(Array.isArray(drawn.outside.reach), 'the reach is a plain list, which is written as JSON as it is');
   assert.ok(drawn.outside.ms > 0 && drawn.outside.ms <= 500);
   assert.deepEqual(await check(...reading({ 'main.js': 'export function init() {}\n' })), { errors: [], outside: null, inside: true });
   await check.stop();
+});
+
+test('a large drawing keeps its preview and size but sends no detail', async (t) => {
+  const check = createCheck();
+  t.after(() => check.stop());
+  const drawn = await check(...reading({ 'main.js': outsideOf(`
+    for (let i = 0; i < 512; i++) {
+      mesh.box(block.random() * 8 - 4, block.random() * 2 + 1, block.random() * 8 - 4, 1, 1, 1, Math.floor(block.random() * 0x1000000));
+    }`) }));
+  assert.deepEqual(drawn.errors, []);
+  assert.ok(drawn.outside.compressedBytes > 2048);
+  assert.ok(drawn.facade.length > 0);
+  assert.equal(drawn.exterior, undefined);
 });
 
 test('a reading that does not pass is one line: the verdict, its kind or code, and where and why', async () => {

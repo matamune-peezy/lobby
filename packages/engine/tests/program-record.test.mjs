@@ -64,10 +64,10 @@ const version = (number) => String(number).padStart(64, '0');
 const drawn = (vertices) => ({ state: 'drawn', raw: {}, placed: { buffer: new ArrayBuffer(0), vertices, triangles: 0 } });
 
 /**
- * A page that starts a program as often as it is named. Its person stands still at `at`: by default two metres
+ * A page that starts a program as often as it is named. Its person stands still at `at`: by default one metre
  * from the box every block is listed with, at its door (../extras/block/Doorstep.ts).
  */
-function page(at = new THREE.Vector3(4, 1, -2)) {
+function page(at = new THREE.Vector3(4, 1, -1)) {
   const world = new World();
   world.register('graphics', Graphics);
   world.register('stage', ClientStage);
@@ -79,7 +79,7 @@ function page(at = new THREE.Vector3(4, 1, -2)) {
   world.register('outsides', ClientOutsides);
   world.register('programs', ClientPrograms);
   world.register('interiors', ClientInteriors);
-  const player = { pivot: at, body: { velocity: new THREE.Vector3() }, update() {}, postUpdate() {}, lateUpdate() {}, postLateUpdate() {} };
+  const player = { pivot: world.graphics.rig.position.copy(at), body: { velocity: new THREE.Vector3() }, update() {}, postUpdate() {}, lateUpdate() {}, postLateUpdate() {} };
   world.entities.player = player;
   world.stage.postUpdate = () => {};
   world.programs.init({ programTimes: { paceMs: 0 }, outsideCache: { get: async () => undefined, put() {}, forget() {}, clear: async () => {} } });
@@ -92,7 +92,7 @@ function page(at = new THREE.Vector3(4, 1, -2)) {
     /** Its outside answers, with a mesh of no triangle that is known by its vertices. */
     copy.drawOutside = (vertices) => options.onOutside(drawn(vertices));
     copies.push(copy);
-    return { create: () => ((copy.starting = recorded?.heldInterior?.state), made), stop: () => (copy.stopped += 1), net() {}, act() {}, answered: () => 0 };
+    return { create: () => ((copy.starting = world.interiors.state(start.host)), made), stop: () => (copy.stopped += 1), net() {}, act() {}, answered: () => 0 };
   };
   /** The outsides run alone: each answers when the test says so. */
   const alone = [];
@@ -134,7 +134,7 @@ test('an answer that comes when its program is gone changes nothing and what it 
   assert.equal(copy.starting, 'starting', 'and so is its interior');
   // The visit ends and no node lists the block any more, all while its outside and its inside are being made.
   network.say('sceneGone', A);
-  assert.equal(entities.programs.get(A), copy.recorded, 'the record stands for as long as its interior does');
+  assert.equal(entities.programs.has(A), false, 'ending a visit cancels a pending build immediately');
   network.say('blockGone', A);
   tick();
   assert.deepEqual([entities.programs.size, copy.stopped, said.at(-1)], [0, 1, 'none']);
@@ -175,17 +175,59 @@ test('an answer that comes when its program was replaced changes nothing of the 
   assert.deepEqual([copies[2].stopped, copies[2].disposed, entities.programs.size], [0, 0, 1]);
 });
 
-test('of two interiors that are got ready the panel names the one begun first, also when its program was known later', async () => {
-  const { entities, said, list, serve } = page();
+test('starting the next interior frees the finished one first, even if its visit is still open', async () => {
+  const { world, copies, list, serve, seen } = page();
   list(A);
   list(B, 'd1'.padEnd(64, '0'));
   await serve(A, 1);
+  copies[0].drawOutside(3);
+  await copies[0].makeInside();
   await serve(B, 2);
-  assert.equal(said.at(-1), 'c1000000\'s getting ready');
-  // The other version of the first one's program begins anew.
+  assert.equal(copies[0].disposed, 1);
+  assert.equal(seen(A).outside, 3);
+  assert.deepEqual(world.interiors.list().map(one => one.host), [B]);
   await serve(A, 3);
-  assert.deepEqual([...entities.programs.keys()], [A, B]);
-  assert.equal(said.at(-1), 'd1000000\'s getting ready');
+  assert.equal(copies[1].stopped, 1);
+  assert.deepEqual(world.interiors.list().map(one => one.host), [A]);
+});
+
+test('one step back stops an unfinished scene and a return during that visit retries even before the first outside', async () => {
+  const { world, copies, list, serve, player, seen, tick } = page();
+  list(A);
+  await serve(A, 1);
+  player.pivot.z = -1.01;
+  tick();
+  assert.equal(copies[0].stopped, 1);
+  assert.equal(seen(A).inside, undefined);
+  assert.equal(world.programs.list()[0].door, true);
+  copies[0].drawOutside(10);
+  await copies[0].makeInside();
+  tick();
+  assert.equal(copies[0].disposed, 1);
+  assert.equal(seen(A).outside, undefined);
+  assert.equal(copies.length, 1);
+  player.pivot.z = -1;
+  tick();
+  for (let n = 0; n < 20 && copies.length === 1; n++) await turn();
+  assert.equal(copies.length, 2);
+  copies[1].drawOutside(20);
+  await copies[1].makeInside();
+  assert.equal(seen(A).outside, 20);
+  assert.equal(seen(A).inside, 'ready');
+});
+
+test('a completed scene lasts five seconds after leaving its visit', async () => {
+  const { world, network, copies, list, serve, seen } = page();
+  list(A);
+  await serve(A, 1);
+  await copies[0].makeInside();
+  network.say('visitsChanged', new Map());
+  network.say('sceneGone', A);
+  world.interiors.postLateUpdate(4.9);
+  assert.equal(seen(A).inside, 'ready');
+  world.interiors.postLateUpdate(.11);
+  assert.equal(seen(A).inside, undefined);
+  assert.equal(copies[0].disposed, 1);
 });
 
 test('a block that changes hands while its program is being started does not keep the interior begun for the owner before', async () => {
@@ -237,10 +279,15 @@ test('a visitor who stands still near a block has its inside started, and one fa
   for (let wait = 0; wait < 20; wait += 1) await turn();
   tick();
   assert.deepEqual([copies.length, world.programs.list()[0].door], [0, true], 'six metres away');
+  player.pivot.set(4, 1, -1);
+  tick();
   player.pivot.set(4, 1, -3);
+  for (let wait = 0; wait < 20; wait += 1) await turn();
+  assert.deepEqual([copies.length, world.programs.list()[0].door], [0, true], 'stepped back while the sandbox waited');
+  player.pivot.set(4, 1, -1);
   tick();
   for (let wait = 0; wait < 20 && copies.length < 1; wait += 1) await turn();
-  assert.deepEqual([copies.length, seen(A).inside], [1, 'starting'], 'three metres away');
+  assert.deepEqual([copies.length, seen(A).inside], [1, 'starting'], 'one metre away');
 });
 
 test('a program without an inside leaves no sandbox, and its inside is never waited for', async () => {

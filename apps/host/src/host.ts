@@ -323,7 +323,7 @@ export interface Identified {
 function outsideSaid(outside: Outside | null | undefined): OutsideSaid | null {
   if (outside === undefined) return null;
   if (outside === null) return { drawn: false };
-  return { drawn: true, vertices: outside.vertices, triangles: outside.triangles, ms: outside.ms, reach: outside.reach };
+  return { drawn: true, ...outside };
 }
 
 /** How the engine says the host half stands, in the members a host's status has. */

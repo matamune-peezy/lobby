@@ -47,8 +47,9 @@ const light = (part, on = [0, 0, 0]) => [16, 8, 0].reduce((colour, bits, i) => c
 // What everybody sees from the street. It has to come out the same on every machine: no Math.random(),
 // no clock, and nothing of `three` or `mv` in here. CHANGE it together with the inside.
 //
-// Who is further away than some 8 m is shown a preview: the 36 largest solids, their corners on a grid of 31 steps
-// along each side of the box. So what matters from afar is large, and lies on that grid: it does not jump as one comes near.
+// From afar, people see a preview of up to 36 solids on a grid of 31 steps along each side of the box.
+// Align large shapes to that grid so they stay put as people approach. For full detail before a visit,
+// keep the compressed exterior within 2,048 bytes. Check block-status.txt or run mv-host validate.
 export function outside(mesh, block) {
   const { lamp } = measure(block.size), [w, h, d] = block.size, STEPS = 31;
   const [X, Z] = [(14.5 / STEPS) * w, (14.5 / STEPS) * d];          // half the body's width and depth

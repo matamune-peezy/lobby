@@ -154,6 +154,8 @@ export interface FolderFormat {
  * lowest corner of the box around its vertices and the highest, six numbers in metres from the block's corner.
  */
 export interface Outside {
+  /** Size before applying the node limit. Null if compression failed, absent if not measured. */
+  compressedBytes?: number | null;
   vertices: number;
   triangles: number;
   ms: number;

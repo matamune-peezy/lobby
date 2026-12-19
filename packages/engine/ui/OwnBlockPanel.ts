@@ -345,6 +345,10 @@ export class OwnBlockPanel {
     const lines = wrong.length ? [...(status.serving ? ['The last working version is still live.'] : []), ...wrong] : inside ? ['Nobody can get in:', inside] : [];
     this.#wrong.hidden = lines.length === 0;
     text(this.#wrong, lines.join('\n'));
+    const exterior = get('own-exterior');
+    exterior.hidden = !status.exterior;
+    exterior.dataset.tone = status.exterior?.warning ? 'warning' : '';
+    text(exterior, status.exterior?.text ?? '');
   }
 
   #about({ state, box, size, visitors, said }: OwnBlockStatus): string {

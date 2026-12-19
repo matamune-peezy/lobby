@@ -11,7 +11,9 @@ import './resolve-ts.mjs';
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FakeFolder, FakeHub, FakeTransport } from './fakes.mjs';
@@ -656,8 +658,7 @@ test('who sees the inside of a block and who is out on the street let go of each
   const node = await startNode(t);
   const hub = new FakeHub();
   const served = await host(t, { hub, nodes: [node] });
-  // Farther off than the door, where one is in both rooms.
-  const places = [INSIDE, [BOX[0] - 6, INSIDE[1]]];
+  const places = [INSIDE, [BOX[0] - 1, INSIDE[1]]];
   const [ann, bob] = await Promise.all(places.map((at, n) => client(t, { hub, nodes: [node], n: n + 1, at })));
   const hears = record(bob.network, ['peopleInside', 'peerLeft']);
   const joined = (one, other) => heard(one.log, 'peerJoined').filter(([peer]) => peer === other.network.key).length;
@@ -665,6 +666,8 @@ test('who sees the inside of a block and who is out on the street let go of each
   await until('the two are joined', () => joined(ann, bob) === 1 && joined(bob, ann) === 1);
   await until('both visit', () => served.network.visitors().length === 2);
 
+  // Bob steps out of the doorway, where he was in both rooms, but keeps his visit.
+  places[1][0] = BOX[0] - 3.5;
   ann.network.setInside(served.network.key);
   await until('the count is heard', () => heard(hears, 'peopleInside').length === 1);
   assert.deepEqual(heard(hears, 'peopleInside'), [[served.network.key, 1]]);
@@ -1555,17 +1558,17 @@ test('default bots reach players over the relay', { skip: NO_NODE }, async (t) =
 
 // Real node, client WASM and host worlds. Pace the downstream socket so that
 // the receiver, rather than the loopback interface, determines delivery time.
-async function relayDownload(t, index, node, box, at) {
+async function relayDownload(t, index, nodes, box, at, areas) {
   const transport = noDirect(createNodeTransport({ bind: '127.0.0.1' }));
   t.after(() => transport.close());
   const files = { 'block.json': blockFile('m.js'), 'm.js': '// ' + String(index).repeat(3_000_000) };
-  return host(t, { nodes: [node], n: 10 + index, files, options: { transport }, hosting: { box, at } });
+  return host(t, { nodes, n: 10 + index, files, options: { transport, areas }, hosting: { box, at } });
 }
 
-async function downloadClient(t, address, at) {
+async function downloadClient(t, nodes, at, areas) {
   const transport = noDirect(createNodeTransport({ bind: '127.0.0.1' }));
   t.after(() => transport.close());
-  return client(t, { nodes: [{ address }], at, n: 1, options: { transport } });
+  return client(t, { nodes, at, n: 1, options: { transport, areas } });
 }
 
 async function downloaded(visitor, count, timeout) {
@@ -1580,20 +1583,30 @@ async function downloaded(visitor, count, timeout) {
 }
 
 test('two concurrent relayed downloads share a single visitor budget', { skip: NO_NODE }, async (t) => {
-  const node = await startNode(t);
+  // Cross a four metre lane so the first visit still stands when the second download begins.
+  const id = nodeId(0);
+  const areas = [{ name: 'lane', districts: [1, 0, 1, 0], nodes: [id], rules: { margin: 12, gap: 4, maxSide: 60 } }];
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'mv-lane-'));
+  const file = join(dir.path, 'world.json');
+  const ids = [id, nodeId(1)]; // The second node covers open ground.
+  writeFileSync(file, JSON.stringify({ nodes: ids.map(id => ({ id })), areas }));
+  const nodes = await Promise.all(ids.map(id => startNode(t, { id, file })));
   const hosts = [
-    await relayDownload(t, 1, node, BOX, [30, 30]),
-    await relayDownload(t, 2, node, [45, 25, 10, 10, 5], [50, 30]),
+    await relayDownload(t, 1, nodes, [281, 25, 10, 10, 5], [286, 30], areas),
+    await relayDownload(t, 2, nodes, [295, 25, 10, 10, 5], [300, 30], areas),
   ];
   await until('both hosts serve their files', () => hosts.every(h => heard(h.log, 'blockLive').length));
-  const visitor = await downloadClient(t, node.address, [40, 37]);
+  const at = [292, 30];
+  const visitor = await downloadClient(t, nodes, at, areas);
+  await until('the first visit starts', () => visitor.network.visits().get(hosts[0].network.key) === 'visiting');
+  at[0] = 294;
   await downloaded(visitor, 2, 100000);
   for (const h of hosts) assert.equal(visitor.network.peerRoute(h.network.key), 'relay');
 });
 
 test('a 96 KiB/s visitor receives 3 MB and live poses on one relay', { skip: NO_NODE }, async (t) => {
   const node = await startNode(t);
-  const served = await relayDownload(t, 1, node, BOX, [30, 30]);
+  const served = await relayDownload(t, 1, [node], BOX, [30, 30]);
   const proxy = spawn('python3', [fileURLToPath(new URL('./fixtures/slow-reader.py', import.meta.url)), String(node.port)]);
   t.after(() => proxy.kill());
   const port = await new Promise((resolve, reject) => {
@@ -1601,7 +1614,7 @@ test('a 96 KiB/s visitor receives 3 MB and live poses on one relay', { skip: NO_
     proxy.once('exit', () => reject(new Error('proxy failed to start')));
     proxy.stdout.once('data', (line) => resolve(Number(line)));
   });
-  const visitor = await downloadClient(t, { id: node.id, url: 'ws://127.0.0.1:' + port }, INSIDE);
+  const visitor = await downloadClient(t, [{ address: { id: node.id, url: 'ws://127.0.0.1:' + port } }], INSIDE);
   swayAsHost(t, served.network, [30, 30], [visitor]);
   let worst = 0, last = 0, gap = 0, poses = 0;
   visitor.network.on('peerPose', (_, pose, time) => {

@@ -13,6 +13,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+import { exteriorReport } from '../../../packages/engine/extras/block/ExteriorDetail.ts';
 import type { NodeAddress } from '../../../packages/engine/extras/transport/Transport.ts';
 import { USAGE, claimedBox, parseArgs, standingPlace } from './args.ts';
 import type { Call, KeyCall, LogsCall, ReloadCall, RunCall, StatusCall } from './args.ts';
@@ -565,6 +566,7 @@ function holderLines({ block: { firstMissing, secondMissing }, nodes }: HostStat
 /** A status as lines of text for a person. */
 function statusLines(now: HostStatus): string[] {
   const { box, maxVisitors, live, refused, place } = now.block;
+  const detail = now.outside?.drawn && exteriorReport(now.outside.compressedBytes);
   const lines = [
     // A host of an older version says nothing of it.
     ...(now.release == null ? [] : [`release    ${now.release}`]),
@@ -579,6 +581,7 @@ function statusLines(now: HostStatus): string[] {
     ...(now.outside === null
       ? []
       : [`outside    ${now.outside.drawn ? `${now.outside.vertices} vertices, ${now.outside.triangles} triangles, ${Math.ceil(now.outside.ms)} ms` : 'none: the program draws no outside'}`]),
+    ...(detail ? [`cache      ${detail.text}`] : []),
     `visitors   ${now.visitors.length}, serving ${now.serving}`,
     ...now.visitors.map((peer) => `visitor    ${peer}`),
     `links      ${now.links.open} open, ${now.links.opening} opening`,

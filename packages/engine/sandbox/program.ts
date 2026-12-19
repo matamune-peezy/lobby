@@ -635,7 +635,7 @@ export function sandboxedProgram(start: ProgramStart, options: ProgramOptions): 
       /** The first failure that came up while the outside phase was awaited. It is not the outside's own, which comes in the answer: it stops the inside once the outside is heard. */
       let early: Failure | null = null;
 
-      const scene = createInteriorScene(renderer, report, page.spare);
+      const scene = createInteriorScene(renderer, report, page.spare, page.onPipelines);
       // What the program shows on its panels is kept apart from the scene, for the page to draw while the visitor is inside.
       const panels = new PanelBook();
       const other = (item: Item): void => {
@@ -979,7 +979,7 @@ export function sandboxedProgram(start: ProgramStart, options: ProgramOptions): 
         },
 
         warmth() {
-          if (!alive || entered || !needsWarming()) return Infinity;
+          if (!alive || entered || !needsWarming() || page.canWarm?.() === false) return Infinity;
           return standing.copy(page.feet).clamp(low, high).distanceTo(page.feet);
         },
 
@@ -990,7 +990,7 @@ export function sandboxedProgram(start: ProgramStart, options: ProgramOptions): 
             return;
           }
           // Inside, the picture itself lets what is new join, one material a frame (see ./scene).
-          if (entered) return;
+          if (entered || page.canWarm?.() === false) return;
           // One that is warm still looks every frame, which costs next to nothing: last steps it put off may be due by now.
           if (!warm && needsWarming()) return;
           lens();

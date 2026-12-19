@@ -467,6 +467,15 @@ test('whoever runs out of a block comes to the street\'s speed over a second and
   near(-body.velocity.z, 21.6, 0.01, 'the speed of somebody who starts on the street');
 });
 
+test('when flying just under the roof, the camera stays inside with the visitor', async () => {
+  const box = block(-4, -20);
+  const { body, run, view, world } = await page([box]);
+  body.reset(at(0, box.size.y - 1.44 - 0.0009, -16));
+  body.toggleFlying(true);
+  run(1);
+  assert.equal(world.entities.blockAt(view.position), box, `camera height was ${view.position.y}`);
+});
+
 test('running, jumping, flying and the third person go on through the open sides of a block, and the picture is not cut', async () => {
   const box = block(-4, -20);
   const ways = {
