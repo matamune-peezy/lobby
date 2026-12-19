@@ -622,6 +622,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
     rig.position.set(min.x + size.x / 2 + spot.x, y, min.z + size.z / 2 + spot.z);
     player.body.toggleFlying(false);
     player.body.reset(rig.position);
+    this.world.physics.clearDoors(player.body);
     player.face(spot.yaw, 0);
     rig.rotation.y = spot.yaw;
     const blink = document.getElementById('blink');

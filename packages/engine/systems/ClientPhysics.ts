@@ -170,7 +170,7 @@ export class ClientPhysics extends System {
   /** Solid things by the address of their actor. */
   readonly #byActor = new Map<number, PlacedSolid>();
   /** The doors whose triggers somebody's feet are in, by the address of the trigger: its block, and its number there. */
-  readonly #touched = new Map<number, { host: string; door: number }>();
+  readonly #touched = new Map<number, { host: string; door: number; feet: number }>();
   /** What PhysX said of triggers in the last step, carried out once it is done. */
   #triggered: [trigger: number, other: number, on: boolean][] = [];
 
@@ -393,6 +393,14 @@ export class ClientPhysics extends System {
     return found;
   }
 
+  /**
+   * The body was moved clear of the doorway. If it becomes kinematic before the next step,
+   * PhysX may never report that its feet left the trigger.
+   */
+  clearDoors(body: Body): void {
+    for (const [trigger, touch] of this.#touched) if (touch.feet === body.feet) this.#touched.delete(trigger);
+  }
+
   /** Whether every solid thing of the inside of this host's block is in the world, which nobody enters before. True for a block whose inside is not held. */
   cooked(host: string): boolean {
     const interior = this.world.interiors.of(host);
@@ -506,7 +514,7 @@ export class ClientPhysics extends System {
     if (!on) return void this.#touched.delete(trigger);
     for (const [host, block] of this.#blocks) {
       const door = block.doors.get(trigger);
-      if (door !== undefined) this.#touched.set(trigger, { host, door });
+      if (door !== undefined) this.#touched.set(trigger, { host, door, feet: other });
     }
   }
 

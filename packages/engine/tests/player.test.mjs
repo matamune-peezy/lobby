@@ -821,6 +821,30 @@ test('whoever is behind solid walls goes out by a door when the program asks, by
   outFront('when it failed');
 });
 
+for (const exit of ['program', 'tablet']) {
+  test(`the visitor stays outside after leaving via the ${exit} even if the program took control before the next physics step`, async () => {
+    const { world, body, run, inside, down, up } = await walled();
+    inside.asks = { player: { position: [0, 2, 0], yaw: 0 }, view: { position: [0, 3, 0], rotation: [0, 0, 0, 1], fov: 60 } };
+    // Two pictures per physics step. The first shows the arrival, the next gives the program control.
+    const frames = { rate: 100 };
+    body.reset(at(2, 0, -11.7));
+    run(0.5, frames);
+    assert.equal(world.interiors.steering, true);
+    if (exit === 'program') inside.leaves = 0;
+    else assert.equal(world.interiors.leave(), true);
+    run(0.5, frames);
+    assert.equal(inside.entered, 1);
+    assert.deepEqual([world.graphics.covered, world.interiors.steering], [false, false]);
+    near(body.position.z, -11, MM);
+    // Facing away from the door, walk backwards into it again.
+    down('KeyS');
+    run(0.5, frames);
+    up('KeyS');
+    assert.equal(inside.entered, 2);
+    assert.equal(world.interiors.steering, true);
+  });
+}
+
 test('a program that holds its visitor behind solid walls cannot stand them past one', async () => {
   const { world, body, run, inside } = await walled();
   body.reset(at(2, 0, -11.7));
