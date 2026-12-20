@@ -2,8 +2,6 @@
 
 A release is the whole of one deploy of lobby.ws: the page, the node and `mv-host` as they were deployed together. `RELEASE` in `shared/proto` says which: a deploy that asks nobody to update is the next hundredth (1.01 after 1), one that raises a version below, so that nodes or hosts should be updated, the next tenth (1.1 after 1.01, 1.11 after 1.1), and the next whole number is what the owner names so. The page shows it in the tablet under More, `mv-host status` on its `release` line, and the node with the versions it speaks.
 
-**Unreleased, API 2** — Optional `wallet`, `evm` and `payments` support injected wallets on EVM networks by chain ID. Existing blocks need no change. To support older pages, use the default import `import mv from 'mv'` and check `mv.wallet` before offering wallet actions. See WALLETS in the contract.
-
 Each release names three versions, each of which goes up only when what it covers changes:
 
 - `NODE_VERSION`, between a client and a node, in `shared/proto`.
@@ -22,6 +20,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-18 | 1.3 | 4 | 1 | 1 | Nodes and standalone hosts can send Discord join and leave alerts. Visitors appear as guests unless they choose to share their signed name. Reconnecting within 30 seconds keeps the same visit. Update the page and one node for world alerts, and each standalone host that needs block alerts. Older nodes still work without alerts. |
 | 2026-12-19 | 1.31 | 4 | 1 | 1 | Pressing X or choosing Leave block now keeps you outside until you walk back through the door. Existing nodes and hosts need no update. |
 | 2026-12-19 | 1.4 | 4 | 1 | 2 | Block programs load within one metre. Auras show loading progress, outlines start off, and a cyan dissolve covers entry. Enter enclosed blocks from any side. Update hosts for API 2 and check that each compressed exterior fits in 2,048 bytes. Nodes need no update. |
+| 2026-12-19 | 1.41 | 4 | 1 | 2 | Blocks can offer optional EVM wallet connections, contract calls and payments during a visit. The builder guides include a searchable API index. Existing blocks need no changes. For older pages, use `import mv from 'mv'` and check `mv.wallet` before offering wallet actions. |
 
 ## What an author changes
 
