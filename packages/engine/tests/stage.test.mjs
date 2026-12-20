@@ -35,16 +35,27 @@ test('the page registers its systems in the order they lean on', () => {
 });
 
 test('nothing but the stage puts anything into the outside scene or takes it out', () => {
-  const found = { scene: [], hang: [], removed: [] };
+  const found = { scene: [], hang: [], removed: {} };
   for (const path of ['systems', 'entities', 'nodes', 'extras', 'ui'].flatMap((folder) => readdirSync(new URL(`../${folder}`, import.meta.url), { recursive: true }).filter((file) => /\.[jt]s$/.test(file)).map((file) => `${folder}/${file}`))) {
     const code = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
     if (/\bstage\s*\.\s*scene\b|\bscene\b[^;]*=[^;]*\bstage\b/.test(code)) found.scene.push(path);
     if (/\.hang\(/.test(code)) found.hang.push(path);
-    if (/\.removeFromParent\(/.test(code)) found.removed.push(path);
+    const removals = code.split('\n').filter(line => /\.removeFromParent\s*\(/.test(line)).map(line => line.trim());
+    if (removals.length) found.removed[path] = removals;
     if (path !== 'systems/ClientStage.ts') assert.doesNotMatch(code, /(?<!#)\bscene\s*\.\s*(add|remove|attach|clear|children)\b/, path);
   }
   // It is drawn by the graphics, and people are hung by the stage, which takes them out again wherever they hang.
-  assert.deepEqual(found, { scene: ['systems/ClientGraphics.ts'], hang: ['systems/ClientStage.ts'], removed: ['systems/ClientStage.ts'] });
+  assert.deepEqual(found, {
+    scene: ['systems/ClientGraphics.ts'],
+    hang: ['systems/ClientStage.ts'],
+    removed: {
+      'systems/ClientStage.ts': ['object.removeFromParent();'],
+      // These are children of a rig, an avatar group or a crowd group. Only the stage detaches a scene root.
+      'extras/avatar/Avatar.ts': ['this.skin?.removeFromParent();', 'part.removeFromParent();', 'this.rig.bones.hips.removeFromParent();'],
+      'extras/avatar/AvatarBatches.ts': ['this.mesh?.removeFromParent();'],
+      'extras/avatar/AvatarSprites.ts': ['this.mesh?.removeFromParent();'],
+    },
+  });
 });
 
 test('a sky or a ground that cannot be made is said, and ends the start of the world', () => {
