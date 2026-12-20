@@ -113,7 +113,6 @@ async function person({ phone = false } = {}) {
     // A block's program runs in a frame that has no storage.
     if (window.top !== window) return;
     localStorage.setItem('lobby.tour', 'done');
-    localStorage.setItem('lobby.notice', 'seen');
     window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('garden', { create: true });
   });
   return context;

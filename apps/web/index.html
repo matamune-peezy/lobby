@@ -18,9 +18,9 @@
       }
       * { box-sizing: border-box; }
       [hidden], .inside .outside, body:not(.inside) .in-block,
-      .steered :is(#action, #privacy, #crouch, #hint, #hud), .inside #hint,
-      body:has(#placing:not([hidden])) :is(#action, #privacy, #hint),
-      body:has(dialog[open]) :is(header, .pad, #stick, #messages, #action, #privacy, #hud, #placing, #chat, #bubbles) { display: none !important; }
+      .steered :is(#action, #crouch, #hint, #hud), .inside #hint,
+      body:has(#placing:not([hidden])) :is(#action, #hint),
+      body:has(dialog[open]) :is(header, .pad, #stick, #messages, #action, #hud, #placing, #chat, #bubbles) { display: none !important; }
       html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
       body {
         background: #050812; color: #f6f8ff; font: 15px/1.4 system-ui, sans-serif;
@@ -227,17 +227,18 @@
       }
       #tablet { padding: 9px; }
       #tablet:hover { background-color: #242d3d; }
-      #messages, #action, #privacy {
+      #messages, #action {
         position: fixed; left: 50%; transform: translateX(-50%); width: max-content;
         max-width: calc(100% - var(--left) - var(--right)); text-align: center;
       }
-      #messages, #privacy { text-shadow: 0 1px 4px #000, 0 0 12px #000; pointer-events: none; }
-      #messages { top: calc(var(--top) + 10px); font-size: 14px; font-weight: 550; max-width: calc(100% - 260px); }
+      #messages {
+        top: calc(var(--top) + 10px); font-size: 14px; font-weight: 550; max-width: calc(100% - 260px);
+        text-shadow: 0 1px 4px #000, 0 0 12px #000; pointer-events: none;
+      }
       #messages > :not(:empty) { padding: 3px 10px; border-radius: 9px; }
       #notice:not(:empty), #offline { background: #070c16db; margin-bottom: 5px; }
       #hint:not(:empty) { animation: cue .3s ease-out; }
       @keyframes cue { from { opacity: 0; translate: 0 6px; } }
-      #privacy { bottom: var(--bottom); font-size: 13px; color: #e2e7f3; background: #050b14c9; padding: 7px 12px; border-radius: 12px; }
       kbd { font: 550 .9em system-ui; padding: 1px 5px; border: 1px solid #ffffff60; background: #06091288; border-radius: 5px; }
       @media (max-width: 900px) {
         #quick-mic span { font-size: 12px; }
@@ -275,8 +276,6 @@
       .touch #stick, .touch .pad { display: flex; }
       .touch #action kbd { display: none; }
       .touch #action { bottom: calc(var(--bottom) + 178px); }
-      .touch #privacy { bottom: calc(var(--bottom) + 186px); }
-      body:has(#action:not([hidden])) #privacy { display: none; }
       dialog { position: fixed; margin: 0; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none;
         border: 0; padding: 0; background: transparent; color: inherit; overflow: hidden; }
       dialog::backdrop { background: #02060a30; }
@@ -355,7 +354,6 @@
         h1, h2 { font-size: 21px; }
         section { padding: 10px; }
         .position, .setting, label, #more > button { min-height: 0; margin: 0; padding-block: 5px; }
-        .touch #privacy { bottom: var(--bottom); max-width: 43vw; font-size: 12px; }
         .touch #action { bottom: var(--bottom); max-width: 43vw; }
       }
       @media (prefers-reduced-motion: reduce) { #arrival { transition: none; } #hint { animation: none; } }
@@ -452,7 +450,6 @@
       <button id="placing-cancel">Cancel</button>
     </div>
     <pre id="hud" aria-label="Diagnostics" tabindex="0" hidden></pre>
-    <div id="privacy" role="status" hidden>Nearby standalone block hosts can learn your IP address before you enter. Nodes and hosts may post visits to Discord.</div>
     <div id="stick" aria-hidden="true"><div id="stick-knob"></div></div>
     <button id="jump" class="pad" aria-label="Jump, double-tap to fly">A</button>
     <button id="crouch" class="pad" aria-label="Hold to crouch or descend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M4 21h16"/></svg></button>

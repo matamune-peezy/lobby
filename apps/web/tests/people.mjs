@@ -122,10 +122,8 @@ async function open(browser, url, node, at, name, videoDir) {
   });
   await page.goto(`${url}?node=${encodeURIComponent(node)}&at=${at}`);
   await page.waitForFunction(() => window.mv && !document.body.classList.contains('loading'), null, { timeout: 120_000 });
-  // The guide's first hints and the note about addresses say nothing of this.
   await page.evaluate((name) => {
-    localStorage.setItem('lobby.notice', 'seen');
-    for (const id of ['privacy', 'hint']) document.getElementById(id)?.setAttribute('hidden', '');
+    document.getElementById('hint')?.setAttribute('hidden', '');
     const caption = document.createElement('div');
     caption.id = 'test-caption';
     caption.style.cssText = 'position:fixed;left:0;right:0;top:0;padding:8px 14px;background:#000c;color:#fff;font:600 16px system-ui;z-index:20;text-align:center;pointer-events:none';

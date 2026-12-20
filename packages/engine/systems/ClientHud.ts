@@ -7,7 +7,7 @@
 
 import { Guide, type BlockAction } from '../ui/Guide';
 import { PlacingBar } from '../ui/PlacingBar';
-import { Tablet, read, save } from '../ui/Tablet';
+import { Tablet } from '../ui/Tablet';
 import { System } from './System';
 import { ControlPriorities } from '../extras/world/ControlPriorities';
 import { DISTRICT_SIZE } from '../extras/world/grid';
@@ -28,9 +28,6 @@ const NAMES = 9;
 /** How long the panel's lines about the world stand before they are set again, in seconds. */
 const REFRESH_SECONDS = 0.5;
 
-/** How long the first visit's line about the person's address is in view, in seconds. */
-const NOTE_SECONDS = 9;
-
 /** What the panel says of a block whose nodes refused this client's visit, by the reason. */
 const REFUSED: Partial<Record<VisitStatus, string>> = {
   full: 'is full',
@@ -49,10 +46,6 @@ export class ClientHud extends System {
   #tablet!: Tablet;
   #placing?: PlacingBar;
   #painted = false;
-
-  /** The first visit's line about who can learn the person's address, until it was in view for long enough, and for how many seconds it was. */
-  #note: HTMLElement | undefined;
-  #noted = 0;
 
   /** The program adapter supplies only the closest in-range action of the current visit. */
   action(action?: BlockAction): void {
@@ -165,14 +158,7 @@ export class ClientHud extends System {
   }
 
   postTick(): void {
-    // Guide and privacy timers start only once the overlay yields.
-    if (!this.#painted && !document.body.classList.contains('loading')) {
-      this.#painted = true;
-      if (read('notice') !== 'seen') {
-        this.#note = document.getElementById('privacy')!;
-        this.#note.hidden = false;
-      }
-    }
+    if (!this.#painted && !document.body.classList.contains('loading')) this.#painted = true;
     if (this.#painted) {
       this.#tablet.draw();
       if (!this.#tablet.dialog.open) this.#guide.update();
@@ -180,12 +166,6 @@ export class ClientHud extends System {
     this.#frames += 1;
     this.#since += this.world.delta;
     if (this.#since < REFRESH_SECONDS) return;
-    // The style sheet takes the note away while the tablet is open or a block steers.
-    if (this.#note?.getClientRects().length && (this.#noted += this.#since) > NOTE_SECONDS) {
-      this.#note.hidden = true;
-      this.#note = undefined;
-      save('notice', 'seen');
-    }
     const { entities, graphics, network } = this.world;
     const { x, z } = graphics.rig.position;
     this.say('fps', (this.#frames / this.#since).toFixed(0));

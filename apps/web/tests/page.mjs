@@ -10,8 +10,7 @@
 // Cases:
 //   avenues   Distant paint stays bright on both axes of the street, with gaps between the dashes.
 //   neighbourhood   Real previews are delayed while the player and the first frame are held.
-//   arrival   The sky and floor can paint before the world arrives. The first visit's line about the address
-//             has not been seen while the tablet covered it.
+//   arrival   The sky and floor can paint before the world arrives.
 //   tablet    Location, clipboard, settings, camera and phone rotation. A second finger presses the buttons
 //             while a thumb is on the stick.
 //   indoors   The tablet inside a block (runtime/programs/steer). The inside stays in view behind it, with the
@@ -977,9 +976,7 @@ async function geometry(browser, node) {
     // Away from the host's block, which ends the visit: its outside goes and its box is behind the eye.
     world.rig.position.set(0, 0, 0);
     player.body.velocity.set(0, 0, 0);
-    // Exclude timed notices too. The privacy note can expire between two
-    // screenshots on a slow frame, changing pixels far outside the scene.
-    for (const element of document.querySelectorAll('#hud, #privacy, #messages, #speakers, header')) element.style.visibility = 'hidden';
+    for (const element of document.querySelectorAll('#hud, #messages, #speakers, header')) element.style.visibility = 'hidden';
   }, seen.host);
   const made = (wide) => page.evaluate(([other, wide]) => {
     const { entities, outsides } = window.mv;
@@ -3276,20 +3273,14 @@ async function arrival(browser, node) {
     release();
   }
   await page.waitForSelector('#arrival', { state: 'detached', timeout: WAIT_MS });
-  check(await page.isVisible('#tablet') && await page.isVisible('#privacy'), 'missing arrival handoff');
+  check(await page.isVisible('#tablet'), 'missing arrival handoff');
+  check(!await page.locator('#privacy').count(), 'unexpected first-visit banner');
   const street = await page.screenshot({ style: 'body > :not(canvas) { visibility: hidden !important; }' });
-  await page.keyboard.press('Tab');
-  await page.waitForTimeout(10500);
-  await page.keyboard.press('Tab');
-  const seen = () => localStorage.getItem('lobby.notice') === 'seen';
-  check(await page.isVisible('#privacy') && !await page.evaluate(seen), 'the note about the address passed for seen beneath the tablet');
-  await page.waitForFunction(seen, null, { timeout: 12000 });
-  check(!await page.isVisible('#privacy'), 'the note about the address stayed');
   // Ignore the avatar in the middle and allow for different texture filtering on WebGPU and WebGL.
   const { left, right } = await differing(context, loading, street, 140);
   const changed = (left + right) / ((1280 - 280) * 720);
   check(changed < .02, `the loading screen differs from the street in ${(changed * 100).toFixed(2)}% of pixels`);
-  return `painted before the world arrived, ${(changed * 100).toFixed(2)}% of pixels differed from the street, and the address notice waited for the tablet`;
+  return `painted before the world arrived, ${(changed * 100).toFixed(2)}% of pixels differed from the street`;
 }
 
 /** One tablet for both orientations. Exercise real focus, camera ownership and handoff. */
