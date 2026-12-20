@@ -23,8 +23,9 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-19 | 1.41 | 4 | 1 | 2 | Blocks can offer optional EVM wallet connections, contract calls and payments during a visit. The builder guides include a searchable API index. Existing blocks need no changes. For older pages, use `import mv from 'mv'` and check `mv.wallet` before offering wallet actions. |
 | 2026-12-19 | 1.42 | 4 | 1 | 2 | Replacing the children of a visible panel keeps the cursor active. Hiding or removing the panel releases it, even if another panel reuses its ID. Fast clicks use the current cursor position. The look-around hint stays hidden while a block steers. |
 | 2026-12-19 | 1.43 | 4 | 1 | 2 | Contributor instructions now explain how to keep the Block API index in sync with the `api/...` tags in `program.d.ts`. |
+| 2026-12-19 | 1.44 | 4 | 1 | 2 | Blocks can request visit-scoped Hyperliquid account access and individually reviewed mainnet trades. Existing blocks need no changes. |
 
-### Unreleased changes for API 2
+### Hyperliquid in 1.44 (API 2)
 
 Optional `mv.hyperliquid` provides visitor-approved default and Trade.xyz perpetual account reads and individually reviewed mainnet trade requests. Existing blocks need no changes. For compatibility with older pages, check the property on the default `mv` import before offering it. For blocks using the preview trading API, handle each limit as a positive whole number (which can exceed its default) or `'unlimited'` before calculating or displaying it. Preserve the full `xyz:` prefix. The optional symbol in `account(coin)` requests trading capacity by side. Check for `active`, `abstraction` and `usdc` on older pages. Show shared USDC once for unified and portfolio margin accounts and separate venue balances for standard accounts.
 
