@@ -24,6 +24,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-19 | 1.42 | 4 | 1 | 2 | Replacing the children of a visible panel keeps the cursor active. Hiding or removing the panel releases it, even if another panel reuses its ID. Fast clicks use the current cursor position. The look-around hint stays hidden while a block steers. |
 | 2026-12-19 | 1.43 | 4 | 1 | 2 | Contributor instructions now explain how to keep the Block API index in sync with the `api/...` tags in `program.d.ts`. |
 | 2026-12-19 | 1.44 | 4 | 1 | 2 | Blocks can request visit-scoped Hyperliquid account access and individually reviewed mainnet trades. Existing blocks need no changes. |
+| 2026-12-20 | 1.45 | 4 | 1 | 2 | Removed the timed first-visit banner. Settings still explains IP address visibility near standalone hosts and Discord arrival and departure alerts. |
 
 ### Hyperliquid in 1.44 (API 2)
 
