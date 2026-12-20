@@ -1,4 +1,5 @@
 import type { World } from '../World';
+import { AvatarPanel } from './AvatarPanel';
 import { OwnBlockPanel } from './OwnBlockPanel';
 import { VoicePanel } from './VoicePanel';
 import { PeoplePanel } from './PeoplePanel';
@@ -39,6 +40,7 @@ export class Tablet {
   #audio?: (level: number) => void;
   #resumeLock = false;
   #voice?: VoicePanel;
+  #avatar?: AvatarPanel;
   #own?: OwnBlockPanel;
   #people?: PeoplePanel;
   #chat?: ChatBox;
@@ -160,6 +162,7 @@ export class Tablet {
       this.#select(this.dialog.querySelector('[aria-controls=people]')!);
       if (!this.world.account.me) get('new-name').focus({ preventScroll: true });
     });
+    if (this.world.avatars) this.#avatar = new AvatarPanel(this.world);
     if (this.world.ownBlock?.possible) this.#own = new OwnBlockPanel(this.world, () => this.close(false));
     if (!this.world.voice) return;
     this.#voice = new VoicePanel(this.world, () => {
@@ -286,6 +289,7 @@ export class Tablet {
     this.#people?.destroy();
     this.#chat?.destroy();
     this.#own?.destroy();
+    this.#avatar?.destroy();
     this.held.destroy();
   }
 }

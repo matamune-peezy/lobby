@@ -4,6 +4,8 @@
 // It launches headless Chromium, a private node and a dev server of its own, each on a free port of 127.0.0.1.
 //
 // Cases:
+//   avatar    A guest edits a private folder, wears the result and is seen by a second page at both levels of detail.
+//   avatarImport  A browser without live folders can import an avatar once.
 //   draw      Somebody opens the tablet's page, draws a box on the ground with the mouse, makes it higher with the
 //             wheel and takes it with Enter. It stands where it was drawn, as large as it was drawn, with its door
 //             towards them. They are let into it, and so is somebody else, who sees nobody stand in its middle.
@@ -331,6 +333,149 @@ async function again() {
   await ann.click('#own-up');
   await up(ann);
   await seen(bob, box);
+}
+
+async function avatarImport() {
+  const context = await person({ phone: true });
+  await context.addInitScript(() => { delete window.showDirectoryPicker; });
+  const page = await open(context, '32,43');
+  await page.click('#tablet');
+  await page.click('#avatar-tab');
+  check(await page.textContent('#avatar-folder') === 'Import avatar.json', 'no one-time import option');
+  await page.click('#avatar-copy');
+  const guide = await page.inputValue('#avatar-message');
+  check(guide.includes('triangle') && guide.includes('rightHand') && guide.includes('32 KiB') && !guide.includes('build.mjs') && !guide.includes('avatar-status.txt'), 'missing stand-alone prompt');
+  const file = json => page.setInputFiles('#avatar-file', {
+    name: 'avatar.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(json)),
+  });
+  await file([['head', '#ff9922', 'gem', 0, 100, 0, 250, 250, 250]]);
+  await page.click('#avatar-wear');
+  await until(page, 'one-time import worn', () => mv.player.avatar?.design?.triangles === 8);
+  await file([['head', '#ff9922', 'invalid']]);
+  await until(page, 'bad import explained', () => document.querySelector('#avatar-said').textContent.includes('shape'));
+  check(await page.evaluate(() => mv.player.avatar?.design?.triangles === 8), 'bad import replaced worn avatar');
+  await shot(page, 'avatar-import');
+}
+
+async function avatar() {
+  const ann = await open(await person(), '32,43');
+  const bob = await open(await person(), '32,46');
+  await face(ann, Math.PI, 0);
+  await face(bob, 0, -0.2);
+  await ann.click('#tablet');
+  await ann.click('#avatar-tab');
+  await ann.click('#avatar-folder');
+  await until(ann, 'the prompt was copied', () => document.querySelector('#avatar-said').textContent.includes('copied'));
+  const prompt = await ann.evaluate(() => navigator.clipboard.readText());
+  check(prompt.includes('"garden"') && prompt.includes('avatar.json') && prompt.includes('AGENTS.md') && prompt.includes('legless') && prompt.includes('quadruped'), 'missing prompt');
+  await ann.click('#avatar-turn');
+  await ann.click('#avatar-copy');
+  const read = path => ann.evaluate(async path => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('garden');
+    return (await (await folder.getFileHandle(path)).getFile()).text();
+  }, path);
+  const edit = (text, path = 'avatar.json') => ann.evaluate(async ({ text, path }) => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('garden');
+    const out = await (await folder.getFileHandle(path)).createWritable();
+    await out.write(text);
+    await out.close();
+  }, { text, path });
+  const starter = await read('avatar.json');
+  const guide = await read('AGENTS.md');
+  check(guide === await read('CLAUDE.md') && guide.includes('5000 triangles') && guide.includes('oval') && guide.includes('cross-sections'), 'missing modeling guide');
+  check(prompt.includes('node build.mjs --write') && (await read('build.mjs')).includes('function loft('), 'missing builder');
+  await edit('// player edits', 'build.mjs');
+  await edit('# player instructions', 'AGENTS.md');
+  await ann.click('#avatar-folder');
+  await until(ann, 'the reopened folder is ready', () => document.querySelector('#avatar-said').textContent.includes('copied'));
+  check((await read('build.mjs')) === '// player edits' && (await read('AGENTS.md')) === '# player instructions' &&
+    (await read('avatar.json')) === starter, 'reopening replaced avatar files');
+  for (const angle of ['front', 'side', 'back']) check((await read('preview-' + angle + '.png')).includes('PNG'), 'missing preview');
+  check((await read('avatar-status.txt')).startsWith('OK'), 'missing status');
+  await ann.click('#avatar-turn');
+  await ann.click('#avatar-turn');
+  await ann.click('#avatar-turn');
+  await shot(ann, 'menu');
+  await until(bob, 'guest has a ghost before Wear', () => [...mv.entities.people.values()].some(p => p.avatar.ghost));
+  await ann.click('#avatar-wear');
+  await until(bob, 'guest sees the new body', () => [...mv.entities.people.values()].some(p => p.avatar.design && !p.avatar.sprite));
+  await bob.keyboard.press('v');
+  await until(bob, 'nearby wearer uses a live rig', () => [...mv.entities.people.values()].some(p => p.avatar.design && p.avatar.rigged));
+  await shot(bob, 'near');
+  await bob.keyboard.press('v');
+  // The tablet tracks a wrist, keeping the wearer live until it is put away.
+  await ann.click('#close');
+  await until(bob, 'the same mesh joins the baked crowd', () => [...mv.entities.people.values()].some(p => p.avatar.baked && !p.avatar.rigged) &&
+    mv.engine.stage.scene.getObjectByName('avatar bodies')?.geometry.instanceCount === 1);
+  await shot(bob, 'baked');
+  await ann.click('#tablet');
+  await ann.click('#avatar-tab');
+  const original = await bob.evaluate(() => [...mv.entities.people.values()][0].avatar.design.code);
+  await ann.evaluate(() => mv.account.createWithKey('Ann'));
+  await until(bob, 'the signed name and avatar together', code => [...mv.entities.people].some(([id, p]) =>
+    mv.account.known(id)?.name === 'Ann' && p.avatar.design?.code === code), original);
+  const full = [
+    ['head', '#16b6a6', 'oval', 0, 100, 0, 320, 360, 300, 32, 16],
+    ['chest', '#20516a', 'oval', 0, 0, 0, 410, 530, 260, 32, 16],
+    ['hips', '#20516a', 'oval', 0, 40, 0, 360, 330, 230, 32, 16],
+    ['leftHand', '#16b6a6', 'oval', 0, 0, 0, 125, 125, 125, 32, 16],
+    ['rightHand', '#16b6a6', 'oval', 0, 0, 0, 125, 125, 125, 32, 16],
+    ['head', '#28243c', 'oval', 0, 105, -135, 220, 80, 70, 10, 11],
+  ];
+  await edit(JSON.stringify([...full, ['head', '#ffffff', 'triangle', 0, 0, 0, 10, 0, 0, 0, 10, 0]]));
+  await until(ann, 'bad edit is private', () => mv.engine.avatars.error.includes('5001') && document.querySelector('#avatar-wear').hidden);
+  check(await bob.evaluate(code => [...mv.entities.people.values()][0].avatar.design.code === code, original), 'a bad edit replaced the skin');
+  // A file handle read while the browser replaces the old report can go stale.
+  for (let tries = 0; tries < 60; tries++) {
+    if ((await read('avatar-status.txt').catch(() => '')).includes('5001')) break;
+    await ann.waitForTimeout(250);
+  }
+  check((await read('avatar-status.txt')).includes('5001'), 'the agent did not get the triangle error');
+  await edit(JSON.stringify(full));
+  await until(ann, 'the page takes a repair', () => !document.querySelector('#avatar-wear').hidden &&
+    document.querySelector('#avatar-state').textContent.includes('5000 / 5000'));
+  await ann.click('#avatar-wear');
+  await until(bob, 'full avatar received on a live rig', () => [...mv.entities.people.values()].some(p =>
+    p.avatar.rigged && p.avatar.design?.triangles === 5000 && p.avatar.design.bytes === 79));
+  await ann.click('#close');
+  await until(bob, 'the full mesh joins the baked crowd', () =>
+    mv.engine.stage.scene.getObjectByName('avatar bodies')?.geometry.drawRange.count === 15000);
+  await bob.evaluate(() => mv.world.rig.position.set(32, 0, 69));
+  await face(bob, 0, 0);
+  await until(bob, 'full avatar becomes a sprite', () => mv.engine.stage.scene.getObjectByName('avatar sprites')?.count === 1);
+  await bob.evaluate(() => mv.world.rig.position.set(32, 0, 46));
+  await ann.click('#tablet');
+  await ann.click('#avatar-tab');
+  await until(bob, 'the full rig returns', () => [...mv.entities.people.values()].some(p =>
+    p.avatar.rigged && p.avatar.design?.triangles === 5000));
+  for (const body of ['quadruped', 'humanoid']) {
+    const look = body === 'humanoid' ? { legs: 'none', cut: 'long' } : undefined;
+    const parts = look ? [] : [['head', '#009999', 'box', 0, 100, 0, 400, 340, 330],
+      ['leftHand', '#ff5511', 'gem', 0, 0, 0, 160, 150, 160]];
+    await edit(JSON.stringify({ body, scale: [110, 90, 100], look, parts }));
+    await until(ann, 'new body preview', name => mv.engine.avatars.draft?.body === name, body);
+    await ann.click('#avatar-wear');
+    await until(bob, 'remote body with scaled rig', name => [...mv.entities.people.values()].some(({ avatar }) =>
+      avatar.design?.body === name && avatar.design.legless === (name === 'humanoid') &&
+      avatar.design.scale.x === 1.1 && avatar.rigged), body);
+  }
+  await bob.evaluate(() => mv.world.rig.position.set(32, 0, 69));
+  await face(bob, 0, 0);
+  await until(bob, 'far avatar is a sprite', () => [...mv.entities.people.values()].some(p => p.avatar.sprite) &&
+    mv.engine.stage.scene.getObjectByName('avatar sprites')?.count === 1);
+  await shot(bob, 'sprite');
+  await bob.evaluate(() => mv.world.rig.position.set(32, 0, 46));
+  await until(bob, 'near body returns', () => [...mv.entities.people.values()].some(p => p.avatar.design && !p.avatar.sprite));
+  await ann.reload();
+  await ready(ann);
+  await until(ann, 'wear survives reload', () => mv.player.avatar?.design?.legless);
+  await ann.click('#tablet');
+  await ann.click('#avatar-tab');
+  await until(bob, 'the returning player is wearing the avatar', () => [...mv.entities.people].some(([id, p]) =>
+    mv.account.known(id)?.name === 'Ann' && p.avatar.design));
+  await ann.click('#avatar-reset');
+  await until(bob, 'reset restores the ghost without losing the name', () => [...mv.entities.people].some(([id, p]) =>
+    mv.account.known(id)?.name === 'Ann' && p.avatar.ghost));
 }
 
 async function folder() {
@@ -807,7 +952,7 @@ async function previews(hidden = false) {
   check(await ann.evaluate(() => !document.getElementById('own-guides') && !document.getElementById('own-guides-update')), 'the tablet still offers new guides');
 }
 
-const cases = { draw, touch, cancel, again, folder, library, recovery, migration, shared, tabs, online, previews: () => previews(), hidden: () => previews(true) };
+const cases = { avatar, avatarImport, draw, touch, cancel, again, folder, library, recovery, migration, shared, tabs, online, previews: () => previews(), hidden: () => previews(true) };
 const asked = process.argv.slice(2);
 for (const name of asked) check(cases[name], `no case is called ${name}`);
 check(existsSync(nodeBin), `node not found at ${nodeBin}; run: cargo build -p mv-node`);

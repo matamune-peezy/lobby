@@ -1,8 +1,7 @@
-// The ghosts on the street, drawn together (../extras/AvatarCrowd), and how often each one's body is worked out.
-//
-// Every avatar draws itself with meshes of its own. On the street, while ghosts are what people are drawn as, those
-// meshes stay hidden and this draws everybody who stands in the street's scene instead: a handful of draws for
-// a crowd of any size, with fewer particles for somebody far off. Inside a block an avatar draws itself, as before.
+// Ghosts on the street are drawn together by AvatarCrowd. A custom avatar draws its
+// own skin nearby and shares baked poses in AvatarBatches beyond five metres.
+// Farther off AvatarSprites draws a whole sheet of people at once,
+// in the street or in the interior group their individual skins would stand in.
 //
 // A body farther off is also worked out less often (`Avatar.rate`): every frame up close, then 30, 15 and 5 times a
 // second. Its particles move on by their clock in between, so it is only the hands and the wake that are slower.
@@ -15,7 +14,11 @@
 // that picture alone, and shown again in `postTick`.
 
 import { System } from './System';
-import { Avatar, crowdDraws } from '../extras/avatar/Avatar';
+import { EYE_HEIGHT } from '../extras/avatar/AvatarSkeleton';
+import { Avatar, crowdDraws, type Drive } from '../extras/avatar/Avatar';
+import { AvatarDetail } from '../extras/avatar/AvatarDetail';
+import { AvatarSprites } from '../extras/avatar/AvatarSprites';
+import { AvatarBatches } from '../extras/avatar/AvatarBatches';
 import { AvatarCrowd } from '../extras/avatar/AvatarCrowd';
 import { fogFar } from '../extras/world/fog';
 import * as THREE from 'three/webgpu';
@@ -41,11 +44,33 @@ export class ClientCrowd extends System {
   crowd: AvatarCrowd | null = null;
 
   readonly #tiers = new Map<Avatar, number>();
+  readonly #sprites = new AvatarSprites();
+  #batches = new AvatarBatches();
+  readonly #baked: Avatar[] = [];
+  readonly liveOnly = new URLSearchParams(location.search).get('crowdrigs') === 'live';
+  readonly detail = new AvatarDetail();
+  high = false;
+  showcase = false;
+  readonly counts = { live: 0, baked: 0, sprites: 0 };
+  readonly #distant: Avatar[] = [];
+  readonly #billboards = new THREE.Group();
   readonly #street: Avatar[] = [];
   /** The avatars hidden from the renderer for this picture alone, to be shown again in `postTick`. */
   readonly #hidden: Avatar[] = [];
+  readonly #posed: Avatar[] = [];
+  readonly #frustum = new THREE.Frustum();
+  readonly #projection = new THREE.Matrix4();
+  readonly #bounds = new THREE.Sphere();
+  #frame = -1;
+
+  /** The synthetic triangle sweep changes page size along with its meshes. */
+  resizeBatches(triangles: number): void {
+    this.#batches.dispose();
+    this.#batches = new AvatarBatches(triangles);
+  }
 
   init(): void {
+    this.world.stage.add(this.#billboards);
     if (!crowdDraws) return;
     Avatar.crowded = true;
     this.crowd = new AvatarCrowd();
@@ -75,14 +100,54 @@ export class ClientCrowd extends System {
     });
   }
 
+  /** PlayerRemote has interpolated this tick's position and controls have settled the view.
+   * Test the same world-space bounds as the skin before solving any joints. */
+  needsPose(avatar: Avatar, input: Drive): boolean {
+    const { position, head, left, right } = input;
+    const { graphics: { view }, frame } = this.world;
+    if (this.#frame !== frame) {
+      this.#frame = frame;
+      this.#projection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
+      this.#frustum.setFromProjectionMatrix(this.#projection, view.coordinateSystem, view.reversedDepth);
+    }
+    const distance = position.distanceTo(view.position);
+    avatar.detail(distance);
+    // Crouching plants the feet with inverse kinematics, just as a tracked wrist
+    // needs a live arm. Both should still work away from the camera.
+    const crouched = head.position.y - position.y < EYE_HEIGHT - 0.1;
+    avatar.batch(distance, this.liveOnly || (this.showcase && this.high) || crouched || !!left || !!right || avatar.gesturing);
+    avatar.inView = this.#frustum.intersectsSphere(avatar.boundsAt(position, this.#bounds));
+    avatar.aside = avatar.sprite || avatar.baked || !avatar.inView;
+    if (!avatar.aside) this.#posed.push(avatar);
+    return avatar.inView && !avatar.sprite;
+  }
+
   #gathered(inside: boolean): void {
     const { stage, graphics, entities } = this.world;
     const camera: THREE.Camera = graphics.view;
     const eye = camera.getWorldPosition(scratch);
     const own = entities.player.avatar;
     if (own && !own.drawsItself) own.drawsItself = true;
-    this.#street.length = 0;
+    this.#street.length = this.#distant.length = this.#baked.length = 0;
+    this.counts.live = 0;
     for (const avatar of Avatar.all) {
+      if (avatar.design) {
+        if (avatar === own || (avatar.where === 'inside') !== inside || !avatar.object.visible) continue;
+        if (avatar.inView) {
+          if (avatar.sprite) this.#distant.push(avatar);
+          else if (avatar.baked) this.#baked.push(avatar);
+          else {
+            this.counts.live++;
+            if (this.high) this.detail.consider(avatar, eye, this.showcase);
+          }
+        }
+        // Three still visits the bones of a visible group even if its skin is hidden.
+        if (avatar.aside) {
+          avatar.object.visible = false;
+          this.#hidden.push(avatar);
+        }
+        continue;
+      }
       if (!avatar.ghost) continue;
       // The person's own avatar is always worked out in every frame: it is right in front of them.
       if (avatar !== own) {
@@ -101,6 +166,12 @@ export class ClientCrowd extends System {
       avatar.aside = drawnHere;
       if (drawnHere) this.#street.push(avatar);
     }
+    if (this.high) this.detail.draw(eye, own, this.showcase);
+    else if (this.detail.count) this.detail.dispose();
+    this.counts.sprites = this.#distant.length;
+    this.counts.baked = this.#baked.length;
+    this.#batches.draw(this.#baked, eye, this.#billboards);
+    this.#sprites.draw(this.#distant, eye, this.#billboards);
     for (const avatar of this.#tiers.keys()) if (!Avatar.all.has(avatar)) this.#tiers.delete(avatar);
     // Inside a block the street is not drawn at all.
     if (this.crowd && !inside) {
@@ -116,11 +187,19 @@ export class ClientCrowd extends System {
   postTick(): void {
     for (const avatar of this.#hidden) avatar.object.visible = true;
     this.#hidden.length = 0;
+    // Skip the stage's early matrix pass over the previous poses. needsPose enables
+    // the renderer's pass once the new view and peer positions are available.
+    for (const avatar of this.#posed) avatar.aside = true;
+    this.#posed.length = 0;
   }
 
   destroy(): void {
     if (this.crowd) Avatar.crowded = false;
     this.crowd?.dispose();
+    this.detail.dispose();
+    this.#batches.dispose();
+    this.#sprites.dispose();
+    this.world.stage.remove(this.#billboards);
   }
 }
 

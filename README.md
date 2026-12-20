@@ -10,6 +10,29 @@ Try it at **https://lobby.ws**.
 - **Host a block**, a place of your own that others can visit: [docs/build.md](docs/build.md), written so that your coding agent can work through it with you.
 - **Run a node**, which introduces people to each other: [docs/node.md](docs/node.md), written the same way.
 
+## Make an avatar
+
+Open **Tab → Avatar → Choose folder** and pick an empty folder. Open that folder in
+your coding agent and paste the copied prompt with a description of your character.
+New folders include modeling instructions in `AGENTS.md` and `CLAUDE.md`. Your
+agent can edit the JSON directly or adapt the optional `build.mjs` example.
+`node build.mjs` estimates costs and `node build.mjs --write` replaces `avatar.json`.
+
+Leave Lobby open while the agent works. The page checks each save of `avatar.json`
+and writes three previews and `avatar-status.txt` beside it. You can reopen the same
+folder for edits. Browsers without live folder access can import the JSON instead.
+
+**Wear** saves your choice in this browser and shares the drawing with nearby players,
+even as a guest. Press **V** to see yourself. **Use default** restores the original look.
+Describe your character and any style you have in mind. Your agent can design
+the whole avatar from parts on a humanoid or quadruped rig. The humanoid
+`look` preset is optional.
+Existing parts arrays still make humanoids. The drawing is limited to 5,000 triangles
+and 900 packed bytes. Ovals and tubes can use more sides without increasing the
+message size. Older viewers show a ghost when a drawing exceeds their triangle
+limit or uses an unfamiliar shape or body format. Each viewer makes the
+distant sprite locally. People seen only through a node's anonymous crowd stay ghosts.
+
 ## Build with an agent
 
 Give your agent [the Lobby skill](https://lobby.ws/agent/SKILL.md) and tell it what to build and where to host it.

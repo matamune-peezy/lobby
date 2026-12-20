@@ -179,6 +179,7 @@ export class ClientGraphics extends System<GraphicsEvents> {
    * a renderer that cannot start leaves none of them set.
    */
   async #make(): Promise<void> {
+    const params = new URLSearchParams(location.search);
     const renderer = new THREE.WebGPURenderer({
       antialias: true,
       // The page never shows through the canvas.
@@ -189,7 +190,7 @@ export class ClientGraphics extends System<GraphicsEvents> {
       // metre: two surfaces 5 cm apart then flicker from 200 m on. Without clip control WebGL 2 keeps the usual one.
       reversedDepthBuffer: true,
       // How long the GPU takes for a picture, for ./ClientCrowdBench alone: asking costs a little in every frame.
-      trackTimestamp: new URLSearchParams(location.search).has('crowd'),
+      trackTimestamp: params.has('crowd') || params.has('crowdtris'),
     });
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.pixelRatio = Math.min(window.devicePixelRatio, 2);

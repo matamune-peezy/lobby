@@ -68,6 +68,7 @@ export class ClientAccount extends System<AccountEvents> {
   #relayUrls: readonly string[] = [];
   /** The record of this page's identity, as it was last signed. */
   #device?: NostrEvent;
+  #avatar?: string;
   /** Who the people nearby are, by peer. */
   readonly #known = new Map<string, Known>();
   /** What a profile of the person said their name was, for an account that has no record here yet. */
@@ -211,6 +212,20 @@ export class ClientAccount extends System<AccountEvents> {
     return this.#secret && nsec(this.#secret);
   }
 
+  /** A drawing belongs to this peer, even for a guest. It is never an account credential.
+   * The optional top-level field is outside the signed fields of the device event.
+   * Older pages still verify the name. Only the original event goes to Nostr. */
+  setAvatar(code?: string): void {
+    this.#avatar = code;
+    this.#show();
+  }
+
+  #show(): void {
+    const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+    if (this.#avatar && this.world.network.setAbout(encode({ ...this.#device, avatar: this.#avatar }))) return;
+    this.world.network.setAbout(this.#device ? encode(this.#device) : new Uint8Array());
+  }
+
   /** Changes the person's name, for everybody from now on. */
   async rename(name: string): Promise<void> {
     const me = this.me;
@@ -227,7 +242,7 @@ export class ClientAccount extends System<AccountEvents> {
     this.#relays = undefined;
     this.#secret = undefined;
     this.#device = undefined;
-    this.world.network.setAbout(new Uint8Array());
+    this.#show();
     await forgetAccount();
     this.#set({ state: 'out' });
   }
@@ -326,7 +341,7 @@ export class ClientAccount extends System<AccountEvents> {
     } else this.#relays?.publish(event);
     if (this.me?.pubkey !== me.pubkey) return;
     this.#device = event;
-    this.world.network.setAbout(new TextEncoder().encode(JSON.stringify(event)));
+    this.#show();
     clearTimeout(this.#renewal);
     this.#renewal = setTimeout(() => void this.#introduce(true), Math.min(2 ** 31 - 1, Math.max(60, Number(tag(event, 'expiration')) - now - RENEW_SECONDS) * 1000));
   }

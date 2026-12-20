@@ -89,6 +89,8 @@ export class MeshWriter {
     return this.count++;
   }
 
+  get triangles(): number { return this.indices.length / 3; }
+
   triangle(a: number, b: number, c: number): void {
     this.indices.push(a, b, c);
   }
@@ -170,12 +172,12 @@ export class MeshWriter {
     this.loft(dye, joint, sides, rows, { top: false, bottom: false, ...options });
   }
 
-  /** A flat triangle or quad through three or four points, given in order around it. */
-  patch(dye: number, joint: Joint, points: readonly (readonly [number, number, number])[], shade = 1, kind = MATTE): void {
+  /** A flat triangle or quad in perimeter order. A second binding can carry the far edge. */
+  patch(dye: number, joint: Joint, points: readonly (readonly [number, number, number])[], shade = 1, kind = MATTE, far: Joint = joint): void {
     const p = points.map((point) => new THREE.Vector3(...point));
     const normal = new THREE.Vector3().crossVectors(along.subVectors(p[1], p[0]), across.subVectors(p[p.length - 1], p[0])).normalize();
     const first = this.count;
-    for (const point of p) this.add(point, normal, dye, joint, shade, kind);
+    for (let i = 0; i < p.length; i++) this.add(p[i], normal, dye, i < 2 ? joint : far, shade, kind);
     this.triangle(first, first + 1, first + 2);
     if (p.length === 4) this.triangle(first, first + 2, first + 3);
   }

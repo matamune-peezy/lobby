@@ -7,6 +7,9 @@
 import * as THREE from 'three';
 import { identityTint } from '../world/tint';
 import { animations, type Animation, type Motion } from './AvatarAnimations';
+import { quadrupedPose } from './AvatarMotion';
+import { CYCLE, sampleRows } from './AvatarBake';
+import { retainDesign, releaseDesign, type Design } from './AvatarDesign';
 import { buildBase } from './AvatarBase';
 import { Ghost, GHOST_SCALE } from './AvatarGhost';
 import { FloatMotion } from './AvatarFloat';
@@ -14,7 +17,7 @@ import { reach, setWorldQuaternion } from './AvatarIK';
 import { Locomotion } from './AvatarLocomotion';
 import { AURA_HEAD, materials } from './AvatarMaterial';
 import { Pose } from './AvatarPose';
-import { JOINT, SIDES, createRig, measure, foot, hand, lowerArm, lowerLeg, upperArm, upperLeg, type Rig, type Side } from './AvatarSkeleton';
+import { EYE_HEIGHT, JOINT, SIDES, createRig, measure, foot, hand, lowerArm, lowerLeg, upperArm, upperLeg, type Rig, type Side } from './AvatarSkeleton';
 
 /** Where a tracked thing is, in the world. */
 export interface Tracked {
@@ -41,6 +44,7 @@ export const useGhost = new URLSearchParams(location.search).get('avatar') !== '
 export const crowdDraws = useGhost && new URLSearchParams(location.search).get('crowddraw') !== 'each';
 /** How far above the ground a person's shadow is gone, in metres. */
 const SHADOW_HEIGHT = 8;
+const SKIN_BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 2.5);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const ARM = { 1: new THREE.Vector3(1, 0, 0), [-1]: new THREE.Vector3(-1, 0, 0) } as Record<Side, THREE.Vector3>;
 /** Turns a hand from the T-pose, where its fingers point sideways, to pointing where a tracked hand points (−Z). */
@@ -49,6 +53,7 @@ const GRIP = {
   [-1]: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2),
 } as Record<Side, THREE.Quaternion>;
 const IDENTITY = new THREE.Quaternion();
+const UNIT = new THREE.Vector3(1, 1, 1);
 
 const whole = new Pose();
 const moving = new Pose();
@@ -77,12 +82,23 @@ export class Avatar {
 
   /** Add this to the scene. */
   readonly object: THREE.Group;
-  private readonly rig: Rig;
-  readonly contact: THREE.Mesh;
-  readonly aura: THREE.Mesh;
-  private readonly mesh: THREE.Mesh;
+  private rig?: Rig;
+  readonly rows = new THREE.Vector3();
+  lift = 0;
+  baked = false;
+  inView = true;
+  get rigged(): boolean { return !!this.rig; }
+  get gesturing(): boolean { return !!this.layer; }
+  contact?: THREE.Mesh;
+  aura?: THREE.Mesh;
+  private mesh?: THREE.Mesh;
   private readonly seed: number;
-  readonly ghost: Ghost | null;
+  private readonly identity: string;
+  private readonly remote: boolean;
+  private defaultGhost: Ghost | null = null;
+  private skin?: THREE.SkinnedMesh;
+  private drawing?: Design;
+  private distant = false;
   /**
    * How often the body is worked out, as seconds between two times: 0 is in every frame. In between, the avatar
    * only goes where its person is, and its particles keep moving. ../systems/ClientCrowd sets it by distance.
@@ -99,7 +115,7 @@ export class Avatar {
    * does not do it: a scene whose own matrix is worked out again forces all that hangs under it.)
    */
   aside = false;
-  private readonly float: FloatMotion;
+  private float?: FloatMotion;
   private readonly locomotion = new Locomotion();
   private readonly last = new THREE.Vector3();
   private readonly lastHead = new THREE.Vector3();
@@ -111,15 +127,30 @@ export class Avatar {
   private layer: { animation: Animation; since: number; weight: number; until: number } | null = null;
 
   /** Identity determines the colours. The animation seed can vary between sessions. */
-  constructor(identity: string, seed: number) {
+  constructor(identity: string, seed: number, remote = false) {
+    this.identity = identity;
+    this.remote = remote;
+    this.object = new THREE.Group();
+    this.seed = seed;
+    this.object.visible = false;
+    const update = this.object.updateMatrixWorld.bind(this.object);
+    this.object.updateMatrixWorld = (force?: boolean) => {
+      if (!this.aside) update(force);
+    };
+    if (!remote) this.makeDefault();
+    Avatar.all.add(this);
+  }
+
+  private makeDefault(): void {
+    const identity = this.identity;
     let glowTint: THREE.Color;
     if (useGhost) {
       this.rig = createRig(measure());
-      this.ghost = new Ghost(identity);
-      this.mesh = this.ghost.points;
-      glowTint = this.ghost.glowTint;
+      this.defaultGhost = new Ghost(identity);
+      this.mesh = this.defaultGhost.points;
+      glowTint = this.defaultGhost.glowTint;
     } else {
-      this.ghost = null;
+      this.defaultGhost = null;
       const tint = identityTint(identity);
       glowTint = new THREE.Color(tint);
       const base = buildBase(tint);
@@ -131,8 +162,8 @@ export class Avatar {
       this.mesh = mesh;
     }
     this.float = new FloatMotion(this.rig.measure);
-    this.object = this.rig.root;
-    this.seed = seed;
+    this.object.add(this.rig.bones.hips);
+    this.rig.root = this.object;
 
     this.contact = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2), materials.street.contact);
     const scale = this.ghost ? GHOST_SCALE : 1;
@@ -145,13 +176,58 @@ export class Avatar {
     this.aura.name = 'spirit aura';
     this.rig.bones.spine.add(this.aura);
     this.object.add(this.mesh, this.contact);
-    this.object.visible = false; // until it is first told where it is
-    const updateMatrixWorld = this.object.updateMatrixWorld.bind(this.object);
-    this.object.updateMatrixWorld = (force?: boolean) => {
-      if (!this.aside) updateMatrixWorld(force);
-    };
-    this.showOwn();
-    Avatar.all.add(this);
+    if (this.where === 'street') this.showOwn();
+    else this.stand(this.where);
+  }
+
+  /** Remote and reshaped drawings solve against an isolated skeleton. Only the skin joins
+   * the scene. The skeleton's matrices are in body space when drawn. */
+  private dress(): void {
+    if (!this.rig) {
+      this.rig = createRig(measure(this.drawing!.body));
+      if (this.drawing!.body === 'humanoid') this.float = new FloatMotion(this.rig.measure);
+    }
+    const skin = new THREE.SkinnedMesh(this.drawing!.geometry, materials[this.where].custom);
+    skin.userData.coat = new THREE.Color();
+    if (this.rig.root !== this.object) skin.bindMode = THREE.DetachedBindMode;
+    skin.scale.copy(this.drawing!.scale);
+    skin.bind(this.rig.skeleton, new THREE.Matrix4());
+    skin.boundingSphere = SKIN_BOUNDS.clone();
+    skin.boundingSphere.center.divide(skin.scale);
+    skin.boundingSphere.radius /= Math.max(...skin.scale.toArray());
+    this.object.add(skin);
+    this.skin = skin;
+  }
+
+  /** Only swap the vertex buffers. The pose, material and conservative bounds stay the same. */
+  useGeometry(geometry?: THREE.BufferGeometry, coat?: number): void {
+    if (!this.skin) return;
+    this.skin.geometry = geometry ?? this.drawing!.geometry;
+    if (coat !== undefined) this.skin.userData.coat.setHex(coat);
+  }
+
+  private undress(): void {
+    this.skin?.removeFromParent();
+    this.skin?.dispose();
+    this.skin = undefined;
+  }
+
+  private releaseRig(): void {
+    if (!this.rig) return;
+    this.undress();
+    if (this.mesh && this.contact && this.aura) {
+      for (const part of [this.contact, this.aura, this.mesh]) {
+        part.removeFromParent();
+        part.dispose();
+        if (part !== this.mesh || !this.defaultGhost) part.geometry.dispose();
+      }
+      this.mesh = this.contact = this.aura = undefined;
+      this.defaultGhost = null;
+    }
+    this.rig.bones.hips.removeFromParent();
+    this.rig.skeleton.dispose();
+    this.rig = undefined;
+    this.float = undefined;
   }
 
   /** Whether it is drawn by its own meshes on the street even while the crowd draws ghosts there: one's own is. */
@@ -164,10 +240,67 @@ export class Avatar {
   }
   private selfDrawn = false;
 
+  get ghost(): Ghost | null { return this.skin ? null : this.defaultGhost; }
+  get design(): Design | undefined { return this.drawing; }
+  get sprite(): boolean { return this.distant; }
+
+  /** Reuse the local ghost rig for ordinary humanoid edits. Other layouts and
+   * post-skin scaling need a detached rig. Distant drawings need none. */
+  wear(design?: Design): void {
+    if (this.drawing?.code === design?.code) return;
+    const detached = design && (design.body !== 'humanoid' || !design.scale.equals(UNIT));
+    if (this.remote || detached || this.rig?.root !== this.object) this.releaseRig();
+    else this.undress();
+    if (this.drawing) releaseDesign(this.drawing);
+    this.drawing = design && retainDesign(design);
+    this.distant = this.baked = this.aside = false;
+    this.rate = 0;
+    if (!this.remote) {
+      if (!this.rig && !detached) this.makeDefault();
+      if (design) this.dress();
+    }
+    if (!design) this.defaultGhost?.reset();
+    this.showOwn();
+  }
+
+  /** Use hysteresis so the drawing stays put around the switch. */
+  detail(distance: number): void {
+    this.distant = !!this.drawing && distance > (this.distant ? 18 : 22);
+    if (this.skin) this.skin.visible = !this.distant;
+  }
+
+  /** Keep a little overlap at the boundary to avoid rebuilding a rig every frame. */
+  batch(distance: number, live: boolean): void {
+    this.baked = !this.sprite && !live && distance > (this.baked ? 4.5 : 5);
+    if (this.remote && (this.baked || this.sprite)) this.releaseRig();
+  }
+
+  /** The root turns only around Y, so the centre directly above the feet stays on that axis. */
+  boundsAt(position: THREE.Vector3, out: THREE.Sphere): THREE.Sphere {
+    return out.copy(SKIN_BOUNDS).translate(position);
+  }
+
+  /** A sprite or an offscreen drawing only needs its position. Keep elapsed time for
+   * gestures and short interruptions, without integrating a long absence on return. */
+  carry(position: THREE.Vector3, delta: number): void {
+    this.object.position.copy(position);
+    this.skipped += delta;
+    if (this.skipped > 0.25) {
+      if (this.remote && this.drawing) this.releaseRig();
+      this.time += this.skipped;
+      this.skipped = 0;
+      this.started = false;
+      this.velocity.setScalar(0);
+      this.float?.reset();
+      if (this.layer && this.time > this.layer.until + 0.2) this.layer = null;
+    }
+  }
+
   /** Whether its own meshes draw it: not a ghost on the street that the crowd draws (`crowded`). */
   private showOwn(): void {
+    if (!this.mesh || !this.aura || !this.contact) return;
     const own = !(this.ghost && Avatar.crowded && !this.selfDrawn && this.where === 'street');
-    this.mesh.visible = this.aura.visible = this.contact.visible = own;
+    this.mesh.visible = this.aura.visible = this.contact.visible = own && !this.skin;
   }
 
   /**
@@ -178,8 +311,13 @@ export class Avatar {
   stand(where: 'street' | 'inside'): void {
     this.where = where;
     this.showOwn();
+    if (this.skin) {
+      this.skin.dispose();
+      this.skin.material = materials[where].custom;
+    }
+    if (!this.mesh || !this.aura || !this.contact) return;
     for (const part of [this.mesh, this.contact, this.aura]) part.dispose();
-    if (this.ghost) this.ghost.stand(where);
+    if (this.defaultGhost) this.defaultGhost.stand(where);
     else this.mesh.material = materials[where].body;
     this.contact.material = materials[where].contact;
     this.aura.material = materials[where].aura;
@@ -219,8 +357,7 @@ export class Avatar {
     }
     delta += this.skipped;
     this.skipped = 0;
-    const { rig, locomotion } = this;
-    const { bones, measure } = rig;
+    const { locomotion } = this;
     const headYaw = euler.setFromQuaternion(input.head.rotation, 'YXZ').y;
     const above = Math.max(0, input.position.y);
     if (!this.started) {
@@ -251,13 +388,14 @@ export class Avatar {
     if (step.lengthSq() > Math.max(2, 30 * delta) ** 2) {
       this.velocity.setScalar(0);
       this.ghost?.reset();
-      this.float.reset();
+      this.float?.reset();
       locomotion.advance(Infinity, street, above);
     } else if (delta > 0) this.velocity.lerp(step.divideScalar(delta), 1 - Math.exp(-16 * delta));
     this.last.copy(input.position);
     this.lastHead.copy(input.head.position);
     locomotion.advance(delta, street, above);
-    const { floating, airborne } = locomotion;
+    const { airborne } = locomotion;
+    const floating = this.drawing?.legless ? 1 : locomotion.floating;
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
     const forward = this.velocity.dot(forwards);
     const strafe = this.velocity.dot(rightwards);
@@ -265,11 +403,102 @@ export class Avatar {
     const running = smoothstep(speed, 2.6, 4.6);
     this.object.position.copy(input.position);
     this.object.rotation.y = this.yaw;
+    const body = this.drawing?.body ?? 'humanoid';
+    if (body !== 'humanoid' || floating < 1) {
+      this.phase += ((forward < -0.35 * speed ? -1 : 1) * speed * delta) / THREE.MathUtils.lerp(1.5, 3.3, running);
+    }
+    if (this.baked) {
+      this.lift = body === 'humanoid' ? height - EYE_HEIGHT : 0;
+      sampleRows(this.rows, this.time + this.seed, this.phase, speed, floating >= 0.5, airborne >= 0.5, body);
+      return;
+    }
+    if (!this.rig) {
+      if (this.drawing) this.dress();
+      else this.makeDefault();
+    }
+    const rig = this.rig!;
+    const { bones, measure } = rig;
+    if (rig.root !== this.object) {
+      rig.root.position.copy(input.position);
+      rig.root.rotation.y = this.yaw;
+    }
     const motion: Motion = { time: this.time, phase: this.phase, speed, forward, strafe, seed: this.seed };
+    if (body !== 'humanoid') {
+      const cycle = (this.time + this.seed) / CYCLE;
+      quadrupedPose(whole, 'rest', cycle);
+      if (speed > 0.1) whole.blend(quadrupedPose(moving, 'move', this.phase), smoothstep(speed, 0.1, 1));
+      if (airborne > 0) whole.blend(quadrupedPose(moving, 'air', cycle), airborne);
+      // Duck the head instead of solving human knees on four paws.
+      const duck = smoothstep(EYE_HEIGHT - height, 0.05, 0.7);
+      whole.add('neck', -0.45 * duck);
+    } else this.humanoidPose(motion, input, floating, airborne, above, height, running, delta);
+    if (this.layer) {
+      const layer = this.layer;
+      const ending = this.time >= layer.until;
+      layer.weight = THREE.MathUtils.clamp(layer.weight + (ending ? -1 : 1) * delta * 5, 0, 1);
+      if (ending && layer.weight === 0) this.layer = null;
+      else {
+        if (body === 'humanoid') layer.animation(moving.reset(), { ...motion, time: this.time - layer.since });
+        else moving.reset().set('head', 0.22 * Math.sin((this.time - layer.since) * 8));
+        whole.layer(moving, layer.weight);
+      }
+    }
+
+    whole.apply(rig);
+
+    if (body === 'humanoid') {
+      this.aimHead(input, floating);
+    } else {
+      relative.copy(this.object.quaternion).invert().multiply(input.head.rotation);
+      bones.head.quaternion.multiply(quaternion.slerpQuaternions(IDENTITY, relative, 0.65));
+    }
+    if (this.aura && this.contact && !this.skin) {
+      // The neck counter-rotates during a bank. Aim the bright end of the
+      // veil at the posed head instead of extrapolating the spine's tilt.
+      step.set(0, measure.eye - measure.joints[JOINT.head].y, 0);
+      bones.spine.worldToLocal(bones.head.localToWorld(step));
+      this.aura.scale.y = step.length() / AURA_HEAD;
+      this.aura.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, step.normalize());
+      // The shadow stays on the ground.
+      this.contact.position.set(bones.hips.position.x, 0.009 - above, bones.hips.position.z);
+      this.contact.userData.strength = (1 - Math.min(1, above / SHADOW_HEIGHT)) ** 2;
+    }
+
+    // A tracked hand is reached for, with the elbow kept low, behind and out to the side.
+    for (const side of SIDES) {
+      const tracked = side > 0 ? input.right : input.left;
+      if (!tracked) continue;
+      if (body === 'quadruped') {
+        // A raised tracked hand is a greeting. Keep the supporting legs planted.
+        if (tracked.position.y > input.head.position.y) bones.head.rotateZ(0.18 * side);
+        continue;
+      }
+      pole.set(0, -0.8, 0).addScaledVector(rightwards, 0.4 * side).addScaledVector(forwards, -0.5);
+      // The rig solves before the drawing is scaled. Undo that scale about
+      // the feet in body space so a reachable wrist still lands on target.
+      step.copy(tracked.position);
+      if (this.skin && !this.skin.scale.equals(UNIT)) {
+        step.sub(input.position).applyQuaternion(quaternion.copy(this.object.quaternion).invert())
+          .divide(this.skin.scale).applyQuaternion(this.object.quaternion).add(input.position);
+      }
+      reach(bones[upperArm(side)], bones[lowerArm(side)], ARM[side], step, pole, measure.arm.upper, measure.arm.lower);
+      setWorldQuaternion(bones[hand(side)], quaternion.copy(tracked.rotation).multiply(GRIP[side]));
+    }
+    if (rig.root !== this.object) {
+      rig.root.position.setScalar(0);
+      rig.root.quaternion.identity();
+      rig.root.updateMatrixWorld(true);
+    }
+    this.ghost?.update(rig, this.time + this.seed % 100, delta, this.velocity);
+  }
+
+  private humanoidPose(motion: Motion, input: Drive, floating: number, airborne: number, above: number,
+    height: number, running: number, delta: number): void {
+    const { speed } = motion;
+    const rig = this.rig!;
+    const { measure } = rig;
     if (floating < 1) {
       const walking = smoothstep(speed, 0.15, 0.9);
-      this.phase += ((forward < -0.35 * speed ? -1 : 1) * speed * delta) / THREE.MathUtils.lerp(1.5, 3.3, running);
-      motion.phase = this.phase;
       animations.idle(whole.reset(), motion);
       if (walking > 0) {
         animations.walk(moving.reset(), motion);
@@ -289,23 +518,14 @@ export class Avatar {
     }
     if (floating > 0) {
       const hanging = floating < 1 ? moving : whole;
-      this.float.pose(hanging.reset(), motion, this.velocity, forwards, rightwards, height + above, delta, airborne);
+      this.float!.pose(hanging.reset(), motion, this.velocity, forwards, rightwards, height + above, delta, airborne);
       hanging.moveHips(0, height - measure.eye, 0);
       if (floating < 1) whole.blend(moving, floating);
-    } else this.float.reset();
-    if (this.layer) {
-      const layer = this.layer;
-      const ending = this.time >= layer.until;
-      layer.weight = THREE.MathUtils.clamp(layer.weight + (ending ? -1 : 1) * delta * 5, 0, 1);
-      if (ending && layer.weight === 0) this.layer = null;
-      else {
-        layer.animation(moving.reset(), { ...motion, time: this.time - layer.since });
-        whole.layer(moving, layer.weight);
-      }
-    }
+    } else this.float!.reset();
+  }
 
-    whole.apply(rig);
-
+  private aimHead(input: Drive, floating: number): void {
+    const { bones, measure } = this.rig!;
     // The head looks where the person looks; the neck takes some of the turn.
     bones.chest.getWorldQuaternion(quaternion);
     relative.copy(quaternion).invert().multiply(input.head.rotation);
@@ -323,29 +543,10 @@ export class Avatar {
       bones.hips.position.y += step.y;
       bones.hips.position.z -= step.dot(forwards);
     }
-    // The neck counter-rotates during a bank. Aim the bright end of the
-    // veil at the posed head instead of extrapolating the spine's tilt.
-    step.set(0, measure.eye - measure.joints[JOINT.head].y, 0);
-    bones.spine.worldToLocal(bones.head.localToWorld(step));
-    this.aura.scale.y = step.length() / AURA_HEAD;
-    this.aura.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, step.normalize());
-    // The shadow stays on the ground.
-    this.contact.position.set(bones.hips.position.x, 0.009 - above, bones.hips.position.z);
-    this.contact.userData.strength = (1 - Math.min(1, above / SHADOW_HEIGHT)) ** 2;
-
-    // A tracked hand is reached for, with the elbow kept low, behind and out to the side.
-    for (const side of SIDES) {
-      const tracked = side > 0 ? input.right : input.left;
-      if (!tracked) continue;
-      pole.set(0, -0.8, 0).addScaledVector(rightwards, 0.4 * side).addScaledVector(forwards, -0.5);
-      reach(bones[upperArm(side)], bones[lowerArm(side)], ARM[side], tracked.position, pole, measure.arm.upper, measure.arm.lower);
-      setWorldQuaternion(bones[hand(side)], quaternion.copy(tracked.rotation).multiply(GRIP[side]));
-    }
-    this.ghost?.update(rig, this.time + this.seed % 100, delta, this.velocity);
   }
 
   private plantFeet(height: number, running: number) {
-    const { bones, measure } = this.rig;
+    const { bones, measure } = this.rig!;
     // Keep the lower foot on the floor through the stride. The y row of each
     // foot matrix gives the height of either end of the sole without allocating
     // vectors. A run still has a short airborne phase between contacts.
@@ -381,14 +582,9 @@ export class Avatar {
 
   dispose(): void {
     Avatar.all.delete(this);
-    // The particle buffer is shared, while each humanoid owns its dyed skin.
-    this.contact.dispose();
-    this.aura.dispose();
-    this.aura.geometry.dispose();
-    this.contact.geometry.dispose();
-    this.mesh.dispose();
-    if (!this.ghost) this.mesh.geometry.dispose();
-    this.rig.skeleton.dispose();
+    this.releaseRig();
+    if (this.drawing) releaseDesign(this.drawing);
+    this.drawing = undefined;
   }
 }
 

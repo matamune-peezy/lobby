@@ -17,6 +17,10 @@
 
 import * as THREE from 'three';
 
+// Body IDs are part of the appearance format. Keep these entries in order.
+export const BODIES = ['humanoid', 'quadruped'] as const;
+export type Body = typeof BODIES[number];
+
 export const JOINTS = [
   'hips', 'spine', 'chest', 'neck', 'head',
   'leftUpperArm', 'leftLowerArm', 'leftHand',
@@ -61,16 +65,17 @@ export const EYE_HEIGHT = 1.6;
  * lengths.
  */
 export interface Measure {
+  body: Body;
   /** Where each joint rests, by joint number. */
   joints: THREE.Vector3[];
   eye: number;
-  /** The lengths of the two bones of an arm and of a leg. */
+  /** Segment lengths for the humanoid IK solver. */
   arm: { upper: number; lower: number };
   leg: { upper: number; lower: number };
 }
 
-/** The base humanoid's measurements: an adult of about 1.73 m. */
-export function measure(): Measure {
+/** Bind positions in metres. The head is independent of the camera on other bodies. */
+export function measure(body: Body = 'humanoid'): Measure {
   const arm = { upper: 0.27, lower: 0.25 };
   const leg = { upper: 0.41, lower: 0.41 };
   const shoulder: [number, number] = [0.178, 1.4];
@@ -86,7 +91,23 @@ export function measure(): Measure {
     rightUpperLeg: [hip[0], hip[1], 0], rightLowerLeg: [hip[0], hip[1] - leg.upper, 0], rightFoot: [hip[0], hip[1] - leg.upper - leg.lower, 0],
     leftUpperLeg: [-hip[0], hip[1], 0], leftLowerLeg: [-hip[0], hip[1] - leg.upper, 0], leftFoot: [-hip[0], hip[1] - leg.upper - leg.lower, 0],
   };
-  return { joints: JOINTS.map((name) => new THREE.Vector3(...at[name])), eye: EYE_HEIGHT, arm, leg };
+  if (body === 'quadruped') {
+    at.hips = [0, 0.69, 0.32];
+    at.spine = [0, 0.71, 0];
+    at.chest = [0, 0.72, -0.32];
+    at.neck = [0, 0.83, -0.42];
+    at.head = [0, 1, -0.58];
+    for (const side of SIDES) {
+      const x = side * 0.155;
+      at[upperArm(side)] = [x, 0.69, -0.32];
+      at[lowerArm(side)] = [x, 0.38, -0.32];
+      at[hand(side)] = [x, 0.08, -0.32];
+      at[upperLeg(side)] = [x, 0.69, 0.32];
+      at[lowerLeg(side)] = [x, 0.38, 0.32];
+      at[foot(side)] = [x, 0.08, 0.32];
+    }
+  }
+  return { body, joints: JOINTS.map((name) => new THREE.Vector3(...at[name])), eye: EYE_HEIGHT, arm, leg };
 }
 
 /** A skeleton that can be posed: the bones, by name and by number, under a root that places the avatar. */

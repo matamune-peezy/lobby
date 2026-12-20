@@ -303,7 +303,7 @@ export class AvatarCrowd {
 
   /** One person's shadow: where it lies and how big it is, its tint and how strong it is. */
   #writeContact(avatar: Avatar, i: number): void {
-    const { contact } = avatar;
+    const contact = avatar.contact!;
     contact.updateWorldMatrix(false, false);
     at.setFromMatrixPosition(contact.matrixWorld);
     const out = this.#contacts.records, o = i * CONTACT_STRIDE;
@@ -313,7 +313,7 @@ export class AvatarCrowd {
 
   /** One person's veil: its centre and scale, the way up it reaches (with its length), and its tint. */
   #writeAura(avatar: Avatar, i: number): void {
-    const { aura } = avatar;
+    const aura = avatar.aura!;
     aura.updateWorldMatrix(true, false);
     at.setFromMatrixPosition(aura.matrixWorld);
     axis.setFromMatrixColumn(aura.matrixWorld, 1);

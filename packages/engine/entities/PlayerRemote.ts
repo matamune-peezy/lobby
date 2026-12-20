@@ -4,9 +4,7 @@
 // the world. This smooths those over time (../extras/avatar/PoseInterpolation.ts) and hands them to the
 // avatar (../extras/avatar/Avatar.ts), which works out the rest of the body.
 //
-// Everybody has the same body (the small ghost of ../extras/avatar/AvatarGhost.ts, or the base humanoid of
-// ../extras/avatar/AvatarBase.ts in a page opened with ?avatar=humanoid), in a colour taken from their identity, so
-// that people can be told apart and the same person looks the same to everyone.
+// ClientAvatars replaces the identity-colored default when the peer shares a drawing.
 
 import * as THREE from 'three';
 import { animations } from '../extras/avatar/AvatarAnimations';
@@ -57,7 +55,7 @@ export class PlayerRemote extends Entity {
   constructor(world: World, peer: string, identity: string) {
     super(world, peer);
     this.identity = identity;
-    this.avatar = new Avatar(identity, (parseInt(peer.slice(0, 6), 16) || 0) / 1000);
+    this.avatar = new Avatar(identity, (parseInt(peer.slice(-6), 16) || 0) / 1000, true);
     this.avatar.object.name = `avatar ${peer}`;
     world.stage.add(this.avatar.object);
     this.root = new Root(world, { active: false });
@@ -91,7 +89,11 @@ export class PlayerRemote extends Entity {
     this.root.position.copy(this.#position);
     if (this.#nametag) this.#nametag.position.y = this.#head.position.y - this.#position.y + NAME_ABOVE;
     this.root.active = true;
-    this.avatar.drive(this.#drive, delta, !this.world.entities.blockAt(this.#position));
+    if (this.avatar.design && !this.world.crowd.needsPose(this.avatar, this.#drive)) {
+      this.avatar.carry(this.#position, delta);
+    } else {
+      this.avatar.drive(this.#drive, delta, !this.world.entities.blockAt(this.#position));
+    }
     this.avatar.object.visible = !this.world.entities.doubled(this);
   }
 

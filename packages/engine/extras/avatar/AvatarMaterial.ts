@@ -58,16 +58,19 @@ function spirit(tint: Color) {
     .add(vec3(0.75, 0.92, 1).mul(pow(edge, 7)));
 }
 
-// Each of the three materials is made twice: as the street draws it, in the numbers the screen shows, and
+// Each material is made twice: as the street draws it, in the numbers the screen shows, and
 // `inside` a block, in linear light and never brighter than white (see ./AvatarInside).
 
-function bodyMaterial(inside: boolean): THREE.NodeMaterial {
+function bodyMaterial(inside: boolean, custom = false): THREE.NodeMaterial {
   const material = new THREE.NodeMaterial();
   material.side = THREE.DoubleSide;
   material.fragmentNode = Fn(() => {
     const stored = attribute('surface', 'vec2');
     const dye = attribute('dye', 'vec3');
-    const color = select(stored.x.greaterThan(SPIRIT - 0.5), spirit(dye), surface(dye, stored.x, stored.y));
+    // Negative surface tags take the wearer's colour on an otherwise shared mesh.
+    const paint = custom ? select(stored.x.lessThan(-0.5), userData('coat', 'color') as unknown as Color, dye) : dye;
+    const lit = surface(paint, stored.x, stored.y);
+    const color = custom ? lit : select(stored.x.greaterThan(SPIRIT - 0.5), spirit(dye), lit);
     return vec4(inside ? color.clamp(0, 1) : display(color), 1);
   })();
   return material;
@@ -172,6 +175,6 @@ export const crowdMaterials = () => ({ aura: auraMaterial(false, crowdAura), con
 
 /** What a person is drawn with besides the ghost's particles, on the street and inside a block. */
 export const materials = {
-  street: { body: bodyMaterial(false), aura: auraMaterial(false), contact: contactMaterial(false) },
-  inside: { body: bodyMaterial(true), aura: auraMaterial(true), contact: contactMaterial(true) },
+  street: { custom: bodyMaterial(false, true), body: bodyMaterial(false), aura: auraMaterial(false), contact: contactMaterial(false) },
+  inside: { custom: bodyMaterial(true, true), body: bodyMaterial(true), aura: auraMaterial(true), contact: contactMaterial(true) },
 };

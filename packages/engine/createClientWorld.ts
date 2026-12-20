@@ -4,6 +4,7 @@
 
 import { World } from './World';
 import { ClientWallet } from './systems/ClientWallet';
+import { ClientAvatars } from './systems/ClientAvatars';
 import { ClientAccount } from './systems/ClientAccount';
 import { ClientAddress } from './systems/ClientAddress';
 import { ClientArrival } from './systems/ClientArrival';
@@ -115,6 +116,7 @@ export function createClientWorld(): World {
   world.register('crowd', ClientCrowd);
   world.register('crowdBench', ClientCrowdBench);
   world.register('account', ClientAccount);
+  world.register('avatars', ClientAvatars);
   world.register('follows', ClientFollows);
   world.register('chat', ClientChat);
   world.register('auras', ClientAuras);
