@@ -1424,7 +1424,7 @@ async function controlCase(page) {
   // ---- the walking player the contract prints ------------------------------------------------------
   {
     const contract = readFileSync(new URL('../../../../packages/engine/program.d.ts', import.meta.url), 'utf8');
-    const text = /\* A walking player whom a pillar stops, with a camera that follows, whole, for a box of 12 x 6 x 12 m:\n([\s\S]*?)\n \* PANELS: /.exec(contract)[1].split('\n').map((line) => line.replace(/^ \*(?: {5})?/, '')).join('\n');
+    const text = /\* A walking player whom a pillar stops, with a camera that follows, whole, for a box of 12 x 6 x 12 m:\n([\s\S]*?)\n \* \S/.exec(contract)[1].split('\n').map((line) => line.replace(/^ \*(?: {5})?/, '')).join('\n');
     const id = await start({ 'main.js': text });
     await enter(id);
     const feet = async (count, given, rotation) => { let ctl; for (let n = 0; n < count; n++) { await step(page, id, n / 10, { delta: 0.05, given, rotation, feet: ctl && ctl.slice(0, 3) }); ctl = (await readOf(page, id)).lastState.ctl; } return ctl; };
