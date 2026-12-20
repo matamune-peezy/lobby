@@ -25,6 +25,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-19 | 1.43 | 4 | 1 | 2 | Contributor instructions now explain how to keep the Block API index in sync with the `api/...` tags in `program.d.ts`. |
 | 2026-12-19 | 1.44 | 4 | 1 | 2 | Blocks can request visit-scoped Hyperliquid account access and individually reviewed mainnet trades. Existing blocks need no changes. |
 | 2026-12-20 | 1.45 | 4 | 1 | 2 | Removed the timed first-visit banner. Settings still explains IP address visibility near standalone hosts and Discord arrival and departure alerts. |
+| 2026-12-20 | 1.46 | 4 | 1 | 2 | Players can preview and wear humanoid or quadruped avatars up to 5,000 triangles and 900 packed bytes. Older viewers may show a ghost. No node or host update is needed. |
 
 ### Hyperliquid in 1.44 (API 2)
 
