@@ -22,6 +22,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-19 | 1.4 | 4 | 1 | 2 | Block programs load within one metre. Auras show loading progress, outlines start off, and a cyan dissolve covers entry. Enter enclosed blocks from any side. Update hosts for API 2 and check that each compressed exterior fits in 2,048 bytes. Nodes need no update. |
 | 2026-12-19 | 1.41 | 4 | 1 | 2 | Blocks can offer optional EVM wallet connections, contract calls and payments during a visit. The builder guides include a searchable API index. Existing blocks need no changes. For older pages, use `import mv from 'mv'` and check `mv.wallet` before offering wallet actions. |
 | 2026-12-19 | 1.42 | 4 | 1 | 2 | Replacing the children of a visible panel keeps the cursor active. Hiding or removing the panel releases it, even if another panel reuses its ID. Fast clicks use the current cursor position. The look-around hint stays hidden while a block steers. |
+| 2026-12-19 | 1.43 | 4 | 1 | 2 | Contributor instructions now explain how to keep the Block API index in sync with the `api/...` tags in `program.d.ts`. |
 
 ## What an author changes
 
