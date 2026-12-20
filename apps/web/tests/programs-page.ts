@@ -41,6 +41,7 @@ import { ClientOutsides } from 'mv-engine/systems/ClientOutsides';
 import { ClientPhysics } from 'mv-engine/systems/ClientPhysics';
 import { ClientPrograms } from 'mv-engine/systems/ClientPrograms';
 import { ClientStage } from 'mv-engine/systems/ClientStage';
+import { ClientWallet } from 'mv-engine/systems/ClientWallet';
 import { decode, encode } from 'mv-engine/extras/program/ProgramFrames';
 import type { Frame } from 'mv-engine/extras/program/ProgramFrames';
 import { readSection, writeSection } from 'mv-engine/extras/program/ProgramSection';
@@ -123,6 +124,7 @@ world.register('controls', ClientControls);
 world.register('entities', ClientEntities);
 world.register('content', ClientContent);
 world.register('outsides', ClientOutsides);
+world.register('wallet', ClientWallet);
 world.register('programs', ClientPrograms);
 world.register('interiors', ClientInteriors);
 
