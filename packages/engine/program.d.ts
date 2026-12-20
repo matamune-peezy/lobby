@@ -509,6 +509,8 @@
  *   1), `pivot` and `offset` ([x, y] in CSS pixels). A screen panel's pixel is a CSS pixel: lay it out
  *   for `f.screen`. `interaction`: 'cursor' (the default: aiming at it offers it, and a click gives the
  *   visitor a cursor over it) or 'reticle' (aiming at it presses it, for a button in a game).
+ *   Keep the same visible `ui` when updating a menu. Replacing its boxes keeps the cursor active.
+ *   Hiding or removing the focused panel releases the cursor.
  * - POINTER HANDLERS: `onPointerDown`, `onPointerUp`, `onPointerEnter` and `onPointerLeave` on any node,
  *   called with `{ type, stopPropagation() }`, before the next `frame`. Down and up go to the node and then
  *   to what it is in, until one calls `stopPropagation`; enter and leave to each node alone. A press a

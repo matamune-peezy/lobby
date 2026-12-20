@@ -21,7 +21,7 @@ import type { Interior } from '../../systems/ClientInteriors';
 import type { World } from '../../World';
 import { PANEL_EVENT } from '../../sandbox/wire';
 import type { PanelEventType, PanelNode, PanelProps, PanelTick } from '../../sandbox/wire';
-import { PROGRAM_FONTS } from '../panels/panelStyle';
+import { BOX_DEFAULTS, PAINT_DEFAULTS, PANEL_DEFAULTS, PROGRAM_FONTS } from '../panels/panelStyle';
 
 interface Drawn {
   ui: UI;
@@ -93,25 +93,30 @@ export class ProgramPanels {
   }
 
   #make(id: number, nodes: readonly PanelNode[]): void {
-    this.#drop(id);
+    // Changing the children sends the whole panel again. Keep the mounted root that owns the cursor.
+    const previous = this.#drawn.get(id);
     const made = new Map<number, UIView>();
     let ui: UI | null = null;
     for (const node of nodes) {
       const v = style(node.v);
-      const view = node.n === 'ui' ? new UI(v) : node.n === 'uitext' ? new UIText(v) : new UIView(v);
+      const view = node.n === 'ui' ? previous?.ui ?? new UI(v) : node.n === 'uitext' ? new UIText(v) : new UIView(v);
       if (view instanceof UI) {
         ui = view;
-        // Its letters come from the programs' own atlas, and it draws nothing past its own box.
-        (ui as UI & { program?: boolean }).program = true;
+        if (previous) {
+          for (const child of ui.children.slice()) ui.remove(child);
+          ui.set({ ...BOX_DEFAULTS, ...PAINT_DEFAULTS, ...PANEL_DEFAULTS, ...v });
+        } else {
+          ui.program = true;
+          ui.active = false;
+          this.#root.add(ui);
+        }
       } else made.get(node.p)?.add(view);
       named.set(view, { id, h: node.h });
       this.#handlers(view, id, node.h, node.e);
       made.set(node.h, view);
     }
-    if (!ui) return;
-    ui.active = false;
-    this.#root.add(ui);
-    this.#drawn.set(id, { ui, nodes: made, placed: new THREE.Matrix4().set(NaN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) });
+    if (previous) previous.nodes = made;
+    else if (ui) this.#drawn.set(id, { ui, nodes: made, placed: new THREE.Matrix4().set(NaN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) });
   }
 
   #drop(id: number): void {

@@ -257,3 +257,92 @@ test('a handler that throws is told and stops nothing else', () => {
   }
   assert.deepEqual(said, ['told', 'down ui']);
 });
+
+test('rebuilding the contents of a program panel keeps the panel the cursor is using', async (t) => {
+  const { PanelBook } = await import('../extras/program/PanelBook.ts');
+  const { ProgramPanels } = await import('../extras/program/ProgramPanels.ts');
+  const before = globalThis.window;
+  globalThis.window = { innerWidth: 800, innerHeight: 600 };
+  t.after(() => { if (before) globalThis.window = before; else delete globalThis.window; });
+  const book = new PanelBook();
+  const mounted = new Set();
+  const world = {
+    panels: { add: ui => mounted.add(ui), remove: ui => mounted.delete(ui), changed() {} },
+    stage: { dirtyNodes: new Set() },
+  };
+  const at = { visible: true, matrix: new THREE.Matrix4() };
+  const mirror = new ProgramPanels(world, { panels: book, panelAt: () => at, ui() {} }, { x: 0, z: 0 });
+  function draw(child, props, events) {
+    book.apply({ k: 'panel', id: 1, nodes: [
+      { n: 'ui', h: 1, p: 0, e: events, v: props },
+      { n: 'uiview', h: child, p: 1, e: 0, v: {} },
+    ] });
+    mirror.update();
+    assert.equal(mounted.size, 1);
+    return [...mounted][0];
+  }
+  const focus = draw(2, { width: 100, opacity: 0.5 }, 15);
+  const oldButton = focus.children[0];
+  assert.ok(focus.onPointerDown);
+  const next = draw(3, { width: 200 }, 0);
+  assert.ok(focus === next);
+  assert.equal(oldButton.mounted, false);
+  assert.equal(next.children.length, 1);
+  assert.ok(next.children[0].mounted);
+  assert.equal(next.style.width, 200);
+  assert.equal(next.style.opacity, 1);
+  assert.equal(next.onPointerDown, null);
+  at.visible = false;
+  mirror.update();
+  assert.equal(focus.mounted, false);
+  at.visible = true;
+  mirror.update();
+  assert.ok(focus.mounted);
+  book.apply({ k: 'drop', what: 'panel', ids: [1] });
+  const replacement = draw(2, { width: 100 }, 0);
+  assert.equal(focus.mounted, false, 'a new panel can reuse the id before the next draw');
+  book.apply({ k: 'drop', what: 'panel', ids: [1] });
+  mirror.update();
+  assert.equal(replacement.mounted, false);
+  mirror.destroy();
+});
+
+test('a captured press uses the current cursor position even when the mouse just crossed a gap between panels', async (t) => {
+  const { ClientPointer } = await import('../systems/ClientPointer.ts');
+  const before = globalThis.window;
+  const element = { style: {}, addEventListener() {} };
+  globalThis.window = { innerWidth: 800, innerHeight: 600, addEventListener() {} };
+  t.after(() => { if (before) globalThis.window = before; else delete globalThis.window; });
+  t.mock.property(globalThis, 'document', {
+    pointerLockElement: element, body: { append() {} }, addEventListener() {},
+    createElement: () => ({ style: {}, dataset: {}, append() {}, replaceChildren() {} }),
+  });
+  const inWorld = { mounted: true, ctx: { root: { picture: 'street' } } };
+  const middle = panel([100, 60], { space: 'screen', anchor: [0.5, 0.5] }, inWorld);
+  const right = panel([100, 60], { space: 'screen', anchor: [0.75, 0.5] }, inWorld);
+  for (const ui of [middle, right]) Object.assign(ui.screenRect, screenRect(ui, 800, 600));
+  const said = [];
+  middle.onPointerDown = () => said.push('middle');
+  right.onPointerDown = () => said.push('right');
+  let controls;
+  const pointer = new ClientPointer({
+    controls: { bind(binding) { controls = binding; } }, stage: { on() {} },
+    graphics: { renderer: { domElement: element } }, interiors: { steering: true },
+    panels: { all: [middle, right] },
+  });
+  pointer.start();
+  pointer.update();
+  assert.equal(pointer.hint, 'Use panel');
+  const click = () => { controls.onKeyDown('Mouse0', false); controls.onKeyUp('Mouse0'); };
+  click();
+  controls.onPointerMove(100, 0);
+  pointer.update();
+  assert.equal(pointer.hint, null);
+  controls.onPointerMove(100, 0);
+  click();
+  assert.deepEqual(said, ['right']);
+  assert.deepEqual(pointer.cursor, { x: 600, y: 300 });
+  controls.onPointerMove(-100, 0);
+  click();
+  assert.equal(pointer.cursor, null);
+});

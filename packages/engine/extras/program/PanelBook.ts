@@ -25,9 +25,9 @@ export class PanelBook {
   /** Takes in a `panel`, a `panelset` or a drop of panels; anything else is not this book's. */
   apply(item: Item): void {
     if (item.k === 'panel') {
+      // Leave the id in #gone if it was reused before this draw. The old panel still has to lose focus.
       const order = item.nodes.map((node) => ({ ...node, v: { ...node.v } }));
       this.#panels.set(item.id, { nodes: new Map(order.map((node) => [node.h, node])), order, whole: true, set: new Map() });
-      this.#gone.delete(item.id);
     } else if (item.k === 'panelset') {
       const kept = this.#panels.get(item.id);
       if (!kept) return;

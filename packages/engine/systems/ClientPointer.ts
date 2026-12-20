@@ -177,7 +177,9 @@ export class ClientPointer extends System<PointerEvents> {
       const point = finger ?? (this.#locked ? (this.cursor ?? this.#middle) : this.#mouse);
       this.path.set(point ? this.#hitAt(point) : this.#miss());
     }
-    this.#tell(this.cursor ? LOOK : this.#offered ? USE : null);
+    // Clicking off a panel cannot turn the camera while a block steers it.
+    const look = this.cursor && !this.world.interiors.steering;
+    this.#tell(look ? LOOK : this.#offered ? USE : null);
     // The page's own arrow over what the uncaptured mouse can press.
     const hand = !this.#locked && this.hit !== null ? 'pointer' : '';
     if (this.#element.style.cursor !== hand) this.#element.style.cursor = hand;
@@ -208,6 +210,8 @@ export class ClientPointer extends System<PointerEvents> {
       return true;
     }
     if (!this.cursor) return this.path.press();
+    // A mouse move can cross onto another panel between the last frame and this press.
+    this.path.set(this.#hitAt(this.cursor));
     // Off every panel, the cursor goes back. On one, it is pressed whether or not anything takes it, and goes with it.
     if (!this.#panel) this.#setCursor(null);
     else {
