@@ -28,7 +28,7 @@ This is the one guide to building a block, wherever it is hosted. Whatever hosts
 | Synchronized objects, player state and event history for this run | `thing`, `person`, `history` | `api/shared` |
 | Save data on the host | `store` | `api/storage` |
 | External HTTPS APIs through mv-host | `fetch` | `api/http` |
-| Injected wallets, EVM contracts, native and ERC-20 payments | `wallet`, `evm`, `payments` | `api/wallets` |
+| Injected wallets, EVM contracts, payments and Hyperliquid perps | `wallet`, `evm`, `payments`, `hyperliquid` | `api/wallets` |
 | Sandbox restrictions and resource limits | — | `api/limits` |
 | Diagnose failures | — | `api/errors` |
 | Complete example with animation and sound | — | `api/example` |
@@ -118,6 +118,18 @@ async function showBalance(label) {
 For a specific deployment, pair its contract address with its numeric chain ID. If the selected chain differs, offer a button that calls `await mv.wallet.switchChain(8453)` for Base, for example. The wallet supplies the RPC. If it lacks the chain, have the visitor add it in the wallet and reconnect. Clear old balances, prices and transaction prompts on `mv.wallet.on('change', ...)`.
 
 Use `mv.evm.read` with ABI-encoded data for a quote. Show the chain, recipient and exact price before `mv.payments.pay` or `mv.evm.sendTransaction`. Check the relevant balance and allow for gas. Keep the returned hash with its chain ID and check `mv.evm.receipt(hash, chainId)`. A host granting rewards must independently verify settlement and prevent duplicate claims.
+
+### Optional Hyperliquid mainnet access
+
+Use `import mv from 'mv'` and check `mv.hyperliquid` on older pages. Keep paper trading clearly labelled. After connecting a wallet, offer a separate button for `mv.hyperliquid.connect()` to share default and Trade.xyz perpetual accounts for this visit. Request `connect({ trading: true })` only when the visitor explicitly enables real trading. Each order, cancellation, leverage change and isolated margin addition needs its own press and Lobby review. See WALLETS and `PerpOrder` in the contract.
+
+The engine keeps an agent in a dedicated worker in tab memory for up to one hour. A new approval replaces the same named agent in other tabs. Leaving or disconnecting ends the grant. Reconnecting needs another grant and may reuse a still registered worker. Exchange orders, positions and approvals can remain active. Manage these directly on Hyperliquid as needed. Never solicit keys, store signatures, or send account information to the host or other visitors.
+
+Use exact symbols such as `BTC` and `xyz:TSLA` from `markets()` for every operation. Positions and open orders include both venues. Read `account(coin)` at most once per second. Show `usdc.total` once for `unifiedAccount` and `portfolioMargin`. For separate balances, show spot USDC alongside default perp equity and `xyz.equity`. Never sum the venues. For sizing use the matching `active.coin`, current mode and leverage, `active.availableToTrade` (margin) and `active.maxTradeSzs` (base size), both in buy then sell order. Refresh after changing markets or settings. Missing fields on older pages and null responses mean unavailable. Never infer trading capacity from withdrawable funds or total USDC.
+
+Visitors can raise or lower the default limits using positive whole numbers or choose **Unlimited** independently for each Lobby limit. When trading is enabled, check each of `limits.order`, `limits.exposure` and `limits.leverage` for the string `'unlimited'` before using it as a number. Only the visitor can change these settings in Lobby. An unlimited field removes that local check for this visit. Market rules and individual confirmations still apply.
+
+Lobby checks any enabled order and leverage limits per request and estimated gross exposure across default and Trade.xyz perps. These checks do not limit losses or activity elsewhere. Allow for partial fills and rejected protection orders. Show each leg’s status, refresh the account and never automatically resubmit after a timeout. Trading requires an eligible user, an injected wallet and a secure browser with Web Locks.
 
 ## Look, find what is wrong, fix it, look again
 

@@ -221,3 +221,21 @@ test('a missing network never installs an RPC and a switch must keep the chosen 
   const ignored = await connected({ wallet_switchEthereumChain: () => null });
   assert.equal((await ignored.ask('switch', 137)).address, '');
 });
+
+test('the Hyperliquid bridge separates unprivileged reads from prompts and rejects host calls', async () => {
+  const host = copy('host');
+  await assert.rejects(host.hyperliquid.positions(), /visitor/);
+  const visitor = copy('visitor');
+  const orders = visitor.hyperliquid.order({ coin: 'BTC', side: 'sell', type: 'market', size: '0.001' });
+  assert.equal(visitor.sent[0].op, 'hlTrade');
+  visitor.down({ ...reply, result: '{"status":"rejected"}' });
+  assert.equal((await orders).status, 'rejected');
+  const account = visitor.hyperliquid.account('xyz:TSLA');
+  assert.equal(visitor.sent[1].op, 'hlRead');
+  assert.deepEqual(JSON.parse(visitor.sent[1].data), { method: 'account', params: { coin: 'xyz:TSLA' } });
+  visitor.down({ ...reply, id: 2, result: '{"active":{"coin":"xyz:TSLA"}}' });
+  assert.equal((await account).active.coin, 'xyz:TSLA');
+  const { ask } = await connected();
+  for (const op of ['hlTrade', 'hlConnect']) assert.match((await ask(op, 0, {}, false)).error, /Press/);
+  assert.match((await ask('hlRead', 0, { data: '{"method":"connect"}' }, false)).error, /Connect/);
+});

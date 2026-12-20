@@ -456,6 +456,18 @@
  * leave room for gas. Wait for a receipt before showing success. A failed status check is
  * no reason to send a second payment. A host should verify settlement independently.
  *
+ * Hyperliquid mainnet access covers default and Trade.xyz perps. After wallet.connect(), a
+ * separate press can call hyperliquid.connect() for reads or connect({trading:true})
+ * for reads and reviewed trade requests. Call at most one read per second. Each change needs
+ * its own press and Lobby confirmation. Sizes are decimal strings in base units, with at
+ * most szDecimals places. Prices are decimal USD. A market order uses an IOC limit within
+ * 1% of the reviewed mark. Attached TP and SL use reduce-only triggers with 5% bounds.
+ * Size from account(coin).active for the matching symbol and side. Shared accounts show
+ * USDC once. Check the account mode before using any per-venue balance.
+ * Always inspect each result and refresh account state. Never retry an uncertain order.
+ * Permissions end on wallet or chain changes, disconnect, replacement and leave. Existing
+ * orders and exchange approvals can outlive the visit. Keep real account data private.
+ *
  * api/panels
  * PANELS: boxes and text a visitor reads and presses
  *
@@ -1385,7 +1397,7 @@
  * Everything below is declared in the module 'mv', so that an editor knows it:
  * `import { scene } from 'mv'` in a program's file, and `@param {import('mv').MeshWriter} mesh` in
  * a comment above `outside`. Only `scene`, `flush`, `asset`, `world`, `emitter`, `audio`, `app`,
- * `store`, `fetch`, `wallet`, `evm`, `payments`, `thing`, `person`, `history`, `action`, `control`, `panel` and `physics` exist when a program runs. The rest are types: the
+ * `store`, `fetch`, `wallet`, `evm`, `payments`, `hyperliquid`, `thing`, `person`, `history`, `action`, `control`, `panel` and `physics` exist when a program runs. The rest are types: the
  * shapes of what a program is handed.
  */
 declare module 'mv' {
@@ -2328,8 +2340,60 @@ declare module 'mv' {
     pay(payment: { chainId: number; to: string; amount: bigint; token?: string }): Promise<string>;
   };
 
+  export interface PerpPosition {
+    coin: string; size: string; entry: string | null; pnl: string; margin: string;
+    leverage: number; mode: 'cross' | 'isolated'; liquidation: string | null;
+  }
+  export interface PerpAccount {
+    /** Unified and portfolio margin accounts share USDC. Null indicates unavailable data. */
+    abstraction: 'unifiedAccount' | 'portfolioMargin' | 'default' | 'disabled' | 'dexAbstraction' | null;
+    /** Spot USDC, including shared funds. Optional available is the amount after maintenance. */
+    usdc: { total: string; hold: string; available?: string } | null;
+    /** Selected market, or null when omitted or unavailable. Both arrays are ordered [buy, sell]. */
+    active: { coin: string; mode: 'cross' | 'isolated'; leverage: number;
+      availableToTrade: [string, string]; maxTradeSzs: [string, string] } | null;
+    /** Separate perp balances. Ignore these fields for shared accounts. Never sum the venues. */
+    equity: string; withdrawable: string;
+    xyz: { equity: string; withdrawable: string };
+    /** Both venues use full symbols, e.g. BTC and xyz:TSLA. */
+    positions: PerpPosition[];
+    orders: { coin: string; id: number; size: string; price: string; side: 'buy' | 'sell'; reduceOnly: boolean }[];
+  }
+  export interface PerpOrder {
+    /** Use the exact market symbol returned by markets(), including any xyz: prefix. */
+    coin: string; side: 'buy' | 'sell'; type: 'market' | 'limit'; size: string;
+    /** Required for limit orders. Omit both price and tif for market orders. */
+    price?: string; tif?: 'Gtc' | 'Alo' | 'Ioc';
+    /** Optional assertions about the current market settings. */
+    mode?: 'cross' | 'isolated'; leverage?: number;
+    /** Attach fixed-size take profit and stop loss to an entry only. */
+    tp?: string; sl?: string; reduceOnly?: boolean;
+  }
+  export interface PerpResult {
+    status: 'accepted' | 'filled' | 'resting' | 'rejected' | 'cancelled' | 'waitingForFill' | 'waitingForTrigger';
+    /** Per leg, in entry, TP, SL order, skipping absent legs. A fill may be partial. */
+    results?: { status: PerpResult['status']; id?: number; size?: string; price?: string }[];
+  }
+  /** Optional, visitor only. See WALLETS. */
+  export const hyperliquid: {
+    /** Each visitor-selected cap is a positive whole number or 'unlimited'. Exchange rules still apply. */
+    connect(options?: { trading?: boolean }): Promise<{ trading: boolean; limits?: {
+      order: number | 'unlimited'; exposure: number | 'unlimited'; leverage: number | 'unlimited';
+    } }>;
+    markets(): Promise<{ coin: string; mark: string; szDecimals: number; maxLeverage: number }[]>;
+    /** Pass the exact symbol for side-specific margin and maximum size in base units. */
+    account(coin?: string): Promise<PerpAccount>;
+    positions(): Promise<PerpPosition[]>;
+    order(order: PerpOrder): Promise<PerpResult>;
+    cancel(order: { coin: string; id: number }): Promise<PerpResult>;
+    /** Only on flat markets without working orders. */
+    leverage(settings: { coin: string; mode: 'cross' | 'isolated'; leverage: number }): Promise<PerpResult>;
+    /** Add a positive USDC amount to an isolated position. */
+    margin(change: { coin: string; amount: string }): Promise<PerpResult>;
+  };
+
   /** All exports as one object, for `import mv from 'mv'`. */
-  const mv: { scene: typeof scene; flush: typeof flush; asset: typeof asset; world: typeof world; emitter: typeof emitter; audio: typeof audio; app: typeof app; store: typeof store; fetch: typeof fetch; wallet: typeof wallet; evm: typeof evm; payments: typeof payments; thing: typeof thing; person: typeof person; history: typeof history; action: typeof action; control: typeof control; panel: typeof panel; physics: typeof physics };
+  const mv: { scene: typeof scene; flush: typeof flush; asset: typeof asset; world: typeof world; emitter: typeof emitter; audio: typeof audio; app: typeof app; store: typeof store; fetch: typeof fetch; wallet: typeof wallet; evm: typeof evm; payments: typeof payments; hyperliquid: typeof hyperliquid; thing: typeof thing; person: typeof person; history: typeof history; action: typeof action; control: typeof control; panel: typeof panel; physics: typeof physics };
   export default mv;
 
   // ------------------------------------------------------------------------------------------

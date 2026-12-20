@@ -5,7 +5,7 @@
 //   node deploy/page-policy.mjs <world.json>    prints the Caddy lines that send them, for `import` (the page's Caddy file)
 //
 // What a script on the page can read, its policy is the second step that keeps from leaving: `connect-src` lets the
-// page reach its own server, the world's nodes and the world's relays, and nothing else. A page
+// page reach its own server, the world's nodes and the world's relays and the two Hyperliquid endpoints. A page
 // that is open while the list gains a node does not reach that node before it is loaded again. A world file it cannot
 // make a policy of is refused, and then nothing is deployed.
 
@@ -49,8 +49,8 @@ export function pagePolicy(world) {
     // over, so one that a script makes of text reaches nothing that script could not.
     "worker-src 'self' blob:",
     // 'self': the WebAssembly, the list of nodes, and a node behind the page's own server. Then the world's nodes,
-    // their WebSockets and their previews, and its relays: nowhere else, so that what a script reads stays here.
-    `connect-src ${["'self'", ...reached(world)].join(' ')}`,
+    // their WebSockets and their previews, and its relays. Only the trusted wallet bridge needs Hyperliquid.
+    `connect-src ${["'self'", ...reached(world), 'https://api.hyperliquid.xyz/info', 'https://api.hyperliquid.xyz/exchange'].join(' ')}`,
     "style-src 'unsafe-inline'", // the page's styles stand in index.html
     "base-uri 'none'", // nothing may move the page's addresses to another site
     "form-action 'none'", // there is no form

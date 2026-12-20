@@ -35,7 +35,7 @@ export class ClientWallet extends System {
     }
     const { visit, stop } = this.#current;
     const pressed = performance.now() - this.#pressed < 4000;
-    if (['connect', 'send', 'switch'].includes(request.op)) this.#pressed = -Infinity;
+    if (['connect', 'send', 'switch', 'hlConnect', 'hlTrade'].includes(request.op)) this.#pressed = -Infinity;
     void visit.then((v) => v.ask(request, pressed)).catch(() => {
       if (!stop.signal.aborted) program.net({ t: 'walletResult', id: request.id, address: '', chainId: 0, error: 'Wallet unavailable.', result: '' });
     });

@@ -140,7 +140,7 @@
 // visitor's copy). `send(message)`
 // posts one message of the wire's `Up`, `log(level, text)` writes the log, `fail(error)` reports what a
 // handler threw, `now()` is a clock in milliseconds and `later(fn, ms)` a timer. `mv` is what ./mv.js
-// merges: { world: { isHost, me, players }, app, action, store, fetch, wallet, evm, payments }. `runtime` is for whoever runs the program:
+// merges: { world: { isHost, me, players }, app, action, store, fetch, wallet, evm, hyperliquid, payments }. `runtime` is for whoever runs the program:
 //
 //   runtime.down(d)      a message of the wire's `Down`: welcome, patch, event, offline, act, fetched, walletResult
 //   runtime.people(f, from, count, local)
@@ -751,6 +751,20 @@
         return () => walletListeners.delete(fn);
       },
     };
+    async function hl(op, method, params) {
+      const data = JSON.stringify({ method, params });
+      return JSON.parse(await request(op, { data }));
+    }
+    const hyperliquid = {
+      connect: options => hl('hlConnect', 'connect', options),
+      markets: () => hl('hlRead', 'markets'),
+      account: coin => hl('hlRead', 'account', coin === undefined ? undefined : { coin }),
+      positions: () => hl('hlRead', 'positions'),
+      order: order => hl('hlTrade', 'order', order),
+      cancel: order => hl('hlTrade', 'cancel', order),
+      leverage: settings => hl('hlTrade', 'leverage', settings),
+      margin: change => hl('hlTrade', 'margin', change),
+    };
     const evm = {
       read: (call) => request('read', call),
       sendTransaction: (call) => request('send', call),
@@ -1007,6 +1021,6 @@
     });
     const world = { isHost, get me() { return me; }, players };
 
-    return { mv: { world, app, action, store, fetch: ask, wallet, payments, evm }, runtime: { down, people, gone, settle, items } };
+    return { mv: { world, app, action, store, fetch: ask, wallet, payments, evm, hyperliquid }, runtime: { down, people, gone, settle, items } };
   };
 })();

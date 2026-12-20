@@ -382,7 +382,7 @@ test('what \'mv\' gives a program is what the contract declares, in a visitor\'s
   for (const role of ['visitor', 'host']) {
     const mv = mvOf(role);
     assert.deepEqual(Object.keys(mv).sort(), declared, `the 'mv' of a ${role}'s copy`);
-    for (const name of ['world', 'audio', 'app', 'store', 'control', 'wallet', 'evm', 'payments']) assert.deepEqual(Object.keys(mv[name]).sort(), members(name), `mv.${name} of a ${role}'s copy`);
+    for (const name of ['world', 'audio', 'app', 'store', 'control', 'wallet', 'evm', 'payments', 'hyperliquid']) assert.deepEqual(Object.keys(mv[name]).sort(), members(name), `mv.${name} of a ${role}'s copy`);
     for (const name of ['action', 'thing', 'person', 'history']) assert.equal(typeof mv[name], 'function');
     // What each of the three gives, in both kinds of copy.
     const one = mv.thing('one', { state: { on: false } });

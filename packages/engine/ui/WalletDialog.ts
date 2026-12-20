@@ -141,3 +141,93 @@ export function review(owner: string, signal: AbortSignal, hold: (open: boolean)
     box.append(button);
   });
 }
+
+export const defaultLimits = { order: 100, exposure: 500, leverage: 5 };
+export type Limits = Record<keyof typeof defaultLimits, number | 'unlimited'>;
+
+export function reviewHyperliquid(owner: string, signal: AbortSignal, hold: (open: boolean) => void,
+    account: string, title: string, lines: string[], submit: string, limits = false) {
+  return dialog<Limits>(title, owner, signal, hold, (box, select) => {
+    box.append(element('strong', 'Hyperliquid  ·  MAINNET'), element('code', account));
+    for (const line of lines) box.append(element('p', line));
+    const chosen: Limits = { ...defaultLimits };
+    const button = element('button', submit);
+    if (limits) {
+      box.classList.add('trading-limits');
+      const fields: [keyof Limits, string, string, string][] = [
+        ['order', 'Max order value', 'Full trade value including leverage. Also limits how much isolated margin you can add at once.',
+          'Lobby won’t cap individual orders or isolated margin additions.'],
+        ['exposure', 'Max total exposure', 'Counts long and short positions plus open orders on both venues. Excludes reduce-only orders.',
+          'Lobby won’t cap the combined value of your positions and open orders.'],
+        ['leverage', 'Max leverage', 'You can choose less leverage on each trade.',
+          'You can choose up to the maximum leverage allowed by each market.'],
+      ];
+      const inputs = fields.map(([key, name, hint, unlimitedHint]) => {
+        const row = element('div');
+        row.className = 'limit-row';
+        const title = element('label', name);
+        const description = element('small');
+        description.id = 'limit-' + key;
+        const field = element('span');
+        field.className = 'limit-value';
+        const unit = element('span', key === 'leverage' ? '×' : '$');
+        unit.setAttribute('aria-hidden', 'true');
+        const input = element('input');
+        input.id = title.htmlFor = 'limit-value-' + key;
+        input.type = 'number';
+        input.inputMode = 'numeric';
+        input.setAttribute('aria-label', name + (key === 'leverage' ? ' multiplier' : ' in USD'));
+        input.setAttribute('aria-describedby', description.id);
+        input.min = '1';
+        input.value = String(defaultLimits[key]);
+        input.required = true;
+        input.oninput = update;
+        if (key === 'leverage') field.append(input, unit);
+        else field.append(unit, input);
+        const toggle = element('button', 'Unlimited');
+        toggle.type = 'button';
+        toggle.setAttribute('aria-label', 'Unlimited · ' + name);
+        toggle.setAttribute('aria-pressed', 'false');
+        toggle.setAttribute('aria-describedby', description.id);
+        toggle.onclick = () => {
+          input.disabled = !input.disabled;
+          toggle.setAttribute('aria-pressed', String(input.disabled));
+          update();
+        };
+        row.append(title, field, toggle, description);
+        box.append(row);
+        return { key, input, description, hint, unlimitedHint };
+      });
+      function update() {
+        for (const { key, input } of inputs) {
+          const value = input.valueAsNumber;
+          chosen[key] = input.disabled ? 'unlimited' : value;
+          input.setCustomValidity(!input.disabled && value > Number.MAX_SAFE_INTEGER ? 'Number too large to store exactly.' : '');
+        }
+        button.disabled = inputs.some(({ input }) => !input.disabled && !input.validity.valid);
+        for (const { key, input, description, hint, unlimitedHint } of inputs) {
+          input.setAttribute('aria-invalid', String(!input.disabled && !input.validity.valid));
+          if (input.disabled) description.textContent = unlimitedHint;
+          else if (input.validity.customError) description.textContent = input.validationMessage;
+          else if (!input.validity.valid) description.textContent = 'Enter a positive whole number.';
+          else if (key === 'exposure' && chosen.exposure !== 'unlimited' && chosen.order !== 'unlimited' && chosen.order > chosen.exposure) {
+            description.textContent = `New positions and open orders must still fit within your $${chosen.exposure} total exposure limit.`;
+          } else if (key === 'leverage' && !button.disabled && chosen.order !== 'unlimited' && chosen.leverage !== 'unlimited') {
+            const { order, leverage } = chosen;
+            const margin = Number((order / leverage).toFixed(2));
+            description.textContent = `At ${leverage}×, a $${order} position needs about $${margin} in initial margin.`;
+          } else description.textContent = hint;
+        }
+      }
+      update();
+      box.append(element('p', 'Unlimited turns off that Lobby limit for this visit. Exchange rules still apply. You can lose funds. Only continue if eligible to trade on Hyperliquid.'));
+    }
+    button.className = 'primary';
+    // Ignore a second click from the gesture that opened the review.
+    const ready = performance.now() + 500;
+    button.onclick = event => {
+      if (event.isTrusted && !document.hidden && !button.disabled && performance.now() >= ready) select(chosen);
+    };
+    box.append(button);
+  });
+}

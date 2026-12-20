@@ -19,7 +19,7 @@ async function network(provider: Provider): Promise<number> {
   return chain;
 }
 
-class Refusal extends Error {}
+export class Refusal extends Error {}
 type WalletUI = Pick<typeof dialogs, 'chooseProvider' | 'review' | 'canPrompt'>;
 
 /** Classify common simulation errors locally. Never forward the provider's full error. */
@@ -52,8 +52,14 @@ export function walletFailure(op: WalletRequest['op'] | 'simulate', error: unkno
 export class WalletVisit {
   #connection?: { provider: Provider; address: string; chainId: number };
   #prompt = false;
+  #hl?: import('./HyperliquidVisit').HyperliquidVisit;
+  #endGrant() {
+    this.#hl?.stop();
+    this.#hl = undefined;
+  }
   #switching?: number;
   #reset = () => {
+    this.#endGrant();
     const old = this.#connection;
     this.#connection = undefined;
     old?.provider.removeListener?.('accountsChanged', this.#reset);
@@ -90,7 +96,7 @@ export class WalletVisit {
   async ask(request: WalletRequest, pressed: boolean) {
     if (this.signal.aborted) return;
     const { id, op } = request;
-    const prompt = op === 'connect' || op === 'send' || op === 'switch';
+    const prompt = op === 'connect' || op === 'send' || op === 'switch' || op === 'hlConnect' || op === 'hlTrade';
     if (this.#prompt) return this.#reply(id, '', 'Finish the previous wallet request first.');
     if (prompt && (!pressed || !this.ui.canPrompt()))
       return this.#reply(id, '', 'Press a button in the block to open your wallet.');
@@ -132,10 +138,29 @@ export class WalletVisit {
       if (this.#connection !== session) throw new Refusal('Wallet changed. Connect again.');
       if (op !== 'switch' && this.#switching) throw new Refusal('Network is changing. Try again.');
     };
+    if (op === 'hlConnect' || op === 'hlRead' || op === 'hlTrade') {
+      const { HyperliquidVisit } = await import('./HyperliquidVisit');
+      check();
+      const verify = async () => {
+        check();
+        if (await network(provider) !== session.chainId || addressOf(await provider.request({ method: 'eth_accounts' })) !== from) {
+          this.#reset();
+          throw new Refusal('Wallet changed. Connect again.');
+        }
+        check();
+      };
+      if (op === 'hlConnect') this.#endGrant();
+      const visit = this.#hl ??= new HyperliquidVisit({ owner, hold, ...session, verify });
+      const result = await visit.request(op, data);
+      check();
+      if (this.#hl !== visit) throw new Refusal('Hyperliquid disconnected.');
+      return result;
+    }
     if (chainId < 1) throw new Refusal('Specify the chain ID.');
     if (op === 'switch') {
       await this.ui.review(owner, signal, hold, { chainId });
       check();
+      this.#endGrant();
       this.#switching = chainId;
       let switched = false;
       try {

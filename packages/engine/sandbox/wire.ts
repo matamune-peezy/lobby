@@ -762,7 +762,7 @@ export interface ThingWord { index: number; refused: boolean; owner: number; tur
 // Local to the browser and the entered visitor's worker. Never forwarded to a peer.
 // Only the page selects a provider, constructs RPC requests and chooses the sender.
 export type WalletRequest = {
-  t: 'wallet'; id: number; op: 'connect' | 'disconnect' | 'switch' | 'read' | 'send' | 'receipt' | 'balance';
+  t: 'wallet'; id: number; op: 'connect' | 'disconnect' | 'switch' | 'read' | 'send' | 'receipt' | 'balance' | 'hlConnect' | 'hlRead' | 'hlTrade';
   chainId: number; to: string; data: string; value: string;
 };
 export type WalletReply = { t: 'walletResult'; id: number; result: string; error: string; address: string; chainId: number };

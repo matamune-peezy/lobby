@@ -2353,7 +2353,8 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
       const id = whole(raw.id, 'wallet request id', 1, U32);
       const { op, to, data, value } = raw;
       const chainId = whole(raw.chainId, 'wallet chain', 0, Number.MAX_SAFE_INTEGER);
-      if (op !== 'connect' && op !== 'disconnect' && op !== 'switch' && op !== 'read' && op !== 'send' && op !== 'receipt' && op !== 'balance') throw breach('unknown wallet operation');
+      if (op !== 'connect' && op !== 'disconnect' && op !== 'switch' && op !== 'read' && op !== 'send' && op !== 'receipt' && op !== 'balance' &&
+          op !== 'hlConnect' && op !== 'hlRead' && op !== 'hlTrade') throw breach('unknown wallet operation');
       if (typeof to !== 'string' || typeof data !== 'string' || typeof value !== 'string' ||
           to.length > 42 || data.length > 32770 || value.length > 66 || h.wallet.has(id)) throw breach('invalid wallet request');
       const refuse = (error: string) => down(h, { t: 'walletResult', id, result: '', error, address: '', chainId: 0 });

@@ -5,12 +5,14 @@
   "type": "module",
   "description": "The engine: a world and its systems, run by the page and by a block's host. Imported by path.",
   "dependencies": {
+    "@nktkas/hyperliquid": "0.33.3",
     "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.5.0",
     "@scure/base": "^2.5.1",
     "node-datachannel": "0.33.7",
     "physx-js-webidl": "2.9.1",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "viem": "2.58.14"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
