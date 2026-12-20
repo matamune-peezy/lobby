@@ -359,6 +359,19 @@
         .touch #action { bottom: var(--bottom); max-width: 43vw; }
       }
       @media (prefers-reduced-motion: reduce) { #arrival { transition: none; } #hint { animation: none; } }
+      .wallet-sheet[open] { display: grid; place-items: center; }
+      .wallet-sheet::backdrop { background: #040b167a; backdrop-filter: blur(6px); }
+      .wallet-sheet main { width: min(400px, 94vw); max-height: 94dvh; overflow: auto; padding: 24px;
+        border: 1px solid #ffffff32; border-radius: 22px; background: linear-gradient(126deg,#151e29,#0a0f15);
+        box-shadow: 0 15px 45px #0006; overflow-wrap: anywhere; }
+      .wallet-sheet h2 { font-size: 25px; margin: 5px 0; }
+      .wallet-sheet p { margin: 8px 0 14px; }
+      .wallet-sheet button { width: 100%; margin-top: 10px; }
+      .wallet-sheet div button { justify-content: space-between; }
+      .wallet-sheet div small { color: var(--ice); }
+      .wallet-sheet strong { display: block; margin-bottom: 14px; }
+      .wallet-sheet code { display: block; font-size: 13px; user-select: text; margin: 3px 0 12px; }
+      .wallet-sheet details { color: var(--ice); cursor: pointer; }
     </style>
   </head>
   <body class="loading">

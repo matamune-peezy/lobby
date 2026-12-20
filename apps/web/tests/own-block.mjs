@@ -367,11 +367,15 @@ async function folder() {
     return found.filter((name) => name !== 'block-status.txt' && name !== 'block-status.txt.crswap').sort();
   });
   check(String(names) === 'AGENTS.md,CLAUDE.md,block.json,light.js,main.js,program.d.ts,room.js', `an empty folder was given ${names}`);
+  for (const [file, source] of [['AGENTS.md', 'docs/build.md'], ['program.d.ts', 'packages/engine/program.d.ts']]) {
+    check((await read(file)).endsWith(readFileSync(join(TREE, source), 'utf8')), `the block folder has an outdated ${file}`);
+  }
   await told('that it is served', /^OK/);
   // What the agent is to be told is copied with the folder, and again by the button.
   for (const how of ['with the folder', 'by the button']) {
     const copied = await ann.evaluate(() => navigator.clipboard.readText());
     check(/"garden"/.test(copied) && /AGENTS\.md/.test(copied) && /12 m wide \(x\), 12 m deep \(z\) and 6 m high/.test(copied), `the agent is not told where and what to build ${how}: ${copied}`);
+    check(copied.includes('Block API index') && copied.includes('program.d.ts'), 'the agent is not pointed to the API index and contract');
     check(copied === await ann.locator('#own-message').inputValue(), `the tablet shows something else than was copied ${how}`);
     await ann.evaluate(() => navigator.clipboard.writeText(''));
     await ann.click('#own-agent');

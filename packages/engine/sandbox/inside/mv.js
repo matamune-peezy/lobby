@@ -339,6 +339,9 @@ self.__mv_mv = function (THREE, deps) {
     mv.action = deps.app.action;
     mv.store = deps.app.store;
     mv.fetch = deps.app.fetch;
+    mv.wallet = deps.app.wallet;
+    mv.evm = deps.app.evm;
+    mv.payments = deps.app.payments;
   }
   if (deps.things) { mv.person = deps.things.person; mv.thing = deps.things.thing; mv.history = deps.things.history; }
   // The panels of ./panels.js (the wire's rule 13). At the host they are made and checked, and drawn nowhere.

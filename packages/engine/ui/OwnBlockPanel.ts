@@ -19,7 +19,7 @@ export function forAgent({ box, size, folder }: OwnBlockStatus): string {
     '',
     `Its files are in a folder named "${folder!.label}" on this computer. If that is not where you are now, find it: it holds block.json, main.js, AGENTS.md and block-status.txt. Ask me if there are several.`,
     '',
-    'Read AGENTS.md there first. It says how a block is made and what you may do. There is nothing to install or to start: my browser serves the folder, and what you save is up a second or two later. After each save, read block-status.txt to see whether it was taken.',
+    'Read AGENTS.md there first. Scan the Block API index before planning and look up the relevant tags in program.d.ts. My browser serves the folder, so there is nothing to install or start. What you save is up a second or two later. After each save, read block-status.txt to see whether it was taken.',
     '',
     `The block is ${size![0]} m wide (x), ${size![1]} m deep (z) and ${size![2]} m high${box ? `, and stands around x ${box[0] + box[2] / 2}, z ${box[1] + box[3] / 2}` : ''}.`,
     '',

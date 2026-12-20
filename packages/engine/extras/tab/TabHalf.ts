@@ -65,7 +65,7 @@ export function tabHalf(program: HalfProgram, on: HalfEvents): Half {
       else if (said.t === 'store') on.store(said.list);
       else if (said.t === 'declare') on.declares(said);
       else if (said.t === 'fetch') on.asks(said.id, { url: said.url, method: said.method, headers: said.headers, body: said.body });
-      else on.past({ clear: said.clear, list: said.list });
+      else if (said.t === 'past') on.past({ clear: said.clear, list: said.list });
     }
     if (batch.tick > 0) {
       silent = 0;

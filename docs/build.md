@@ -4,6 +4,35 @@ You are a coding agent. The person you work for has a block, or wants one: a box
 
 This is the one guide to building a block, wherever it is hosted. Whatever hosts a block's folder, the page or `mv-host`, keeps it there as `AGENTS.md`, beside the contract, `program.d.ts`; in a clone of the repository they are `docs/build.md` and `packages/engine/program.d.ts`. The contract says what a program may do, with every call and every limit: this guide says how to go about it.
 
+## Block API index
+
+**Before planning a block or feature, scan the whole table.** Pick the capabilities that fit the brief. Search `program.d.ts` for each relevant `api/...` tag and read the section or declarations there. For exact signatures, search for `export const wallet` or `export function panel`, for example.
+
+| What you can build | Exports from `mv` | Find in `program.d.ts` |
+| --- | --- | --- |
+| Folder, imports, coordinates and lifecycle | — | `api/start` |
+| Exterior mesh seen from the street | — | `api/outside` |
+| 3D scenes, lights, textures and materials with Three.js | `scene`, `flush` | `api/scene` |
+| Read files listed in block.json | `asset` | `api/files` |
+| World settings, players, tracked hands and movement | `world` | `api/world` |
+| Spawn points, walls, doors and exits | — | `api/doors` |
+| Custom cameras, controls and input | `control` | `api/controls` |
+| Collisions, rigid bodies, joints, triggers and raycasts | `physics` | `api/physics` |
+| In-world and screen UI, text and buttons | `panel` | `api/panels` |
+| Proximity actions (prompts currently hidden) | `action` | `api/actions` |
+| Procedural sound and playback | `audio` | `api/audio` |
+| Shaders with three/tsl | — | `api/shaders` |
+| GPU compute steps and buffers | — | `api/compute` |
+| GPU particles | `emitter` | `api/particles` |
+| Multiplayer events, host logic and shared state | `app` | `api/multiplayer` |
+| Synchronized objects, player state and event history for this run | `thing`, `person`, `history` | `api/shared` |
+| Save data on the host | `store` | `api/storage` |
+| External HTTPS APIs through mv-host | `fetch` | `api/http` |
+| Injected wallets, EVM contracts, native and ERC-20 payments | `wallet`, `evm`, `payments` | `api/wallets` |
+| Sandbox restrictions and resource limits | — | `api/limits` |
+| Diagnose failures | — | `api/errors` |
+| Complete example with animation and sound | — | `api/example` |
+
 ## Where you are
 
 There are two ways a block is served. Find out which is yours, and read only its part here.
@@ -43,7 +72,7 @@ The rest of this guide, up to [Host it with mv-host](#host-it-with-mv-host), is 
 
 ## Begin
 
-1. **Read the contract in parts.** It is long. Three of its sections can wait: HOLDING THE VISITOR, until the block is to steer its visitor; THE OTHER END OF THE BLOCK and SHARED THINGS, until visitors are to see what the others do or change something for each other. PHYSICS can wait until something is to fall, roll, swing or throw people; what it says first, that what is drawn is solid, matters at once.
+1. **Read the contract in parts.** For a new block start with `api/start`, `api/outside` and `api/scene`. Read the collision rules at the start of `api/physics` even for a static scene. Use the [Block API index](#block-api-index) for the rest.
 2. **Read `main.js`.** A new block is the starter: an empty room with a grid of light on every side, which fits itself to every size. It is there to be replaced: `CHANGE` marks where to build. Nothing of it needs to stay but the two halves, `outside` and `init` with `frame`. `room.js` makes its surfaces and `light.js` works out its light as it opens: what bounces from wall to wall, which is why it looks lit and not drawn. Keep them for a room of your own, or take what is useful from them.
 3. **Ask the person what they want,** if they have not said so, and agree on a reference: a picture, or a sentence that says what somebody sees and how it feels. Then build in small steps, and have them look.
 
@@ -61,8 +90,34 @@ The rest of this guide, up to [Host it with mv-host](#host-it-with-mv-host), is 
 - **Keep `init` to a second or so.** The walls stay closed until it has returned and everything is drawn, and an inside that fails lets nobody in.
 - **The program also runs at the host, where nothing is drawn** (the host half). Begin `init` and `frame` with `if (world.isHost) return;` unless it is to keep or move something for everybody.
 - **What must last goes in `store`** (the contract's `store`), which only the host half has. It is kept on the host's machine as that host keeps it, and a host that keeps it in memory loses it at each restart, so a block has to come up whole with an empty store.
+- **Browser wallets are optional.** Only offer a connection inside a block that uses one. Keep the block usable without an extension. See [Optional EVM wallets](#optional-evm-wallets) and WALLETS in `program.d.ts`.
 - **`fetch` needs `mv-host`.** A block hosted from a page is answered with an error each time: catch it and do without.
 - **The middle is taken:** whoever is near enough to visit sees the host itself as a figure that stands in the middle of the block. Put something there that can have one in it.
+
+## Optional EVM wallets
+
+A visitor chooses an injected browser wallet inside the block. Give connecting, switching networks and spending separate button presses. On older pages, check `mv.wallet` before showing those buttons. Previews and the host have no wallet. Test on a visit with a test account.
+
+To show a native balance without spending, bind this handler to a visitor's panel button. Pass its text node as `label`. The first press connects and any later press refreshes the balance on the selected chain.
+
+```js
+import mv from 'mv'
+
+async function showBalance(label) {
+  try {
+    if (!mv.wallet.connected) await mv.wallet.connect()
+    const chainId = mv.wallet.chainId
+    const units = await mv.payments.balance(chainId)
+    label.value = 'Chain ' + chainId + ' · ' + units + ' base units'
+  } catch (error) {
+    label.value = error.message
+  }
+}
+```
+
+For a specific deployment, pair its contract address with its numeric chain ID. If the selected chain differs, offer a button that calls `await mv.wallet.switchChain(8453)` for Base, for example. The wallet supplies the RPC. If it lacks the chain, have the visitor add it in the wallet and reconnect. Clear old balances, prices and transaction prompts on `mv.wallet.on('change', ...)`.
+
+Use `mv.evm.read` with ABI-encoded data for a quote. Show the chain, recipient and exact price before `mv.payments.pay` or `mv.evm.sendTransaction`. Check the relevant balance and allow for gas. Keep the returned hash with its chain ID and check `mv.evm.receipt(hash, chainId)`. A host granting rewards must independently verify settlement and prevent duplicate claims.
 
 ## Look, find what is wrong, fix it, look again
 

@@ -585,12 +585,13 @@ function fromGate(message: FromGate): void {
   // A body that says nothing is handed on only after one that said something, so a half of which nothing moves costs the engine's thread nothing.
   const own = message.tick > 0 && (message.own !== null || speaks);
   if (own) speaks = message.own !== null;
+  const out = message.out.filter((item) => item.t !== 'wallet');
   if (checking) {
     // A check builds nothing. What its program logged is handed on, and what it sent, which goes to nobody.
-    if (logs.length > 0 || message.out.length > 0) post({ t: 'batch', logs, out: message.out, built: false, tick: 0, own: null });
+    if (logs.length > 0 || message.out.length > 0) post({ t: 'batch', logs, out, built: false, tick: 0, own: null });
     return;
   }
-  if (logs.length > 0 || message.out.length > 0 || message.built || own) post({ t: 'batch', logs, out: message.out, built: message.built, tick: own ? message.tick : 0, own: own ? message.own : null });
+  if (logs.length > 0 || message.out.length > 0 || message.built || own) post({ t: 'batch', logs, out, built: message.built, tick: own ? message.tick : 0, own: own ? message.own : null });
 }
 
 /** The gate's answer of a check: handed to the engine's thread, and the child is killed, since nothing more is asked of it. */

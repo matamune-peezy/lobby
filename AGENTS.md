@@ -45,7 +45,7 @@ The MVP is a link someone can open to walk around with other people and visit bl
 - Whenever the block API or its behavior changes, even without a version bump, update the affected builder guidance in the same change. Check `packages/engine/program.d.ts`, `docs/build.md`, `docs/versions.md`, `skills/lobby/SKILL.md`, `dev/blocks/starter/`, and the instructions printed by `mv-host` or shown in the page. Search for examples and wording that still teach the old behavior. Label compatibility guidance for existing blocks clearly. Verify the published guides with `node apps/web/tests/built.mjs agent` and the relevant contract, starter and host tests.
 - The public skill at `/agent/SKILL.md` comes from `skills/lobby/SKILL.md`. Keep it usable from a single link before the owner has a checkout.
 - The guides in a hosted block's folder (`AGENTS.md`, `CLAUDE.md`, `program.d.ts`) are made from `docs/build.md` and `program.d.ts` by `guideFiles` in `HostFolder.ts`, for the page, `mv-host` and the page's `/agent/`. Change those two files, never a copy.
-- Sign-in, names, chat and follows are Nostr, with wallets for payments only, which is not built. Cross-visit recognition is undecided. Blocks far away are seen by the previews their nodes hold, never by a visit.
+- Sign-in, names, chat and follows are Nostr. Inside a block a visitor can choose an injected EVM wallet for payments and contract calls. Keep that connection local to the visit and separate from world identity. Cross-visit recognition is undecided. Blocks far away are seen by the previews their nodes hold, never by a visit.
 
 ## Collaboration and tests
 

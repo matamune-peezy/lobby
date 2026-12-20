@@ -140,9 +140,9 @@
 // visitor's copy). `send(message)`
 // posts one message of the wire's `Up`, `log(level, text)` writes the log, `fail(error)` reports what a
 // handler threw, `now()` is a clock in milliseconds and `later(fn, ms)` a timer. `mv` is what ./mv.js
-// merges: { world: { isHost, me, players }, app, action, store, fetch }. `runtime` is for whoever runs the program:
+// merges: { world: { isHost, me, players }, app, action, store, fetch, wallet, evm, payments }. `runtime` is for whoever runs the program:
 //
-//   runtime.down(d)      a message of the wire's `Down`: welcome, patch, event, offline, act, fetched
+//   runtime.down(d)      a message of the wire's `Down`: welcome, patch, event, offline, act, fetched, walletResult
 //   runtime.people(f, from, count, local)
 //                        reads `count` records of the wire's PLAYER from the floats `f`, starting at
 //                        `from`; raises 'leave' and 'enter' for the difference to the last call;
@@ -713,8 +713,70 @@
     // What comes down
     // ----------------------------------------------------------------------------------------
 
+    // The visitor's wallet. The page owns the connection. Only these primitives
+    // cross the gate, never the injected provider or an arbitrary RPC method.
+    let serial = 0, address = '', chainId = 0;
+    const walletJobs = new Map();
+    const walletListeners = new Set();
+    function account(next, chain) {
+      if (next === address && chain === chainId) return;
+      address = next;
+      chainId = chain;
+      for (const fn of [...walletListeners]) {
+        try { fn(); } catch (error) { deps.fail(error); }
+      }
+    }
+    async function request(op, { chainId = 0, to = '', data = '0x', value = 0n } = {}) {
+      if (isHost) throw new Error('Only a visitor can use a wallet.');
+      if (walletJobs.size >= 4) throw new Error('Too many wallet requests.');
+      if (!Number.isSafeInteger(chainId) || chainId < 0 || typeof to !== 'string' || to.length > 42 ||
+          typeof data !== 'string' || data.length > 32770 || typeof value !== 'bigint' || value < 0n || value >= 1n << 256n)
+        throw new Error('Invalid wallet request.');
+      const id = ++serial;
+      return new PromiseOf((resolve, reject) => {
+        walletJobs.set(id, { resolve, reject });
+        deps.send({ t: 'wallet', id, op, chainId, to, data, value: '0x' + value.toString(16) });
+      });
+    }
+    const wallet = {
+      get connected() { return !!address; },
+      get address() { return address || null; },
+      get chainId() { return chainId || null; },
+      connect: () => request('connect'),
+      disconnect: () => request('disconnect'),
+      switchChain: (chainId) => request('switch', { chainId }),
+      on(name, fn) {
+        if (name !== 'change' || typeof fn !== 'function') throw new Error('Expected a change listener.');
+        walletListeners.add(fn);
+        return () => walletListeners.delete(fn);
+      },
+    };
+    const evm = {
+      read: (call) => request('read', call),
+      sendTransaction: (call) => request('send', call),
+      receipt: (hash, chainId) => request('receipt', { chainId, data: hash }),
+    };
+    const payments = {
+      async balance(chainId) { return BigInt(await request('balance', { chainId })); },
+      async pay({ chainId, to, amount, token }) {
+        if (typeof to !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(to) || typeof amount !== 'bigint' || amount <= 0n || amount >= 1n << 256n)
+          throw new Error('Invalid payment.');
+        if (token === undefined) return request('send', { chainId, to, value: amount });
+        return request('send', { chainId, to: token, data: '0xa9059cbb' + to.slice(2).padStart(64, '0') + amount.toString(16).padStart(64, '0') });
+      },
+    };
+
     function down(d) {
       if (d === null || typeof d !== 'object') return;
+      if (d.t === 'walletResult') {
+        const job = walletJobs.get(d.id);
+        if (d.id && !job) return;
+        walletJobs.delete(d.id);
+        if (!d.error || d.address) account(d.address, d.chainId);
+        if (d.error) job?.reject(new Error(d.error));
+        else job?.resolve(d.result);
+        return;
+      }
       if (d.t === 'act') return triggered(d.id);
       if (d.t === 'fetched') return isHost ? fetched(d) : undefined;
       if (d.t === 'event') {
@@ -812,6 +874,9 @@
     }
 
     function gone() {
+      for (const job of walletJobs.values()) job.reject(new Error('Left the block.'));
+      walletJobs.clear();
+      account('', 0);
       const left = [...known.keys()];
       for (const id of left) deps.things.forget(id);
       known.clear();
@@ -942,6 +1007,6 @@
     });
     const world = { isHost, get me() { return me; }, players };
 
-    return { mv: { world, app, action, store, fetch: ask }, runtime: { down, people, gone, settle, items } };
+    return { mv: { world, app, action, store, fetch: ask, wallet, payments, evm }, runtime: { down, people, gone, settle, items } };
   };
 })();

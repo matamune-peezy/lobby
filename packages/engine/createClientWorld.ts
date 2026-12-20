@@ -3,6 +3,7 @@
 // through the world, by their keys.
 
 import { World } from './World';
+import { ClientWallet } from './systems/ClientWallet';
 import { ClientAccount } from './systems/ClientAccount';
 import { ClientAddress } from './systems/ClientAddress';
 import { ClientArrival } from './systems/ClientArrival';
@@ -105,6 +106,7 @@ export function createClientWorld(): World {
   world.register('outsides', ClientOutsides);
   world.register('arrival', ClientArrival);
   world.register('ownBlock', ClientOwnBlock);
+  world.register('wallet', ClientWallet);
   world.register('programs', ClientPrograms);
   world.register('rooms', ClientRooms);
   world.register('presence', ClientPresence);

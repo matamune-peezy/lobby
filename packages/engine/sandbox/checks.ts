@@ -666,6 +666,9 @@ interface Host {
   storeCount: number;
   storeBytes: number;
   storeAt: number;
+  /** Outstanding local wallet requests and when the most recent ones started. */
+  wallet: Set<number>;
+  walletAt: number[];
   /** The requests to the web that wait for their answer, by id, and when the last `MAX_FETCHES_A_MINUTE` were asked, as a ring: the oldest is at `fetchNext`. */
   fetching: Set<number>;
   fetchAt: Float64Array;
@@ -2278,6 +2281,8 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
 
   /** Forgets what the visit before this one asked and pressed. */
   function newVisit(h: Host): void {
+    h.wallet.clear();
+    h.out = h.out.filter((m) => m.t !== 'wallet');
     h.ticks = [];
     h.keys.fill(0);
     h.tick = 0;
@@ -2342,6 +2347,22 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
       if (h.physics) throw breach('the sandbox asked for PhysX a second time');
       h.physics = true;
       givePhysics(h);
+    } else if (t === 'wallet') {
+      if (h.role === 'host') throw breach('the host has no wallet');
+      const raw = fields(event.data, 'a wallet request', ['t', 'id', 'op', 'chainId', 'to', 'data', 'value']);
+      const id = whole(raw.id, 'wallet request id', 1, U32);
+      const { op, to, data, value } = raw;
+      const chainId = whole(raw.chainId, 'wallet chain', 0, Number.MAX_SAFE_INTEGER);
+      if (op !== 'connect' && op !== 'disconnect' && op !== 'switch' && op !== 'read' && op !== 'send' && op !== 'receipt' && op !== 'balance') throw breach('unknown wallet operation');
+      if (typeof to !== 'string' || typeof data !== 'string' || typeof value !== 'string' ||
+          to.length > 42 || data.length > 32770 || value.length > 66 || h.wallet.has(id)) throw breach('invalid wallet request');
+      const refuse = (error: string) => down(h, { t: 'walletResult', id, result: '', error, address: '', chainId: 0 });
+      if (!h.inside) return refuse('Enter the block first.');
+      h.walletAt = h.walletAt.filter((when) => at - when < 1000);
+      if (h.wallet.size >= 4 || h.walletAt.length >= 8) return refuse('Wait a moment before asking again.');
+      if (!outgoing(h, at, { t: 'wallet', id, op, chainId, to, data, value })) return refuse('Wallet request dropped.');
+      h.wallet.add(id);
+      h.walletAt.push(at);
     } else if (t === 'fetch') {
       if (h.role !== 'host') throw breach('a visitor\'s sandbox sent a fetch: only the host\'s asks the web');
       takeFetch(h, fields(event.data, 'a fetch', ['t', 'id', 'url', 'method', 'headers', 'body']), at);
@@ -2674,6 +2695,10 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
       }
       return down(h, { t: 'things', shape: d.shape, list });
     }
+    if (d.t === 'walletResult') {
+      if (!h.inside || h.role === 'host' || (d.id !== 0 && !h.wallet.delete(d.id))) return;
+      return down(h, d);
+    }
     if (d.t === 'fetched') {
       if (h.role !== 'host' || !isWhole(d.id, 1, U32) || !h.fetching.has(d.id)) return refused('undelivered', 'it answers no request of this sandbox that waits');
       h.fetching.delete(d.id);
@@ -2963,6 +2988,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
       joined: false, epoch: 0, out: [], sendAt: new Float64Array(MAX_SENDS_A_SECOND).fill(-Infinity), sendBytes: new Float64Array(MAX_SENDS_A_SECOND), sendNext: 0,
       shareCount: SHARE_BUCKET, shareBytes: SHARE_BYTES_BUCKET, shareAt: now(),
       stored: new Map(), storedBytes: 0, storeCount: STORE_BUCKET, storeBytes: STORE_BYTES_BUCKET, storeAt: now(),
+      wallet: new Set(), walletAt: [],
       fetching: new Set(), fetchAt: new Float64Array(MAX_FETCHES_A_MINUTE).fill(-Infinity), fetchNext: 0,
       actAt: new Float64Array(MAX_ACTS_A_SECOND).fill(-Infinity), actNext: 0,
       panels: new Map(), panelNodes: 0, panelText: 0, pointerAt: new Float64Array(MAX_POINTERS_A_SECOND).fill(-Infinity), pointerNext: 0, netTold: { at: -Infinity, since: 0 },

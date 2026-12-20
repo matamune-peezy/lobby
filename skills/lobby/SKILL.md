@@ -7,6 +7,8 @@ description: Build, host, transfer, update or troubleshoot a Lobby block with mv
 
 A block is a place in a shared 3D world. Do the setup and edits for the owner. Give them the link to visit their block and tell them what has to stay running.
 
+Before planning a block or feature, scan the whole **Block API index** in the block folder's `AGENTS.md` or the [building guide](https://lobby.ws/agent/AGENTS.md#block-api-index). Look up the relevant tags in the matching `program.d.ts`.
+
 ## Pick up where the owner is
 
 - **Already building** — Read the block folder's `AGENTS.md` and the relevant parts of `program.d.ts`. Edit the program there. Keep notes in `NOTES.md` because the host replaces the guides. Preserve the owner's files, identity and location.
@@ -37,6 +39,8 @@ After installation, follow **Host it with mv-host** in `docs/build.md` from the 
 **Transferring an existing block** — If the owner provided a **Keep it online** message, install the supplied key before the first start and preserve the original `--corner x,z` on every start. Keep the key out of the block, chat, logs and Git. Never overwrite an unrelated key. If the previous host is still running, wait for the new host to report the identity conflict before asking the owner to stop the previous host. Verify the same place is live and report the key's renewal date.
 
 Validate the folder and start the host. For desktop hosting leave it running in a persistent terminal and explain how to stop and restart it. Set up login startup only if requested. On a Linux server follow the user service instructions. Check `mv-host status` and test entry from another network when available. If you could only verify the claim, say so. A visible exterior alone does not prove the inside loads.
+
+For a block that uses an injected EVM wallet, check WALLETS in the installed contract and Optional EVM wallets in the guide. Confirm the chain ID and contract address together. Give connecting, switching chains and spending separate visitor actions and handle cancellation. Use the wallet's configured networks. Never ask for private keys or seed phrases.
 
 ## References
 

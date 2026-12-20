@@ -379,7 +379,7 @@ function boot(MV_PARTS, MV_WIRE) {
         return;
       }
       // An answer from the web goes to the program at once, also while `init` runs: an `init` may wait for it.
-      if (d.t === 'fetched') {
+      if (d.t === 'fetched' || d.t === 'walletResult') {
         if (runtime.app) guarded(() => runtime.app.down(d));
         if (runtime.alive) settle();
         return;

@@ -67,6 +67,8 @@ const later: Plugin = {
       reached('src/main.ts', world, true);
       return Object.keys(bundle)
         .filter((file) => file.startsWith('assets/') && !html.includes(file) && (world.has(file) || bundle[file].type === 'asset'))
+        // Only load the extension picker when a visitor asks for it.
+        .filter((file) => !file.startsWith('assets/WalletVisit-'))
         // PhysX's script, which the gate fetches and sends a program that starts physics (sandbox/gate.ts). The page
         // runs its own copy, and a block that wants this one is rare, so nobody fetches it before then.
         .filter((file) => !(bundle[file].type === 'asset' && /\/physx-js-webidl-[^/]*\.m?js$/.test(file)))

@@ -2,6 +2,8 @@
 
 A release is the whole of one deploy of lobby.ws: the page, the node and `mv-host` as they were deployed together. `RELEASE` in `shared/proto` says which: a deploy that asks nobody to update is the next hundredth (1.01 after 1), one that raises a version below, so that nodes or hosts should be updated, the next tenth (1.1 after 1.01, 1.11 after 1.1), and the next whole number is what the owner names so. The page shows it in the tablet under More, `mv-host status` on its `release` line, and the node with the versions it speaks.
 
+**Unreleased, API 2** — Optional `wallet`, `evm` and `payments` support injected wallets on EVM networks by chain ID. Existing blocks need no change. To support older pages, use the default import `import mv from 'mv'` and check `mv.wallet` before offering wallet actions. See WALLETS in the contract.
+
 Each release names three versions, each of which goes up only when what it covers changes:
 
 - `NODE_VERSION`, between a client and a node, in `shared/proto`.

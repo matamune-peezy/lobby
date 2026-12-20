@@ -97,7 +97,7 @@ import { createMirror } from './mirror';
 import { createInteriorScene } from './scene';
 import { START_MS } from './sandboxes';
 import { HAND, LIMITS, MAX_NUMBER, MAX_PLAYERS, PLAYER, RULE_LOAD_MS, TICK } from './wire';
-import type { Act, ActDrop, Claim, Declare, Failure, FromGate, Held, Item, Near, NetDown, PanelTick, PlacedMesh, RawMesh, ReportKind } from './wire';
+import type { Act, ActDrop, Claim, Declare, Failure, FromGate, Held, Item, Near, NetDown, PanelTick, PlacedMesh, RawMesh, ReportKind, WalletRequest } from './wire';
 import { PanelBook } from '../extras/program/PanelBook';
 
 /** How long a program may take from its start until its `init` has returned, in seconds. */
@@ -269,6 +269,8 @@ export interface SandboxedProgram extends InteriorSource {
  * page's own fault: it is written to the console and the program goes on.
  */
 export interface ProgramHooks {
+  wallet?(request: WalletRequest): void;
+  leaveWallet?(): void;
   /**
    * What the program sent to the other end of its block, in order. `json` is the data as JSON text
    * (empty: none), a stranger's text that the page never parses. `to` is 0 from a visitor's copy,
@@ -683,6 +685,7 @@ export function sandboxedProgram(start: ProgramStart, options: ProgramOptions): 
         if (!alive) return;
         alive = false;
         way = null;
+        hooks.leaveWallet?.();
         if (actions.size > 0) {
           const ids = [...actions];
           actions.clear();
@@ -858,6 +861,7 @@ export function sandboxedProgram(start: ProgramStart, options: ProgramOptions): 
           freshControl();
           saying(0, null);
           scene.leave();
+          hooks.leaveWallet?.();
           sandbox.leave(host);
         },
 
@@ -924,7 +928,10 @@ export function sandboxedProgram(start: ProgramStart, options: ProgramOptions): 
             else if (one.t === 'claim') claims.push(one);
             else {
               runs();
-              if (one.t === 'share') hooked(() => hooks.share({ set: one.set, del: one.del }));
+              if (one.t === 'wallet' && entered) {
+                if (hooks.wallet) hooks.wallet(one);
+                else sandbox.net(host, { t: 'walletResult', id: one.id, result: '', error: 'Wallet unavailable in preview.', address: '', chainId: 0 });
+              } else if (one.t === 'share') hooked(() => hooks.share({ set: one.set, del: one.del }));
               else if (one.t === 'declare') hooked(() => hooks.declares?.(one));
             }
           }

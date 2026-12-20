@@ -7,6 +7,9 @@
  * and no sound files to load. Shapes are drawn by calls, textures are painted on a canvas, and
  * sound is computed as samples.
  *
+ * See the Block API index at the top of the builder's AGENTS.md for the tags in this file.
+ *
+ * api/start
  * WHAT A BLOCK IS
  *
  * A block is a box of ground that one person holds, and what is in it is ONE PROGRAM, served from
@@ -125,7 +128,8 @@
  * 6. Leaving the 1 m zone cancels unfinished startup. The page ends the visit beyond 4 m
  *    and can keep one finished inside for five more seconds. Starting another replaces it.
  *
- * A program does not know who visits. It is never told a name, an identity or an address, nor where a
+ * The page gives a program no world identity, name or network address. A visitor can explicitly
+ * share a public wallet address (WALLETS below). The program is never told where a
  * visitor is or what they press while they are outside the box.
  *
  * At the host, the folder is checked before it is served and again whenever a file of it changes:
@@ -146,6 +150,7 @@
  * box stays where they are, sees the world meanwhile and may walk out. Nobody else comes in until the
  * new inside is ready.
  *
+ * api/outside
  * THE OUTSIDE
  *
  * The host checks `outside` before serving the folder and publishes a compact drawing to
@@ -194,6 +199,7 @@
  * and half that for its centre. A failed drawing call spoils the drawing even if caught.
  * The writer belongs to one call of `outside`. Do not keep it.
  *
+ * api/scene
  * THE INSIDE
  *
  * The inside is a three.js scene. `scene` of 'mv' is its root: what the program adds to it is
@@ -246,6 +252,7 @@
  * - `console.log`, `warn` and `error` go to the author's tools, 20 lines a second at most and 500
  *   characters a line. A visitor does not see them.
  *
+ * api/controls
  * HOLDING THE VISITOR
  *
  * A visitor who steps in walks, jumps, flies and looks as they do on the street, sees themselves from
@@ -316,6 +323,7 @@
  *   them, as for a visitor who walks by themselves.
  * - be quick in `frame`. The picture waits for nobody, but the visitor's own steps wait for the program.
  *
+ * api/doors
  * ENTRY AND EXIT
  *
  * Visitors can enter from any side at ground level. No exterior door is required.
@@ -410,6 +418,45 @@
  *       c.camera.lookAt(at.x, at.y + 1.5, at.z);
  *     }
  *
+ * api/wallets
+ * WALLETS (optional, inside only)
+ *
+ * A visitor can choose an injected EVM wallet from a button in a block. No connection is made
+ * on entry. Make connect, network switches and transactions separate presses. The page requires
+ * recent input for each and shows its own dialog. A provider can refuse, be missing, be on another
+ * chain, or change account. Catch rejections and let the visitor keep playing. A preview has no wallet.
+ *
+ * Use any EVM network the wallet supports, including testnets and custom chains. Supply a positive
+ * safe integer chain ID. The wallet manages RPC endpoints. A visitor may need to add a network
+ * in the extension or select it manually and reconnect. The page checks the chain before each
+ * call. After switching, refresh the balance and use the contract address for that deployment.
+ *
+ *     import { wallet, evm, payments } from 'mv';
+ *     const chainId = 8453; // Base
+ *     // Call from separate buttons. Catch rejections in each button's handler.
+ *     const connect = () => wallet.connect();
+ *     const switchToBase = () => wallet.switchChain(chainId);
+ *     const balance = () => payments.balance(chainId);
+ *     const read = (to, data) => evm.read({ chainId, to, data });
+ *     const buy = (to, data, value) => evm.sendTransaction({ chainId, to, data, value });
+ *     const pay = (to, amount, token) => payments.pay({ chainId, to, amount, token });
+ *     const status = hash => evm.receipt(hash, chainId);
+ *
+ * The page shares the chosen address with the visitor's copy. Never require a secret or send an
+ * address to others without permission. An address alone proves no ownership to a host. The page
+ * drops the connection on leave, reload, account change or an external network change. It cannot
+ * erase an address a program has learned or cancel a transaction already passed to an extension.
+ * Check wallet.connected again on change. The host half has no wallet.
+ *
+ * Prefix hex addresses and data with 0x. Supply amounts as bigint in the smallest native or
+ * ERC-20 units. Check decimals for each asset. Encode contract arguments and decode results in
+ * your program. Transactions are simulated before review. A simulation can miss later changes.
+ * At most four requests can wait, eight can start in a second, and call data is at most 16 KiB. Keep
+ * results at most 32 KiB. Compare payments.balance(chainId) with the total native cost and
+ * leave room for gas. Wait for a receipt before showing success. A failed status check is
+ * no reason to send a second payment. A host should verify settlement independently.
+ *
+ * api/panels
  * PANELS: boxes and text a visitor reads and presses
  *
  * A program's inside may show panels: boxes laid out as CSS's flexbox lays them out, with text in them,
@@ -474,6 +521,7 @@
  *   layout of its panel. Hover and press need nothing of the program.
  * - At the host, `panel` makes the same nodes and checks them alike, and nothing is drawn.
  *
+ * api/multiplayer
  * THE OTHER END OF THE BLOCK
  *
  * A block's program is written to run as several copies of one text: one at every visitor, in the
@@ -575,6 +623,7 @@
  * The host's check of a folder runs the files and `outside` as a visitor's copy that nobody has
  * welcomed: `world.isHost` is false there, `world.me` is 0 and `app.state` is `{}`.
  *
+ * api/shared
  * SHARED THINGS: what moves, and what has happened, the same for everybody
  *
  * Three calls of 'mv', made AT THE TOP LEVEL of a file (later they throw) and NEVER under `if (world.isHost)`:
@@ -630,6 +679,7 @@
  * what moves small. What lies still costs nothing. A number of a state is a 32-bit float to everybody else: 0.1 comes as
  * 0.10000000149, and whole numbers are exact up to 16,777,216. A velocity is held to 100 m/s along each axis.
  *
+ * api/physics
  * PHYSICS: what stops people, and a world of the program's own
  *
  * Two things, joined by nothing but what is drawn. The PAGE walks the visitor, and stops them with what the
@@ -902,6 +952,7 @@
  *       }
  *     }
  *
+ * api/shaders
  * WHAT 'three/tsl' IS
  *
  * The expression part of three's shading language, its compute steps, and nothing else. Each
@@ -989,6 +1040,7 @@
  *   texture read costs most. A material over the limit is refused (`material-refused`) and the
  *   thing is drawn plain.
  *
+ * api/compute
  * COMPUTE STEPS. A block may keep values on the GPU and change them there before every picture, so
  * that a hundred thousand particles, a cloth or a field of grass move without crossing the wall:
  *
@@ -1039,6 +1091,8 @@
  * - Each visitor's page runs its own steps: the buffers of two visitors are not the same, and the
  *   host's copy runs none. What everybody must see alike is the program's own (THE OTHER END OF THE
  *   BLOCK).
+ *
+ * api/particles
  * - EMITTERS: STARTING PARTICLES FROM THE PROGRAM. `emitter(capacity, params, spawn, options)` of 'mv'
  *   lets `frame` say "start 200 drops here, this fast", and the page starts them on the GPU before the
  *   next picture:
@@ -1091,6 +1145,7 @@
  *   and its mistakes throw as at a visitor's, but `emit` does nothing and gives false. Each visitor's
  *   page starts its own particles.
  *
+ * api/limits
  * WHAT IS THERE AND WHAT IS NOT, in the sandbox
  *
  * The language itself is there, with timers, typed arrays, `TextEncoder`, `TextDecoder`,
@@ -1183,6 +1238,7 @@
  * one panel over its life between two of its shape's changes, 32 KiB of text together and 1,000 characters
  * in one `value`; each panel counts as one of `objects`; the pointer is told 120 times a second at most.
  *
+ * api/errors
  * WHAT A FAILURE LOOKS LIKE
  *
  * `mv-host validate <folder>` prints one of three things and ends with status 0, 1 or 2 (2: the
@@ -1208,6 +1264,7 @@
  * inside runs, the page says what it refused or could not do by a `ReportKind`, which the author's
  * tools show.
  *
+ * api/example
  * A WORKED EXAMPLE
  *
  * A lantern on a floor with a few stones: seen from the street as one mesh, and lit, turning and
@@ -1326,7 +1383,7 @@
  * Everything below is declared in the module 'mv', so that an editor knows it:
  * `import { scene } from 'mv'` in a program's file, and `@param {import('mv').MeshWriter} mesh` in
  * a comment above `outside`. Only `scene`, `flush`, `asset`, `world`, `emitter`, `audio`, `app`,
- * `store`, `fetch`, `thing`, `person`, `history`, `action`, `control`, `panel` and `physics` exist when a program runs. The rest are types: the
+ * `store`, `fetch`, `wallet`, `evm`, `payments`, `thing`, `person`, `history`, `action`, `control`, `panel` and `physics` exist when a program runs. The rest are types: the
  * shapes of what a program is handed.
  */
 declare module 'mv' {
@@ -1521,6 +1578,7 @@ declare module 'mv' {
   export function panel(kind: 'ui', props?: PanelProps): Panel;
   export function panel(kind: 'uiview' | 'uitext' | 'uiimage', props?: PanelProps): PanelBox;
 
+  // api/files
   /**
    * The bytes of one of the program's files, by its path from the folder, as a copy of the
    * caller's own. Throws if block.json names no such file. For the inside: `outside` reads its
@@ -1528,6 +1586,7 @@ declare module 'mv' {
    */
   export function asset(path: string): ArrayBuffer;
 
+  // api/world
   /** How the inside is drawn. The numbers in brackets are the range a setting is kept in and what it is if never set. */
   export interface WorldSettings {
     /** A scene of meshes with MeshBasicMaterial (64 at most) that the page photographs and lights the inside by, or null for none. Its `background` is a Color. */
@@ -1787,6 +1846,7 @@ declare module 'mv' {
     off(name: string, fn: (data: any, from: number) => void): void;
   };
 
+  // api/storage
   /**
    * What the block's host keeps for the program on the host's own machine: it outlasts every restart of
    * the host half and every new version of the program, and every restart of the host where the host
@@ -1829,6 +1889,7 @@ declare module 'mv' {
     readonly bytes: number;
   };
 
+  // api/http
   /**
    * Asks a site on the web, from the block's host: the host makes the request and hands the answer back.
    * The host's copy only: in a visitor's copy it rejects, and a visitor's copy asks the host half with an
@@ -1933,6 +1994,7 @@ declare module 'mv' {
     clear(): void;
   };
 
+  // api/actions
   /** What an action is: what the prompt says, where it is, how near the visitor must be, and what happens. */
   export interface ActionOptions {
     /** What the prompt says: up to 40 characters of one line. */
@@ -1960,6 +2022,7 @@ declare module 'mv' {
     remove(): void;
   };
 
+  // api/audio
   /** A sound that is playing. */
   export interface Voice {
     /** Changes how loud it is (0 to 1) and how fast it plays (0.25 to 4). */
@@ -2227,8 +2290,44 @@ declare module 'mv' {
     overlap(shape: QueryShape, position: Point, quaternion: Turn | null, options?: QueryOptions): Hit[];
   };
 
-  /** The sixteen as one object, for `import mv from 'mv'`. */
-  const mv: { scene: typeof scene; flush: typeof flush; asset: typeof asset; world: typeof world; emitter: typeof emitter; audio: typeof audio; app: typeof app; store: typeof store; fetch: typeof fetch; thing: typeof thing; person: typeof person; history: typeof history; action: typeof action; control: typeof control; panel: typeof panel; physics: typeof physics };
+  /** The visitor's selected account for this visit. See WALLETS. */
+  export const wallet: {
+    readonly connected: boolean;
+    readonly address: string | null;
+    readonly chainId: number | null;
+    connect(): Promise<string>;
+    /** Stops this block's access. The extension may still remember this site. */
+    disconnect(): Promise<string>;
+    /** Separate press. Requests a network configured in the wallet. Recheck chainId after it resolves. */
+    switchChain(chainId: number): Promise<string>;
+    /** Recheck connected, address and chainId. Returns a function to stop listening. */
+    on(name: 'change', callback: () => void): () => void;
+  };
+
+  export interface EvmCall {
+    chainId: number;
+    to: string;
+    data?: string;
+    value?: bigint;
+  }
+
+  export const evm: {
+    /** eth_call at latest, with the connected address as sender. Returns hex bytes. */
+    read(call: EvmCall): Promise<string>;
+    /** Ask the visitor to review a transaction. Resolves to the submitted hash. */
+    sendTransaction(call: EvmCall): Promise<string>;
+    receipt(hash: string, chainId: number): Promise<'pending' | 'success' | 'reverted'>;
+  };
+
+  export const payments: {
+    /** Connected account's native balance on its current chain, in base units. Gas is paid out of this balance. */
+    balance(chainId: number): Promise<bigint>;
+    /** Native currency, or the ERC-20 contract at token. Amount is in base units. Returns a transaction hash. */
+    pay(payment: { chainId: number; to: string; amount: bigint; token?: string }): Promise<string>;
+  };
+
+  /** All exports as one object, for `import mv from 'mv'`. */
+  const mv: { scene: typeof scene; flush: typeof flush; asset: typeof asset; world: typeof world; emitter: typeof emitter; audio: typeof audio; app: typeof app; store: typeof store; fetch: typeof fetch; wallet: typeof wallet; evm: typeof evm; payments: typeof payments; thing: typeof thing; person: typeof person; history: typeof history; action: typeof action; control: typeof control; panel: typeof panel; physics: typeof physics };
   export default mv;
 
   // ------------------------------------------------------------------------------------------

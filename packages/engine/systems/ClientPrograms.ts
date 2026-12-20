@@ -1037,6 +1037,8 @@ export class ClientPrograms extends System {
         if (!stale()) this.#heard(held, answer, 'sandbox');
       },
       hooks: {
+        wallet: (request) => this.world.wallet.ask(program, host, owner, request),
+        leaveWallet: () => this.world.wallet.leave(program),
         sends: (list) => channel.sends(list, performance.now()),
         // Only a host's copy shares, and the wall ends a visitor's sandbox that tries: nothing comes here.
         share() {},

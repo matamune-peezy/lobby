@@ -126,6 +126,32 @@ function members(name) {
   return [...found[1].matchAll(/^    (?:readonly )?(\w+)[?(:]/gm)].map((match) => match[1]).sort();
 }
 
+test('the first section of a builder’s AGENTS.md indexes every mv export and every contract tag', () => {
+  const guides = block.guideFiles(read('../../../docs/build.md'), CONTRACT, 'test');
+  const text = (name) => new TextDecoder().decode(guides.get(name));
+  const index = text('AGENTS.md').split(/^## /m)[1];
+  assert.match(index, /^Block API index\n/);
+  const contract = text('program.d.ts');
+  const tags = [...contract.matchAll(/^(?: \* |  \/\/ )(api\/[\w-]+)$/gm)];
+  const rows = index.split('\n').filter(line => line.startsWith('|')).slice(2);
+  const topics = [], names = [];
+  for (const row of rows) {
+    const match = /^\| [^|]+ \| ([^|]+) \| `(api\/[\w-]+)` \|$/.exec(row);
+    assert.ok(match, `missing API tag in ${row}`);
+    const [, exports, tag] = match;
+    const i = tags.findIndex(t => t[1] === tag);
+    assert.ok(i >= 0, `no section for ${tag}`);
+    topics.push(tag);
+    const body = contract.slice(tags[i].index, tags[i + 1]?.index);
+    for (const [, name] of exports.matchAll(/`(\w+)`/g)) {
+      assert.match(body, new RegExp(`\\b${name}\\b`), `${tag} does not mention ${name}`);
+      names.push(name);
+    }
+  }
+  assert.deepEqual(topics.sort(), tags.map(t => t[1]).sort());
+  assert.deepEqual(names.sort(), Object.keys(mvOf('visitor')).sort());
+});
+
 test('every row of the LIMITS tables is the number the code holds a program to', () => {
   const lines = section('LIMITS (all of them)', 'WHAT A FAILURE LOOKS LIKE');
   const tables = { folder: [], outside: [], inside: [] };
@@ -356,7 +382,7 @@ test('what \'mv\' gives a program is what the contract declares, in a visitor\'s
   for (const role of ['visitor', 'host']) {
     const mv = mvOf(role);
     assert.deepEqual(Object.keys(mv).sort(), declared, `the 'mv' of a ${role}'s copy`);
-    for (const name of ['world', 'audio', 'app', 'store', 'control']) assert.deepEqual(Object.keys(mv[name]).sort(), members(name), `mv.${name} of a ${role}'s copy`);
+    for (const name of ['world', 'audio', 'app', 'store', 'control', 'wallet', 'evm', 'payments']) assert.deepEqual(Object.keys(mv[name]).sort(), members(name), `mv.${name} of a ${role}'s copy`);
     for (const name of ['action', 'thing', 'person', 'history']) assert.equal(typeof mv[name], 'function');
     // What each of the three gives, in both kinds of copy.
     const one = mv.thing('one', { state: { on: false } });

@@ -759,7 +759,16 @@ export interface ThingWord { index: number; refused: boolean; owner: number; tur
  *   in its round, from 0. None may be left out, and after a `welcome` they come again from the first. `late`: they are older than a second, as all are to somebody who has just come.
  * - `fetched`, to the host's sandbox only: the answer to one of its requests (`Fetched`).
  */
+// Local to the browser and the entered visitor's worker. Never forwarded to a peer.
+// Only the page selects a provider, constructs RPC requests and chooses the sender.
+export type WalletRequest = {
+  t: 'wallet'; id: number; op: 'connect' | 'disconnect' | 'switch' | 'read' | 'send' | 'receipt' | 'balance';
+  chainId: number; to: string; data: string; value: string;
+};
+export type WalletReply = { t: 'walletResult'; id: number; result: string; error: string; address: string; chainId: number };
+
 export type NetDown =
+  | WalletReply
   | { t: 'welcome'; me: number; epoch: number; state: string }
   | { t: 'patch'; state: string }
   | { t: 'event'; name: string; from: number; json: string }
@@ -918,6 +927,7 @@ export type Up =
  * What is a breach and what is dropped is written at the top of ./checks.ts.
  */
 export type NetUp =
+  | WalletRequest
   | { t: 'send'; name: string; json: string; to: number; epoch: number }
   | { t: 'share'; set: string; del: string[] }
   | Declare
