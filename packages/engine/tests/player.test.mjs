@@ -64,7 +64,7 @@ async function page(blocks = []) {
       renderer: { domElement: canvas, shadowMap: {}, getPixelRatio: () => 1, getRenderTarget: () => null, getClearColor: (color) => color, getClearAlpha: () => 1 },
     },
     network: { on() {}, setPose(pose) { world.pose = pose.slice(); } },
-    programs: { closed: ({ closed }) => (closed ? 'It is closed' : null), knows: () => false },
+    programs: { loading: ({ loading }) => !!loading, closed: ({ closed }) => (closed ? 'It is closed' : null), knows: () => false },
   };
   world.physics = new ClientPhysics(world);
   world.controls = new ClientControls(world);
@@ -883,5 +883,77 @@ test('standing still, passing along the wall or pressing into a sealed block lea
   down('KeyW');
   run(0.5);
   assert.equal(inside.entered, 0);
-  assert.equal(world.interiors.waitingAtWall, false);
+  assert.equal(world.interiors.entering, undefined);
 });
+
+test('an inward step starts entry before the host answers, and letting go completes the walk', async () => {
+  const box = { ...block(-4, -20, true), loading: true };
+  const { body, down, up, run, furnish, world } = await page([box]);
+  body.reset(at(0, 0, -11.05));
+  down('KeyW');
+  run(0.06);
+  assert.equal(world.interiors.entering, box.host);
+  assert.ok(body.position.z > -11.6);
+  up('KeyW');
+  run(0.8);
+  assert.equal(world.interiors.entering, box.host);
+  assert.ok(body.position.z > -12);
+  const inside = await furnish(box);
+  box.closed = false;
+  run(1);
+  assert.equal(inside.entered, 1);
+  assert.equal(world.interiors.entering, undefined);
+  assert.ok(body.position.z < -12 - body.geometry.radius && body.position.z > -13);
+});
+
+test('backing out, strafing, jumping, flight and Escape cannot interrupt the approach', async () => {
+  const box = { ...block(-4, -20, true), loading: true };
+  const { body, down, up, run, furnish, world } = await page([box]);
+  body.reset(at(0, 0, -11.05));
+  down('KeyW');
+  run(0.1);
+  up('KeyW');
+  const keys = ['KeyS', 'KeyD', 'Escape', 'KeyF', 'Space'];
+  for (const key of keys) down(key);
+  run(0.7);
+  assert.equal(world.interiors.entering, box.host);
+  assert.equal(body.flying, false);
+  near(body.position.x, 0, MM);
+  near(body.position.y, 0, MM);
+  near(body.position.z, -11.7, MM);
+  const inside = await furnish(box);
+  box.closed = false;
+  world.entry = { progress: 1 };
+  run(0.6);
+  assert.equal(inside.entered, 1);
+  assert.equal(world.interiors.drawn, box.host);
+  for (const key of keys) up(key);
+  world.entry.progress = 0;
+  down('KeyS');
+  run(0.7);
+  assert.equal(world.interiors.drawn, undefined);
+});
+
+for (const cancel of ['timeout', 'refused', 'gone']) {
+  test(`aura entry ends on ${cancel} and a late answer cannot take the visitor inside`, async () => {
+    const box = { ...block(-4, -20, true), loading: true };
+    const { body, down, up, run, world, furnish } = await page([box]);
+    body.reset(at(0, 0, -11.1));
+    down('KeyW');
+    run(0.2);
+    assert.equal(world.interiors.entering, box.host);
+    if (cancel !== 'timeout') up('KeyW');
+    if (cancel === 'gone') world.entities.blocks.delete(box.host);
+    else if (cancel === 'refused') box.loading = false;
+    else if (cancel === 'timeout') world.time += 11;
+    run(0.1);
+    assert.equal(world.interiors.entering, undefined);
+    up('KeyW');
+    run(0.3);
+    world.entities.blocks.set(box.host, box);
+    const inside = await furnish(box);
+    box.closed = false;
+    run(1);
+    assert.equal(inside.entered, 0);
+  });
+}

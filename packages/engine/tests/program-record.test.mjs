@@ -79,7 +79,7 @@ function page(at = new THREE.Vector3(4, 1, -1)) {
   world.register('outsides', ClientOutsides);
   world.register('programs', ClientPrograms);
   world.register('interiors', ClientInteriors);
-  const player = { pivot: world.graphics.rig.position.copy(at), body: { velocity: new THREE.Vector3() }, update() {}, postUpdate() {}, lateUpdate() {}, postLateUpdate() {} };
+  const player = { pivot: world.graphics.rig.position.copy(at), body: { position: world.graphics.rig.position, requested: new THREE.Vector3(), velocity: new THREE.Vector3() }, update() {}, postUpdate() {}, lateUpdate() {}, postLateUpdate() {} };
   world.entities.player = player;
   world.stage.postUpdate = () => {};
   world.programs.init({ programTimes: { paceMs: 0 }, outsideCache: { get: async () => undefined, put() {}, forget() {}, clear: async () => {} } });

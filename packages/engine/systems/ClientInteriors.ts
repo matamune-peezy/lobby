@@ -71,7 +71,7 @@ import { ControlPriorities } from '../extras/world/ControlPriorities';
 import { distanceToBlock, DOORSTEP_M } from '../extras/block/Doorstep';
 import { JUMP_HEIGHT, PLAYER, STREET } from '../extras/world/PlayerBody';
 import type { Asked, Door, Given } from '../sandbox/control';
-import { nearestDoor, outsideDoor, outsideNearest, pressingWall } from '../extras/block/Doors';
+import { entryDirection, nearestDoor, outsideDoor, outsideNearest } from '../extras/block/Doors';
 import type { Spot } from '../extras/block/Doors';
 import { CTL_FOV, EXIT_MARGIN, PLAYER_HEADROOM } from '../sandbox/wire';
 import type { ControlBinding } from './ClientControls';
@@ -113,6 +113,8 @@ export interface InteriorHost {
   canWarm?(): boolean;
   /** New WebGPU render pipelines requested by an interior's warm pass. */
   onPipelines?(): void;
+  /** Progress of the warm pass after the program has finished building. */
+  onWarm?(fraction: number): void;
   /** One short line for the panel about how far `create` has come. */
   report(text: string): void;
 }
@@ -242,6 +244,10 @@ const LOWEST = PLAYER.height + JUMP_HEIGHT;
 /** A quick return can reuse the one finished scene until another takes its place. */
 const LINGER_SECONDS = 5;
 
+/** Bound the wait for an unreachable block and the walk into an obstructed doorway. */
+const ENTRY_WAIT_SECONDS = 10;
+const ENTRY_WALK_SECONDS = 0.8;
+
 /**
  * The most device pixels to one CSS pixel while an interior is drawn. The world draws at up to 2 (see
  * ./ClientGraphics), which its few flat things afford. An interior draws a whole scene several times over (a
@@ -308,6 +314,7 @@ interface HeldInterior {
   source: InteriorSource;
   state: InteriorState;
   report: string;
+  warmProgress?: number;
   /** Set once `create` has answered. */
   interior: Interior | undefined;
   /** What `InteriorHost` has under these names. */
@@ -400,8 +407,23 @@ export class ClientInteriors extends System<InteriorsEvents> {
   /** The claim of whichever program holds the visitor: while it writes a view, all they press is the program's. */
   #control!: ControlBinding;
 
-  /** True while the visitor is trying to enter an inside still being built. */
-  waitingAtWall = false;
+  /** An inward step commits to just one block, even before its program arrives. */
+  #entry?: { block: BlockInfo; direction: { x: number; z: number }; since: number; openSince?: number };
+  #blocked?: { block: BlockInfo; reason: string };
+
+  get entering(): string | undefined {
+    return this.#entry?.block.host;
+  }
+
+  /** Undefined until the program has built the scene for the first picture. */
+  warmProgress(host: string): number | undefined {
+    return this.#for(host)?.warmProgress;
+  }
+
+  /** Keep walking into that side, subject to ordinary body collisions. */
+  get entryStep() {
+    return this.#entry?.direction;
+  }
 
   /** Scratch of `#stand`: where the visitor stood before. */
   readonly #was = new THREE.Vector3();
@@ -547,8 +569,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
    * Everything else of the tick goes on inside as it does outside.
    */
   postLateUpdate(delta: number): void {
-    this.waitingAtWall = false;
     const inside = this.#draw(this.world.time, delta);
+    if (inside) this.#entry = undefined;
     // Also when the interior failed in this very tick: the world is drawn then, with everybody in it.
     if (!inside) this.world.stage.gather(null);
     document.body.classList.toggle('inside', inside);
@@ -671,17 +693,72 @@ export class ClientInteriors extends System<InteriorsEvents> {
     this.emit('steered', on);
   }
 
-  /**
-   * Emits `closed`, if what is to be said has changed: of the closed blocks near enough, the nearest is
-   * spoken of. Nothing is said to a visitor inside an interior, whose block is the world.
-   */
+  /** Once the visitor heads in, keep that block through loading and the last step.
+   * Only a failure or the block going away interrupts entry. */
+  #approach(near: BlockInfo[]): void {
+    const { entities: { player: { body } }, programs, physics, time } = this.world;
+    const { position, requested } = body;
+    if (this.#blocked && !near.includes(this.#blocked.block)) this.#blocked = undefined;
+    if (this.#entry && !near.includes(this.#entry.block)) {
+      // The wall can disappear with the claim. Stop the automatic step too.
+      body.stop();
+      this.#entry = undefined;
+    }
+    if (!near.length || body.flying) return;
+    if (!this.#entry) {
+      for (const block of near) {
+        if (block === this.#blocked?.block) continue;
+        const { min, size } = block;
+        const feet = { x: position.x - min.x - size.x / 2, y: position.y, z: position.z - min.z - size.z / 2 };
+        const direction = entryDirection(feet, size, requested);
+        if (!direction) continue;
+        this.#entry = { block, direction, since: time };
+        break;
+      }
+    }
+    if (!this.#entry) return;
+    const { block, since } = this.#entry;
+    const ready = this.state(block.host) === 'ready';
+    const closed = programs.closed(block);
+    if (closed ? !programs.loading(block) : !ready) {
+      // Refused, empty, or an exterior with no interior.
+      this.#entry = undefined;
+    } else if (closed || !physics.cooked(block.host)) {
+      if (time - since >= ENTRY_WAIT_SECONDS) {
+        this.#blocked = { block, reason: 'Couldn’t enter this block. Step away and try again.' };
+        this.#entry = undefined;
+      }
+    } else if (this.enclosed(block)) {
+      if (!this.of(block.host)?.doors.length) this.#entry = undefined;
+    } else {
+      // An authored solid may obstruct this side. Never keep walking against it.
+      this.#entry.openSince ??= time;
+      if (time - this.#entry.openSince >= ENTRY_WALK_SECONDS) {
+        this.#blocked = { block, reason: 'The way in is blocked. Try another side.' };
+        this.#entry = undefined;
+      }
+    }
+  }
+
+  /** The dissolve covers loading. Keep failures visible on the street and
+   * report changes to a program around a visitor already in its box. */
+  #notice(near: BlockInfo[]): string {
+    if (this.#entry) return this.world.entry?.reducedMotion ? 'Entering block…' : '';
+    for (const block of near) {
+      if (this.#blocked?.block === block) return this.#blocked.reason;
+      const why = this.world.programs.closed(block) ?? this.#uncooked(block);
+      if (why && (this.#isInside(block) || !this.world.programs.loading(block))) return why;
+    }
+    return '';
+  }
+
   #tellClosed(): void {
     const { position } = this.world.graphics.rig;
     const far = (block: BlockInfo): number => distanceToBlock(block, position);
     const near = this.#entered() ? [] : [...this.world.entities.blocks.values()].filter((block) => far(block) <= DOORSTEP_M);
     near.sort((a, b) => far(a) - far(b));
-    let why = '';
-    for (const block of near) if ((why = this.world.programs.closed(block) ?? this.#uncooked(block))) break;
+    this.#approach(near);
+    const why = this.#notice(near);
     if (why === this.#closed) return;
     this.#closed = why;
     this.emit('closed', why);
@@ -749,6 +826,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
         const block = this.world.entities.blocks.get(program.host);
         return one.wanted && block?.visit === 'visiting' && distanceToBlock(block, this.world.graphics.rig.position) <= DOORSTEP_M;
       },
+      onWarm: fraction => { one.warmProgress = fraction; },
       onPipelines: () => {
         if (one.wanted && one.state === 'starting') this.emit('pipelines', program.host);
       },
@@ -929,11 +1007,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
     if (one.state === 'entered') {
       const door = this.#leaving(one);
       if (door !== null) this.#putOut(one, block, door);
-    } else if (!this.steering && pressingWall(one.feet, block.size, this.world.entities.player.body.requested, PLAYER.radius)) {
-      this.waitingAtWall = block.visit === 'visiting' && (one.state === 'starting' || !cooked);
-      if (one.state === 'ready' && cooked && this.#wallsOf(one) && this.world.programs.closed(block) === null) {
-        this.#arrive(one, block);
-      }
+    } else if (this.entering === block.host && one.state === 'ready' && cooked && this.#wallsOf(one) && this.world.programs.closed(block) === null) {
+      this.#arrive(one, block);
     }
     const inside = this.#isInside(block);
     if (one.state === 'ready' && inside && cooked) this.#stepIn(one);

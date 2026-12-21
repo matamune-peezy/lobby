@@ -3,22 +3,24 @@
 
 import type { Door } from '../../sandbox/control';
 import type { Point } from '../world/boxes';
+import { DOORSTEP_M } from './Doorstep';
 
-// Allow eight centimetres of tolerance beyond body contact. The return
-// point stays well beyond that range even after a change of control.
-export const DOOR_REACH = 0.08;
 export const DOOR_STEP = 1;
 const DOOR_FEET = 0.5;
 
-/** Use intent even when contact has brought the visitor to a standstill. A
- * stationary visitor, a graze at a corner or a walk parallel to a wall cannot enter. */
-export function pressingWall(feet: Point, size: Point, requested: Point, radius: number): boolean {
-  if (feet.y > DOOR_FEET || feet.y < -DOOR_FEET) return false;
+/** The last step through a side, in world coordinates. Use requested motion even
+ * when the wall has stopped the body. Ignore shallow glances and corner grazes. */
+export function entryDirection(feet: Point, size: Point, requested: Point): { x: number; z: number } | undefined {
+  if (Math.abs(feet.y) > DOOR_FEET) return;
   const x = Math.abs(feet.x) - size.x / 2;
   const z = Math.abs(feet.z) - size.z / 2;
-  const reach = radius + DOOR_REACH;
-  return (x >= 0 && x <= reach && z <= 0 && Math.sign(feet.x) * requested.x < -0.05)
-    || (z >= 0 && z <= reach && x <= 0 && Math.sign(feet.z) * requested.z < -0.05);
+  const inward = Math.max(0.05, 0.4 * Math.hypot(requested.x, requested.z));
+  if (x >= 0 && x <= DOORSTEP_M && z <= 0 && Math.sign(feet.x) * requested.x < -inward) {
+    return { x: -Math.sign(feet.x), z: 0 };
+  }
+  if (z >= 0 && z <= DOORSTEP_M && x <= 0 && Math.sign(feet.z) * requested.z < -inward) {
+    return { x: 0, z: -Math.sign(feet.z) };
+  }
 }
 
 /** Where somebody stands and which way they face, in the block's frame: `yaw` to the left of -Z. */

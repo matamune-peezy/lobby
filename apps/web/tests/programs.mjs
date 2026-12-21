@@ -990,7 +990,7 @@ async function closed() {
   await tell('visit', 'incompatible');
   await says('with a host of another version', 'This block is closed: this page or the block is out of date. Try to load the page again');
   await tell('visit');
-  await says('before the host has said a word', 'This block is loading: waiting for its host');
+  await says('before the host has said a word', 'This block is loading');
   // Half of its bytes arrive, and then nothing for a while.
   const files = { ...PROGRAMS.both(0.5), 'more.js': '//' };
   files['more.js'] = files['more.js'].padEnd(files['main.js'].length, '/');

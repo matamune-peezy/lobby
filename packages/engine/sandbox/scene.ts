@@ -76,6 +76,8 @@ export interface InteriorScene {
    * picture that a program sends again and again with no rest between (LAST_STEPS_REST).
    */
   readonly warm: boolean;
+  /** Fraction of known material layouts and avatar parts admitted to the main picture. */
+  readonly warmProgress: number;
   /**
    * Once for each frame of the page while the visitor is not inside: does one unit of getting ready
    * and draws everything admitted so far into a tiny target, so that stepping in does not stall.
@@ -719,6 +721,7 @@ export function createInteriorScene(
   let counting = false;
   let spent = 0;
   let held = 0;
+  let warmProgress = 0;
   let entered = false;
   /** The drawn parts of the spare person, each with the kinds of picture it is admitted to. They are in warm pictures only. */
   const spares = new Map<THREE.Object3D, number>();
@@ -1002,7 +1005,18 @@ export function createInteriorScene(
     const lastSteps = (due || !others) && buildOutput();
     const { found, uses, shape } = tree();
     held = 0;
-    for (const on of uses.values()) held += on.size;
+    // Use the tree already gathered for this frame. New layouts may still arrive
+    // and a changed light can restart the pass, so this is a snapshot.
+    let admitted = 0;
+    for (const [material, on] of uses) {
+      held += on.size;
+      const kinds = shown.get(material);
+      if (counting && kinds) for (const layout of on.keys()) admitted += (kinds.get(layout) ?? 0) & MAIN;
+    }
+    if (counting) {
+      for (const kinds of spares.values()) admitted += kinds & MAIN;
+      warmProgress = admitted / Math.max(1, held + spares.size);
+    }
     if (rebuilt) {
       rebuilt = false;
       hideAll(uses);
@@ -1268,6 +1282,10 @@ export function createInteriorScene(
           }
         }
       }
+    },
+
+    get warmProgress() {
+      return warmProgress;
     },
 
     get warm() {

@@ -327,7 +327,9 @@
  * ENTRY AND EXIT
  *
  * Visitors can enter from any side at ground level. No exterior door is required.
- * With open walls (the default), people can also walk out through any side and fly through the roof.
+ * Walking toward a side within its one-metre glow commits the visitor to entry while the inside
+ * loads. The page handles this transition. With open walls (the default), keep the approach clear
+ * of solid objects. People can walk out through any side and fly through the roof.
  * For an enclosed room, set a place inside for visitors to arrive in `init`, for example
  *
  *     world.set({ walls: 'solid', spawn: [0, 6, -2], yaw: 0 });

@@ -5,14 +5,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './resolve-ts.mjs';
 
-const { DOOR_REACH, DOOR_STEP, pressingWall, nearestDoor, outsideDoor, outsideNearest } = await import('../extras/block/Doors.ts');
+const { DOOR_STEP, entryDirection, nearestDoor, outsideDoor, outsideNearest } = await import('../extras/block/Doors.ts');
 const wire = await import('../sandbox/wire.ts');
 const ops = await import('../sandbox/ops.ts');
 const { runGate } = await import('../sandbox/checks.ts');
 const { readDoors } = await import('../sandbox/control.ts');
 
 const SIZE = { x: 10, y: 6, z: 8 };
-const RADIUS = 0.3;
 const door = (face, at, width = 2) => ({ face, at, width, height: 2.4, arrive: [0, 0, 0], yaw: 0 });
 const DOORS = [door(0, 1), door(1, -2), door(2, 3), door(3, 0, 1)];
 const feet = (x, z, y = 0) => ({ x, y, z });
@@ -25,10 +24,10 @@ test('whoever leaves by a door stands a step in front of it, facing away from th
   spot(outsideDoor(DOORS[1], SIZE), { x: -5 - DOOR_STEP, z: -2, yaw: Math.PI / 2 });
   spot(outsideDoor(DOORS[2], SIZE), { x: 3, z: 4 + DOOR_STEP, yaw: Math.PI });
   spot(outsideDoor(DOORS[3], SIZE), { x: 0, z: -4 - DOOR_STEP, yaw: 0 });
-  // And is not taken straight back in: farther from the wall than whoever walks into a door is.
+  // Leave a full step of room on the street.
   for (const one of DOORS) {
     const { x, z } = outsideDoor(one, SIZE);
-    assert.ok(Math.max(Math.abs(x) - SIZE.x / 2, Math.abs(z) - SIZE.z / 2) > RADIUS + DOOR_REACH);
+    assert.ok(Math.max(Math.abs(x) - SIZE.x / 2, Math.abs(z) - SIZE.z / 2) >= DOOR_STEP);
   }
 });
 
@@ -126,12 +125,12 @@ test('a program names its doors and asks its visitor to leave by one, and what i
 
 test('entry needs inward movement at a wall on the ground', () => {
   const here = feet(5.3, 2);
-  assert.ok(pressingWall(here, SIZE, feet(-1, 0), RADIUS));
-  for (const direction of [feet(0, 0), feet(0, 1), feet(1, 0)]) {
-    assert.ok(!pressingWall(here, SIZE, direction, RADIUS));
+  assert.deepEqual(entryDirection(feet(6, 2), SIZE, feet(-1, 0)), { x: -1, z: 0 });
+  for (const direction of [feet(0, 0), feet(0, 1), feet(-0.1, 1), feet(1, 0)]) {
+    assert.ok(!entryDirection(here, SIZE, direction));
   }
-  for (const position of [feet(5.3, 2, 1), feet(5.3, 4.1), feet(5.8, 0), feet(4.9, 0)]) {
-    assert.ok(!pressingWall(position, SIZE, feet(-1, 0), RADIUS));
+  for (const position of [feet(5.3, 2, 1), feet(5.3, 4.1), feet(6.01, 0), feet(4.9, 0)]) {
+    assert.ok(!entryDirection(position, SIZE, feet(-1, 0)));
   }
   spot(outsideNearest(here, SIZE), { x: 6, z: 2, yaw: -Math.PI / 2 });
 });

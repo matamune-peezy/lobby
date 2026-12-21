@@ -124,7 +124,7 @@
 //             machine's owner and not in git: without the folder the case is not run, and says so.
 //   wall      Nobody is in a block before its inside is ready (runtime/programs/door, served by real
 //             hosts). Somebody runs at a block whose inside takes three seconds: the wall stops them, the page
-//             says that the block is loading, they slide along it, and with the key still down they are inside
+//             dissolves the street, movement is locked, and with the key still down they are inside
 //             as soon as it is ready. In no frame did they stand in the box before. The program is then edited
 //             to one that fails: it fails around them, they are not moved, walk out, are not let in again and
 //             are told why, until it is edited to one that works. When that one is edited while they are
@@ -132,7 +132,7 @@
 //             place and somebody in it is closed and says that it is full, and lets the next one in once the
 //             first has gone. The sample, which has no inside, is open, and so is everything with
 //             `?safemode`. With WebGL 2 there is no inside.
-//   spawn     A solid room with one arrival point. Releasing forward cancels the transition. Pressing again
+//   spawn     A solid room with one arrival point. Releasing forward keeps the transition going and
 //             takes the visitor to the spawn facing as requested.
 //   enclosed  A block whose walls are solid (the tower, packages/engine/tests/blocks/tower, served by a real host).
 //             Pressing into the wall beside a door takes them to the nearest arrival,
@@ -2831,17 +2831,19 @@ async function wall(browser, node) {
   await page.evaluate(watchWall);
   await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
-  const pressed = await stopped(page, 'This block is loading');
+  const pressed = await stopped(page, '');
+  check(!pressed.says, 'the transition showed loading text');
   check(Math.abs(pressed.x - 2) < 3e-3, `the wall moved the person aside: ${JSON.stringify(pressed)}`);
   await page.keyboard.up('ShiftLeft');
   await page.keyboard.down('KeyD');
-  await until(page, 'the person does not slide along the wall', (x) => window.mv.world.rig.position.x - [...window.mv.entities.blocks.values()][0].min.x > x, pressed.x + 2);
+  await page.waitForTimeout(300);
+  check(Math.abs((await stands(page)).x - pressed.x) < 3e-3, 'the visitor slid away during entry');
   await page.keyboard.up('KeyD');
-  await until(page, 'pressing into a loading wall did not start the transition', () => window.mv.interiors.waitingAtWall);
+  await until(page, 'pressing into a loading wall did not start the transition', () => window.mv.interiors.entering);
   await holds(page, 300, 'the block was still loading');
   if (shots) await page.screenshot({ path: join(shots, 'wall-transition.png') });
   await entered(page, 'the wall did not open by itself');
-  check(!await page.evaluate(() => window.mv.interiors.waitingAtWall), 'the transition stayed on inside');
+  check(!await page.evaluate(() => window.mv.interiors.entering), 'the transition stayed on inside');
   await page.keyboard.up('KeyW');
   const first = await page.evaluate(() => window.walked);
   check(first.early === 0, `the person was in the box in ${first.early} of ${first.frames} frames before its inside was ready`);
@@ -2906,7 +2908,7 @@ async function wall(browser, node) {
   await standBefore(dan.page, 4);
   await walkIn(dan.page, 1);
   for (const one of [{ errors }, ann, bob, cat, dan]) check(one.errors.length === 0, `the page threw: ${one.errors.join('; ')}`);
-  return `stopped at 21.6 m/s, slid, let in with the key down, and in the box in none of ${first.frames} and ${second.frames} frames before its inside was ready; said: ${[...new Set(first.says)].filter(Boolean).join(' | ')}; failed around the visitor and walked out of; a new version came up around them; full until a place was given up; open without an inside and with safemode`;
+  return `stopped at 21.6 m/s, locked in, let in with the key down, and in the box in none of ${first.frames} and ${second.frames} frames before its inside was ready; said: ${[...new Set(first.says)].filter(Boolean).join(' | ')}; failed around the visitor and walked out of; a new version came up around them; full until a place was given up; open without an inside and with safemode`;
 }
 
 async function spawnPoint(browser, node) {
@@ -2922,12 +2924,14 @@ async function spawnPoint(browser, node) {
   await shot(page, 'dissolve-out');
   await page.waitForFunction(() => window.mv.engine.entry.progress === 1);
   await shot(page, 'dissolve-hold');
+  const partial = await page.evaluate(() => window.mv.engine.entry.filled);
+  check(partial > 0 && partial < 1, `expected partial progress while loading, got ${partial}`);
   await page.keyboard.up('KeyW');
-  await page.waitForFunction(() => window.mv.engine.entry.progress === 0);
-  await page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'ready', null, { timeout: WAIT_MS });
-  await page.keyboard.down('KeyW');
-  await page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'entered');
-  await page.keyboard.up('KeyW');
+  await page.keyboard.down('KeyS');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'entered', null, { timeout: WAIT_MS });
+  await page.keyboard.up('KeyS');
+  check(await page.evaluate(() => window.mv.engine.entry.filled === 1), 'progress did not finish on arrival');
   const got = await page.evaluate(() => {
     const [block] = window.mv.entities.blocks.values();
     const { x, z } = window.mv.world.rig.position;
@@ -2936,9 +2940,10 @@ async function spawnPoint(browser, node) {
   await page.waitForFunction(() => window.mv.engine.entry.progress < 0.75);
   await shot(page, 'dissolve-in');
   await page.waitForFunction(() => window.mv.engine.entry.progress === 0);
+  check(await page.evaluate(() => window.mv.engine.entry.filled === 0), 'progress survived the reveal');
   check(got[0] > 5 && got[0] <= 6.01 && Math.abs(got[1] - 5) < 0.01 && Math.abs(got[2] - Math.PI / 2) < 0.01, `unexpected spawn ${got}`);
   check(errors.length === 0, `the page threw: ${errors.join('; ')}`);
-  return 'released forward, waited at the wall, then pressed again and arrived at the spawn facing as requested';
+  return 'released forward, held back, pressed Escape and arrived at the spawn facing as requested';
 }
 
 /** A block whose walls are solid is entered beside a door and left by its lift or the tablet. */

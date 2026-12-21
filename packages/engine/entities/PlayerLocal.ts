@@ -215,10 +215,11 @@ export class PlayerLocal extends Entity {
     this.#outside = street ? this.#outside + delta : 0;
     this.#speeds = street ? streetSpeeds(this.#outside) : INSIDE;
     const free = this.#control.active;
-    this.face(body.yaw - controls.lookX, body.pitch - controls.lookY);
-    if (this.#moves() && input.lift > 0 && !this.#stepped) this.#jumped = true;
+    const entering = this.#entering();
+    if (!entering) this.face(body.yaw - controls.lookX, body.pitch - controls.lookY);
+    if (!entering && this.#moves() && input.lift > 0 && !this.#stepped) this.#jumped = true;
     this.#stepped = false;
-    if (free) {
+    if (free && !entering) {
       if (controls.viewPressed) this.distance = this.distance < 1 ? CAMERA_DISTANCE : 0;
       this.distance = THREE.MathUtils.clamp(this.distance + controls.zoom, 0, MAX_DISTANCE);
       this.#showView();
@@ -230,13 +231,19 @@ export class PlayerLocal extends Entity {
     controls.viewPressed = controls.flightPressed = false;
     // The eye is part of the pose that is sent. Lowering it also bends the knees of the avatar that others
     // draw, with no extra message.
-    const crouching = free && input.crouch && !body.flying;
+    const crouching = free && !entering && input.crouch && !body.flying;
     eye.position.y = THREE.MathUtils.damp(eye.position.y, EYE_HEIGHT + (crouching ? -CROUCH_DEPTH : street ? HOVER_HEIGHT : 0), 12, delta);
     eye.rotation.set(body.pitch, 0, 0);
   }
 
   postUpdate(delta: number): void {
     this.#updateCamera(delta);
+  }
+
+  /** Keep the controls locked until the inside has been revealed. */
+  #entering(): boolean {
+    const { interiors, entry } = this.world;
+    return !!interiors.entering || (!!interiors.drawn && entry?.progress > 0);
   }
 
   /** Whether the person moves their body as they ask: while the camera is theirs, or while the tablet owns it, as gravity and contacts still apply then. */
@@ -256,7 +263,15 @@ export class PlayerLocal extends Entity {
     const jump = this.#jumped && !body.flying && input.lift <= 0;
     this.#jumped = false;
     this.#stepped = true;
-    body.step(delta, jump ? { ...input, lift: 1 } : input, this.#speeds);
+    if (this.#entering()) {
+      // Keep physics in charge of walls and floors throughout the transition.
+      const step = this.world.interiors.entryStep;
+      const cos = Math.cos(body.yaw), sin = Math.sin(body.yaw);
+      const x = step ? step.x * cos - step.z * sin : 0;
+      const z = step ? step.x * sin + step.z * cos : 0;
+      // A brisk step lets the body coast clear of the threshold as the room appears.
+      body.step(delta, { x, z, lift: 0, boost: 0.5, crouch: false }, INSIDE);
+    } else body.step(delta, jump ? { ...input, lift: 1 } : input, this.#speeds);
   }
 
   /**

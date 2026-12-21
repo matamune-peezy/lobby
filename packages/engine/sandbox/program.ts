@@ -1004,6 +1004,7 @@ export function sandboxedProgram(start: ProgramStart, options: ProgramOptions): 
           fresh = false;
           try {
             scene.warmStep(from);
+            if (built && !ready) page.onWarm?.(scene.warmProgress);
           } catch (error) {
             fail(error instanceof Error ? error : new Error(String(error)));
             return;

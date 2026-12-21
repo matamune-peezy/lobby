@@ -448,7 +448,8 @@ export class ClientPrograms extends System {
 
   /** How far the visitor is from the door of this block, or undefined if they are not at it (AT THE DOOR, at the top of this file). */
   #atDoor(block: BlockInfo | undefined): number | undefined {
-    if (!block || (this.world.interiors.drawn && this.world.interiors.drawn !== block.host)) return undefined;
+    const target = this.world.interiors.drawn ?? this.world.interiors.entering;
+    if (!block || (target && target !== block.host)) return undefined;
     const { player } = this.world.entities;
     return atDoor(block, this.world.graphics.rig.position, player.body.velocity);
   }
@@ -558,7 +559,7 @@ export class ClientPrograms extends System {
     if (network.saysEmpty(host)) return null;
     const known = content.list().find((one) => one.host === host);
     if (known?.refused !== undefined) return { loading: false, reason: 'This block is closed: its content was refused' };
-    if (!known) return { loading: true, reason: `This block is loading${visit === 'visiting' ? ': waiting for its host' : ''}` };
+    if (!known) return { loading: true, reason: 'This block is loading' };
     const held = this.world.entities.programs.get(host);
     if (!held?.version) {
       const { bytes, bytesTotal } = known.progress;

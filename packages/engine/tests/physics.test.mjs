@@ -11,7 +11,7 @@ import { IDLE, STAGE, at, physicsWorld } from './physics-world.mjs';
 const { Layers } = await import('../systems/ClientPhysics.ts');
 const { decomposeAffine, MeshCache } = await import('../extras/physics/cooking.ts');
 const { loadPhysX } = await import('../extras/physics/loadPhysX.ts');
-const { pressingWall } = await import('../extras/block/Doors.ts');
+const { entryDirection } = await import('../extras/block/Doors.ts');
 
 const way = (x, y, z) => at(x, y, z).normalize();
 /** How far PhysX's single floats and the thin sides of a box leave a distance from the one worked out, in metres. */
@@ -169,7 +169,7 @@ test('the walls and roof of a block whose walls are solid stop whoever is in it,
 test('pressing into any solid wall counts even after contact stops the body, and never from inside', async () => {
   const walled = block(false, { enclosed: true });
   const { body, tick } = await among(walled);
-  const pressing = () => pressingWall({ x: body.position.x - 13, y: body.position.y, z: body.position.z - 24 }, walled.size, body.requested, body.geometry.radius);
+  const pressing = () => entryDirection({ x: body.position.x - 13, y: body.position.y, z: body.position.z - 24 }, walled.size, body.requested);
   const walk = (from, yaw) => {
     body.reset(from);
     body.yaw = yaw;
