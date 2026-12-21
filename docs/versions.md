@@ -30,6 +30,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-20 | 1.48 | 4 | 1 | 2 | Fixed diagonal bands in film grain inside blocks. No block, node or host update is needed. |
 | 2026-12-21 | 1.49 | 4 | 1 | 2 | Walking into a block’s glow starts entry and shows loading progress. Blocks can request reviewed EIP-712 signatures and optional Hyperliquid builder fees. |
 | 2026-12-21 | 1.491 | 4 | 1 | 2 | Visitors at street level can enter blocks with flight enabled. The automatic step stays level even when looking up or down. No block, node or host update is needed. |
+| 2026-12-21 | 1.492 | 4 | 1 | 2 | Entering a block now times out after ten seconds without new bytes from that host. Slow downloads show a cyan progress ring and percentage, or text with reduced motion. No block, node or host update is needed. |
 
 ### Typed signatures in 1.49 (API 2)
 
