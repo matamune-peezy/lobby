@@ -216,6 +216,9 @@ async function pair(node, relayed) {
   check(await backend.jsonValue() === 'webgpu', 'without WebGPU no inside is drawn, and nothing of this can be shown');
   const met = ({ me, bodies, ghosts }) => me > 0 && Object.keys(bodies).length === 1 && ghosts === 0;
   const [{ me: a }, { me: b }] = await Promise.all([ann, bob].map((one) => one.until('is not in the yard with the other', met, null, 2 * WAIT_MS)));
+  // A coordinate link can draw the yard before the loading screen releases the keyboard.
+  await Promise.all([ann, bob].map(({ page }) =>
+    page.waitForFunction(() => !document.body.classList.contains('loading'), null, { timeout: WAIT_MS })));
   ann.id = a; bob.id = b;
   return { host, ann, bob };
 }
