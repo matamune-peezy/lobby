@@ -33,7 +33,7 @@
 // for each interior that is never above 1, and only between `enter` and `leave`.
 
 import * as THREE from 'three/webgpu';
-import { float, hash, length, mix, pass, reflector, screenUV, smoothstep, texture, toneMapping, uniform, vec3, vec4, workingToColorSpace } from 'three/tsl';
+import { float, hash, length, mix, pass, reflector, screenCoordinate, screenSize, screenUV, smoothstep, texture, toneMapping, uniform, vec3, vec4, workingToColorSpace } from 'three/tsl';
 import { bloom as bloomOf } from 'three/addons/tsl/display/BloomNode.js';
 import { FOG, WORLD_NUMBERS } from './wire';
 import type { Item, ReportKind, Tone } from './wire';
@@ -362,7 +362,7 @@ export function createInteriorScene(
   const overlayOn = uniform(0);
   const vignette = uniform(0);
   const grain = uniform(0);
-  const clock = uniform(0);
+  const grainSeed = uniform(0, 'uint');
   /** The seconds between this picture of the interior and the one before (op `deltaTime`), and when that one was drawn. */
   const delta = uniform(0);
   let lastPicture: number | null = null;
@@ -456,7 +456,10 @@ export function createInteriorScene(
       }
     }
     const edge = smoothstep(1.05, 0.35, length(screenUV.sub(0.5)).mul(1.25));
-    const speckle = hash(screenUV.x.mul(1913.7).add(screenUV.y.mul(7919.3)).add(clock.mul(60))).sub(0.5).mul(grain);
+    // hash takes an integer. A weighted sum of UVs rounds whole diagonals to the same seed.
+    // Index physical pixels in the current target, keeping the arithmetic unsigned throughout.
+    const pixel = screenCoordinate.y.toUint().mul(screenSize.x.toUint()).add(screenCoordinate.x.toUint());
+    const speckle = hash(pixel.add(grainSeed)).sub(0.5).mul(grain);
     const finished = vec3(graded).mul(mix(float(1), edge, vignette)).add(speckle);
     const shown = vec3(workingToColorSpace(toneMapping(TONES[world.tone], exposure, vec4(finished, 1)), THREE.SRGBColorSpace));
     const over = overlayMap.mul(overlayOn);
@@ -1316,7 +1319,8 @@ export function createInteriorScene(
       buildOutput();
       if (pending.length > 0) admit(tree().uses, true);
       const now = performance.now();
-      clock.value = (now / 1000) % 1000;
+      // Move by a large odd stride so the grain doesn't slide across the screen between frames.
+      grainSeed.value = (grainSeed.value + 0x9e3779b9) >>> 0;
       // The first picture after stepping in has no picture before it; a long wait (a tab in the
       // background) counts as a quarter of a second, so that steps that move things by it do not leap.
       delta.value = lastPicture === null ? 0 : Math.min(0.25, Math.max(0, (now - lastPicture) / 1000));

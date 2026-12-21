@@ -58,6 +58,7 @@
 //             world's numbers takes those the program knows out and brings them back while they are there,
 //             and leaves whom it does not know. Nothing of them is left on the graphics card when the
 //             interior is gone.
+//   grain     on a flat background, grain varies across diagonals and from picture to picture.
 //   depth     the distance and the place a table reads of the scene are the right ones, in the final colour
 //             and on a clear surface, with contact shadows and smooth edges and without. A contact shadow
 //             lies beside what stands before a wall and not on the open wall. Switching them on and off builds
@@ -416,6 +417,35 @@ export function frame() {}
     // As the page gives an interior up: whoever is in it is taken out first, or a tick later.
     const [drawn, after] = await room.evaluate(() => { const full = window.t.holds(); window.t.hold(null); window.t.leave(); window.t.dispose(); window.t.removePeople(); window.t.freeSpare(); return [full, window.t.holds()]; });
     check(`people: ${avatar}: nothing of them stays on the graphics card`, drawn.textures > bare.textures && after.textures === bare.textures && after.programs === bare.programs, `textures: ${bare.textures} at first, ${drawn.textures} with somebody there, ${after.textures} when the interior was freed; programs: ${bare.programs}, ${drawn.programs}, ${after.programs}`);
+    await room.close();
+  }
+
+  // ---------- film grain on an empty scene ----------
+  {
+    const room = await open('mode=runtime&count=0&lights=0');
+    const [plain, first, second] = (await room.evaluate(async () => {
+      const t = window.t;
+      const set = (grain) => t.world({ tone: 'none', background: [0.08, 0.1, 0.23], fog: null, env: 0, post: null, num: { grain, vignette: 0, shadows: 0 } });
+      set(0);
+      await t.warm();
+      t.enter();
+      const off = await t.shot('front');
+      set(0.02);
+      const frames = [off, await t.shot('front'), await t.shot('front')];
+      t.leave();
+      return frames;
+    })).map(bytes);
+    // At 640 × 360 the old UV seed repeated 22 pixels to the left and three rows down.
+    let diagonal = 0, temporal = 0, samples = 0;
+    for (let y = 0; y < HEIGHT - 3; y++) for (let x = 22; x < WIDTH; x++) {
+      const i = 4 * (y * WIDTH + x);
+      if (first[i] === first[i + 4 * (3 * WIDTH - 22)]) diagonal++;
+      if (first[i] === second[i]) temporal++;
+      samples++;
+    }
+    check('grain: zero leaves the background flat', plain.every((v, i) => v === plain[i % 4]));
+    check('grain: pixels vary across diagonals and frames', Math.max(diagonal, temporal) < samples * 0.25,
+      `identical red channel: ${(100 * diagonal / samples).toFixed(1)}% diagonal, ${(100 * temporal / samples).toFixed(1)}% between frames`);
     await room.close();
   }
 
