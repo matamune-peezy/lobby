@@ -28,12 +28,13 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-20 | 1.46 | 4 | 1 | 2 | Players can preview and wear humanoid or quadruped avatars up to 5,000 triangles and 900 packed bytes. Older viewers may show a ghost. No node or host update is needed. |
 | 2026-12-20 | 1.47 | 4 | 1 | 2 | Coordinate links into a block keep the loading screen up until the first interior frame, preserving position and heading. The extra wait is capped at 10 seconds. |
 | 2026-12-20 | 1.48 | 4 | 1 | 2 | Fixed diagonal bands in film grain inside blocks. No block, node or host update is needed. |
+| 2026-12-21 | 1.49 | 4 | 1 | 2 | Walking into a block’s glow starts entry and shows loading progress. Blocks can request reviewed EIP-712 signatures and optional Hyperliquid builder fees. |
 
-### Typed signatures (unreleased, API 2)
+### Typed signatures in 1.49 (API 2)
 
 Existing blocks need no changes. Check `mv.wallet?.signTypedData` before offering EIP-712 signing on older pages. Each signature needs a separate press and review. The visitor's copy receives the signature. Anyone who saves it may be able to use it after the visit.
 
-### Unreleased Hyperliquid builder fees (API 2)
+### Hyperliquid builder fees in 1.49 (API 2)
 
 Existing orders are unchanged. Check for `mv.hyperliquid?.approveBuilderFee` before offering the optional `PerpOrder.builder` field. A separate main-wallet signature sets a persistent maximum per builder across apps. Each order that includes a builder still needs its own review.
 
