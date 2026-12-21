@@ -27,6 +27,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-20 | 1.45 | 4 | 1 | 2 | Removed the timed first-visit banner. Settings still explains IP address visibility near standalone hosts and Discord arrival and departure alerts. |
 | 2026-12-20 | 1.46 | 4 | 1 | 2 | Players can preview and wear humanoid or quadruped avatars up to 5,000 triangles and 900 packed bytes. Older viewers may show a ghost. No node or host update is needed. |
 | 2026-12-20 | 1.47 | 4 | 1 | 2 | Coordinate links into a block keep the loading screen up until the first interior frame, preserving position and heading. The extra wait is capped at 10 seconds. |
+| 2026-12-20 | 1.48 | 4 | 1 | 2 | Fixed diagonal bands in film grain inside blocks. No block, node or host update is needed. |
 
 ### Hyperliquid in 1.44 (API 2)
 
