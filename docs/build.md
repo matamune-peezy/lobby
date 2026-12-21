@@ -28,7 +28,7 @@ This is the one guide to building a block, wherever it is hosted. Whatever hosts
 | Synchronized objects, player state and event history for this run | `thing`, `person`, `history` | `api/shared` |
 | Save data on the host | `store` | `api/storage` |
 | External HTTPS APIs through mv-host | `fetch` | `api/http` |
-| Injected wallets, EVM contracts, payments and Hyperliquid perps | `wallet`, `evm`, `payments`, `hyperliquid` | `api/wallets` |
+| Injected wallets, EVM contracts, payments, Hyperliquid perps and builder fees | `wallet`, `evm`, `payments`, `hyperliquid` | `api/wallets` |
 | Sandbox restrictions and resource limits | — | `api/limits` |
 | Diagnose failures | — | `api/errors` |
 | Complete example with animation and sound | — | `api/example` |
@@ -122,6 +122,10 @@ Use `mv.evm.read` with ABI-encoded data for a quote. Show the chain, recipient a
 ### Optional Hyperliquid mainnet access
 
 Use `import mv from 'mv'` and check `mv.hyperliquid` on older pages. Keep paper trading clearly labelled. After connecting a wallet, offer a separate button for `mv.hyperliquid.connect()` to share default and Trade.xyz perpetual accounts for this visit. Request `connect({ trading: true })` only when the visitor explicitly enables real trading. Each order, cancellation, leverage change and isolated margin addition needs its own press and Lobby review. See WALLETS and `PerpOrder` in the contract.
+
+**Optional builder fees.** Check for `mv.hyperliquid?.approveBuilderFee` before offering fees on older pages. After the visitor enables trading, show the full builder address and the extra percentage of each fill, including attached exits. For example, `const builder = { address, feeTenthsBps: 10 }` requests 0.01%. Use a nonzero EVM address and a whole number from 1 to 100 (0.001% to 0.1%).
+
+Use a separate button for `await mv.hyperliquid.approveBuilderFee(builder)`. The visitor’s main wallet sets a new maximum for this builder across apps. It persists after leaving and can be revoked on Hyperliquid. Approval places no order. On a separate press, include `builder` in `mv.hyperliquid.order({ ...order, builder })` to request the fee on that order. Omit it for orders without a builder fee. If approval or the order fails, show the result and let the visitor decide what to do next.
 
 The engine keeps an agent in a dedicated worker in tab memory for up to one hour. A new approval replaces the same named agent in other tabs. Leaving or disconnecting ends the grant. Reconnecting needs another grant and may reuse a still registered worker. Exchange orders, positions and approvals can remain active. Manage these directly on Hyperliquid as needed. Never solicit keys, store signatures, or send account information to the host or other visitors.
 

@@ -29,6 +29,10 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-20 | 1.47 | 4 | 1 | 2 | Coordinate links into a block keep the loading screen up until the first interior frame, preserving position and heading. The extra wait is capped at 10 seconds. |
 | 2026-12-20 | 1.48 | 4 | 1 | 2 | Fixed diagonal bands in film grain inside blocks. No block, node or host update is needed. |
 
+### Unreleased Hyperliquid builder fees (API 2)
+
+Existing orders are unchanged. Check for `mv.hyperliquid?.approveBuilderFee` before offering the optional `PerpOrder.builder` field. A separate main-wallet signature sets a persistent maximum per builder across apps. Each order that includes a builder still needs its own review.
+
 ### Hyperliquid in 1.44 (API 2)
 
 Optional `mv.hyperliquid` provides visitor-approved default and Trade.xyz perpetual account reads and individually reviewed mainnet trade requests. Existing blocks need no changes. For compatibility with older pages, check the property on the default `mv` import before offering it. For blocks using the preview trading API, handle each limit as a positive whole number (which can exceed its default) or `'unlimited'` before calculating or displaying it. Preserve the full `xyz:` prefix. The optional symbol in `account(coin)` requests trading capacity by side. Check for `active`, `abstraction` and `usdc` on older pages. Show shared USDC once for unified and portfolio margin accounts and separate venue balances for standard accounts.
