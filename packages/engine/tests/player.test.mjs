@@ -64,6 +64,7 @@ async function page(blocks = []) {
       renderer: { domElement: canvas, shadowMap: {}, getPixelRatio: () => 1, getRenderTarget: () => null, getClearColor: (color) => color, getClearAlpha: () => 1 },
     },
     network: { on() {}, setPose(pose) { world.pose = pose.slice(); } },
+    content: { list: () => [] },
     programs: { loading: ({ loading }) => !!loading, closed: ({ closed }) => (closed ? 'It is closed' : null), knows: () => false },
   };
   world.physics = new ClientPhysics(world);
@@ -985,6 +986,56 @@ test('backing out, strafing, jumping, flight and Escape cannot interrupt the app
   down('KeyS');
   run(0.7);
   assert.equal(world.interiors.drawn, undefined);
+});
+
+test('new bytes extend entry even within one percent and leave time for preparation', async () => {
+  const box = { ...block(-4, -20, true), loading: true };
+  const { body, down, up, run, world, furnish } = await page([box]);
+  const files = { host: box.host, progress: { bytes: 0, bytesTotal: 10000 }, complete: false };
+  world.content.list = () => [files];
+  world.entry = { reducedMotion: true, progress: 0 };
+  let notice;
+  world.interiors.on('closed', text => { notice = text; });
+  body.reset(at(0, 0, -11.1));
+  down('KeyW');
+  run(0.2);
+  up('KeyW');
+  for (const bytes of [101, 102, 9999, 10000]) {
+    world.time += 9;
+    files.progress.bytes = bytes;
+    files.complete = bytes === 10000;
+    run(0.1);
+    assert.equal(world.interiors.entering, box.host);
+    assert.equal(world.interiors.entryDownload, bytes / files.progress.bytesTotal);
+    assert.equal(notice, files.complete ? 'Entering block…' : `Downloading block · ${Math.floor(bytes / 100)}%`);
+  }
+  world.time += 9;
+  run(0.1);
+  const inside = await furnish(box);
+  box.closed = false;
+  run(1);
+  assert.equal(inside.entered, 1);
+  assert.equal(world.interiors.entryDownload, undefined);
+});
+
+test('10 seconds without new bytes from the chosen block ends entry', async () => {
+  const box = { ...block(-4, -20, true), loading: true };
+  const { body, down, run, world } = await page([box]);
+  const progress = { bytes: 0, bytesTotal: 100 };
+  world.content.list = () => [{ host: 'other', progress: { bytes: world.time, bytesTotal: 100 } }, { host: box.host, progress }];
+  body.reset(at(0, 0, -11.1));
+  down('KeyW');
+  run(0.2);
+  world.time += 8;
+  progress.bytes = 42;
+  run(0.1);
+  world.time += 9;
+  run(0.1);
+  assert.equal(world.interiors.entering, box.host);
+  world.time += 1;
+  run(0.1);
+  assert.equal(world.interiors.entering, undefined);
+  assert.equal(world.interiors.entryDownload, undefined);
 });
 
 for (const cancel of ['timeout', 'refused', 'gone']) {

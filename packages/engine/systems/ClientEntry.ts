@@ -1,14 +1,24 @@
 // Dissolve the street on an inward step into the aura. Reveal the inside
 // when ready, or the street again if entry fails.
 import { NodeMaterial, QuadMesh } from 'three/webgpu';
-import { Fn, floor, max, min, screenSize, screenUV, sin, smoothstep, time, uniform, vec3, vec4 } from 'three/tsl';
+import { Fn, abs, atan, float, floor, fract, max, min, screenSize, screenUV, sin, smoothstep, time, uint, uniform, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
 import { cellLight, cellSeed } from '../extras/world/fog';
 import { HORIZON } from '../extras/world/sky';
 import { System } from './System';
 
+// Three pixels across, one mask per row. The percent sign is five across.
+const DIGITS = [
+  [7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1],
+  [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 2, 2, 2], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7],
+];
+const PERCENT = [17, 2, 4, 8, 17];
+
 export class ClientEntry extends System {
   readonly #amount = uniform(0);
   readonly #filled = uniform(0);
+  readonly #ring = uniform(0);
+  readonly #percent = uniform(-1);
+  readonly #rows = uniformArray<'uint'>([0, 0, 0, 0, 0], 'uint');
   #host?: string;
   readonly #reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   #quad?: QuadMesh;
@@ -30,21 +40,37 @@ export class ClientEntry extends System {
   /** The sweep tracks completed work. Leave the last cell
    * for actual entry, including the GPU flush and physics preparation. */
   #completed(host: string): number {
-    const { interiors, content, entities } = this.world;
+    const { interiors, entities } = this.world;
     const state = interiors.state(host);
     if (state === 'ready') return 0.94;
     const warm = interiors.warmProgress(host);
     if (warm !== undefined) return 0.5 + 0.42 * warm;
     if (state === 'starting') return 0.4;
-    const files = content.list().find(one => one.host === host);
-    if (!files) return entities.blocks.get(host)?.visit === 'visiting' ? 0.06 : 0;
-    const { bytes, bytesTotal } = files.progress;
-    return 0.12 + 0.23 * (files.complete ? 1 : bytes / (bytesTotal || 1));
+    const download = interiors.entryDownload;
+    if (download === undefined) return entities.blocks.get(host)?.visit === 'visiting' ? 0.06 : 0;
+    return 0.12 + 0.23 * download;
   }
 
   /** How much of the grid has lit up, independent of how far the street has dissolved. */
   get filled(): number {
     return this.#filled.value;
+  }
+
+  /** Fade in only for downloads that outlast the dissolve. */
+  #download(fraction: number | undefined, delta: number): void {
+    const active = fraction !== undefined && fraction < 1 && this.progress === 1;
+    this.#ring.value = Math.min(1, Math.max(0, this.#ring.value + delta * (active ? 3 : -4)));
+    if (!this.#ring.value || fraction === undefined) return;
+    const percent = Math.floor(fraction * 100);
+    if (this.#percent.value === percent) return;
+    this.#percent.value = percent;
+    const digits = String(percent);
+    for (let y = 0; y < 5; y++) {
+      let bits = 0;
+      for (const digit of digits) bits = (bits << 4) | DIGITS[Number(digit)][y];
+      // Two blank columns before the sign. Bit zero is blank past the right edge.
+      this.#rows.array[y] = ((bits << 7) | PERCENT[y]) << 1;
+    }
   }
 
   #make(): QuadMesh {
@@ -77,7 +103,37 @@ export class ClientEntry extends System {
       const bright = smoothstep(0.2, 1, pulse).mul(0.92).add(0.08);
       const glow = vec3(0.035, 0.3, 0.42).mul(bright).mul(reached.add(front.mul(0.65)));
       const seam = strength.add(front.mul(visible).mul(pulse.mul(0.28).add(0.08)));
-      return vec4(sky.add(light.mul(seam)).add(glow.mul(visible)), cover);
+      const street = sky.add(light.mul(seam)).add(glow.mul(visible));
+
+      // One tick per downloaded percent, clockwise from noon. A wave of light
+      // follows the completed arc without advancing into the unfilled ticks.
+      const p = face.sub(0.5);
+      const r = p.length();
+      const tick = fract(atan(p.x, p.y.negate().add(0.00001)).div(2 * Math.PI).add(1)).mul(100);
+      const arc = floor(tick);
+      const lit = this.#percent.sub(arc).clamp(0, 1);
+      const wave = sin(arc.mul(4 * Math.PI / 100).sub(time.mul(3))).mul(0.5).add(0.5).pow(5);
+      const edge = abs(r.sub(3.1));
+      const tickWidth = abs(fract(tick).sub(0.5)).mul(0.195);
+      const aa = float(0.6).div(size);
+      const sdf = max(tickWidth.sub(0.064), edge.sub(0.1).sub(lit.mul(0.09)));
+      const marks = smoothstep(aa.negate(), aa, sdf).oneMinus();
+      const cyan = vec3(0.04, 0.76, 1);
+      const halo = smoothstep(0, 0.72, edge).oneMinus().pow(3).mul(0.18);
+      const ring = cyan.mul(marks.mul(0.09).add(marks.add(halo).mul(lit).mul(wave.mul(0.65).add(0.65))));
+
+      // Sample the percentage as little square cells cut from the same grid.
+      const half = this.#percent.lessThan(10).select(5, this.#percent.lessThan(100).select(7, 9));
+      const pixel = p.mul(4).add(vec2(half, 2.5));
+      const row = this.#rows.element(uint(pixel.y.clamp(0, 4)));
+      const bit = half.mul(2).sub(floor(pixel.x));
+      const ink = float(row.shiftRight(uint(bit.clamp(0, 31))).bitAnd(uint(1)));
+      const inset = abs(fract(pixel).sub(0.5));
+      const dot = smoothstep(0.37, 0.52, max(inset.x, inset.y)).oneMinus();
+      const digits = vec3(0.68, 0.96, 1).mul(ink).mul(dot).mul(abs(p.y).lessThan(0.625).select(1, 0));
+      const fade = visible.mul(this.#ring);
+      const shade = smoothstep(3.1, 4.5, r).oneMinus().mul(fade).mul(0.85);
+      return vec4(street.mul(shade.oneMinus()).add(ring.add(digits).mul(fade)), cover);
     })();
     return new QuadMesh(material);
   }
@@ -89,6 +145,7 @@ export class ClientEntry extends System {
     const cut = this.#cut;
     this.#cut = false;
     if (this.reducedMotion) {
+      this.#ring.value = 0;
       this.#host = undefined;
       this.#filled.value = 0;
       this.#amount.value = 0;
@@ -96,7 +153,9 @@ export class ClientEntry extends System {
     }
     const host = interiors.entering;
     const waiting = host !== undefined;
+    if (!waiting || this.#host !== host) this.#ring.value = 0;
     if (waiting) {
+      this.#download(interiors.entryDownload, delta);
       if (this.#host !== host) this.#filled.value = 0;
       this.#host = host;
       const target = this.#completed(host);

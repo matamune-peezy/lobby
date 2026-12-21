@@ -244,8 +244,8 @@ const LOWEST = PLAYER.height + JUMP_HEIGHT;
 /** A quick return can reuse the one finished scene until another takes its place. */
 const LINGER_SECONDS = 5;
 
-/** Bound the wait for an unreachable block and the walk into an obstructed doorway. */
-const ENTRY_WAIT_SECONDS = 10;
+/** Bound inactivity during entry and the walk into an obstructed doorway. */
+const ENTRY_IDLE_SECONDS = 10;
 const ENTRY_WALK_SECONDS = 0.8;
 
 /**
@@ -408,11 +408,23 @@ export class ClientInteriors extends System<InteriorsEvents> {
   #control!: ControlBinding;
 
   /** An inward step commits to just one block, even before its program arrives. */
-  #entry?: { block: BlockInfo; direction: { x: number; z: number }; since: number; openSince?: number };
+  #entry?: {
+    block: BlockInfo;
+    direction: { x: number; z: number };
+    lastProgress: number;
+    bytes: number;
+    download?: number;
+    openSince?: number;
+  };
   #blocked?: { block: BlockInfo; reason: string };
 
   get entering(): string | undefined {
     return this.#entry?.block.host;
+  }
+
+  /** Fraction of the download received, once the host has named its files. */
+  get entryDownload(): number | undefined {
+    return this.#entry?.download;
   }
 
   /** Undefined until the program has built the scene for the first picture. */
@@ -714,19 +726,30 @@ export class ClientInteriors extends System<InteriorsEvents> {
         const feet = { x: position.x - min.x - size.x / 2, y: position.y, z: position.z - min.z - size.z / 2 };
         const direction = entryDirection(feet, size, requested);
         if (!direction) continue;
-        this.#entry = { block, direction, since: time };
+        this.#entry = { block, direction, lastProgress: time, bytes: 0 };
         break;
       }
     }
     if (!this.#entry) return;
-    const { block, since } = this.#entry;
+    const entry = this.#entry;
+    const { block } = entry;
     const ready = this.state(block.host) === 'ready';
     const closed = programs.closed(block);
     if (closed ? !programs.loading(block) : !ready) {
       // Refused, empty, or an exterior with no interior.
       this.#entry = undefined;
     } else if (closed || !physics.cooked(block.host)) {
-      if (time - since >= ENTRY_WAIT_SECONDS) {
+      // A large download can spend many seconds on a single file or percentage.
+      // Only new bytes from this host extend the wait, including the last chunk
+      // so the interior gets a full interval to start.
+      const files = this.world.content.list().find(one => one.host === block.host);
+      const { bytes = 0, bytesTotal = 0 } = files?.progress ?? {};
+      if (bytes > entry.bytes) {
+        entry.bytes = bytes;
+        entry.lastProgress = time;
+      }
+      entry.download = files?.complete ? 1 : bytesTotal ? bytes / bytesTotal : undefined;
+      if (time - entry.lastProgress >= ENTRY_IDLE_SECONDS) {
         this.#blocked = { block, reason: 'Couldn’t enter this block. Step away and try again.' };
         this.#entry = undefined;
       }
@@ -745,7 +768,11 @@ export class ClientInteriors extends System<InteriorsEvents> {
   /** The dissolve covers loading. Keep failures visible on the street and
    * report changes to a program around a visitor already in its box. */
   #notice(near: BlockInfo[]): string {
-    if (this.#entry) return this.world.entry?.reducedMotion ? 'Entering block…' : '';
+    if (this.#entry) {
+      if (!this.world.entry?.reducedMotion) return '';
+      const fraction = this.entryDownload;
+      return fraction !== undefined && fraction < 1 ? `Downloading block · ${Math.floor(100 * fraction)}%` : 'Entering block…';
+    }
     for (const block of near) {
       if (this.#blocked?.block === block) return this.#blocked.reason;
       const why = this.world.programs.closed(block) ?? this.#uncooked(block);
