@@ -202,12 +202,16 @@ function draw(canvas: HTMLCanvasElement) {
       canvas.height = h;
     }
     gl.viewport(0, 0, w, h);
-    const view = world?.frame && world.graphics.view;
-    const { x, z } = world?.graphics.rig.position ?? start;
-    const focal = view ? view.projectionMatrix.elements[5] : 1 / Math.tan((innerWidth < innerHeight ? 44 : 35) * Math.PI / 180);
-    gl.uniform2f(lens, focal * innerHeight / innerWidth, focal);
-    gl.uniformMatrix4fv(camera, false, view ? view.matrixWorld.elements : initial);
-    gl.uniform2f(ground, x, z);
+    // Keep the last street view steady through the fade, even if the block
+    // takes the camera and moves it on its first frame.
+    if (!world?.interiors.drawn) {
+      const view = world?.frame && world.graphics.view;
+      const { x, z } = world?.graphics.rig.position ?? start;
+      const focal = view ? view.projectionMatrix.elements[5] : 1 / Math.tan((innerWidth < innerHeight ? 44 : 35) * Math.PI / 180);
+      gl.uniform2f(lens, focal * innerHeight / innerWidth, focal);
+      gl.uniformMatrix4fv(camera, false, view ? view.matrixWorld.elements : initial);
+      gl.uniform2f(ground, x, z);
+    }
 
     const now = performance.now();
     const dt = Math.min(.05, (now - last) / 1000);
@@ -321,6 +325,12 @@ void import('./main').then(module => {
   progress = world.arrival.progress;
   if (world.arrival.ready) return ready();
   world.arrival.on('progress', percent => { progress = percent; });
+  world.arrival.on('block', () => {
+    // Avoid flashing the label for a quick load or replacing the retry links.
+    setTimeout(() => {
+      if (!finished && readyAt === Infinity && !message.querySelector('a')) message.textContent = 'Entering block…';
+    }, 800);
+  });
   world.arrival.on('ready', ready);
 }).catch(error => {
   finish(true);

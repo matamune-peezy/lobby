@@ -10,6 +10,7 @@
 // Cases:
 //   avenues   Distant paint stays bright on both axes of the street, with gaps between the dashes.
 //   neighbourhood   Real previews are delayed while the player and the first frame are held.
+//   blockLink  A link into a slow block opens on the interior at the shared position and heading.
 //   arrival   The sky and floor can paint before the world arrives.
 //   tablet    Location, clipboard, settings, camera and phone rotation. A second finger presses the buttons
 //             while a thumb is on the stick.
@@ -3243,6 +3244,32 @@ async function neighbourhood(browser, node) {
   return 'a signed-in page held controls through delayed skyline delivery, then painted a nearby exterior without a visit';
 }
 
+async function blockLink(browser, node) {
+  startHostOf(node, resolve(here, 'runtime/programs/door'));
+  const { page, href, errors } = await openPage(browser, node, { reducedMotion: 'reduce' });
+  if (await page.evaluate(() => window.mv.world.backend !== 'webgpu')) return 'skipped without WebGPU';
+  // Make sure the claim is there before opening the link.
+  await page.waitForFunction(() => window.mv.entities.blocks.size === 1);
+  const link = new URL(href);
+  link.searchParams.set('at', '32,34,90');
+  await page.goto(link.href);
+  await page.waitForFunction(() => window.mv?.interiors.list()[0]?.state === 'starting', null, { timeout: WAIT_MS });
+  check(await page.evaluate(() => document.body.classList.contains('loading') && !window.mv.engine.arrival.ready),
+    'the street was revealed while the block was starting');
+  await page.evaluate(() => {
+    const { engine, interiors, world } = window.mv;
+    engine.arrival.on('ready', () => { window.insideAtHandoff = !!interiors.drawn && world.covered; });
+  });
+  await page.waitForFunction(() => document.getElementById('startup')?.textContent === 'Entering block…');
+  await page.waitForFunction(() => !document.body.classList.contains('loading'), null, { timeout: WAIT_MS });
+  check(await page.evaluate(() => {
+    const { player, world } = window.mv;
+    return window.insideAtHandoff && world.rig.position.x === 32 && world.rig.position.z === 34 && player.body.yaw === Math.PI / 2;
+  }), 'the first view was not inside at the shared coordinates');
+  check(!errors.length, errors.join('\n'));
+  return 'kept the street covered until the slow interior drew at the shared position and heading';
+}
+
 async function arrival(browser, node) {
   // Freeze the stars and the moving front so that the two skies and streets can be compared.
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
@@ -3598,7 +3625,7 @@ async function recovery(browser, node) {
   return 'safe mode and clear preserved position, node and identity';
 }
 
-const cases = { avenues, auras, skyline, neighbourhood, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, spawn: spawnPoint, enclosed, closed, start, address, world };
+const cases = { avenues, auras, skyline, neighbourhood, blockLink, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, spawn: spawnPoint, enclosed, closed, start, address, world };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {

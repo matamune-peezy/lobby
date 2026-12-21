@@ -5,25 +5,52 @@ import './resolve-ts.mjs';
 
 const { ClientArrival } = await import('../systems/ClientArrival.ts');
 
-function page(...connections) {
+function page(connections, options = {}) {
   const nodes = connections.map((ready, i) => ({ id: `node${i}`, ready }));
   const network = new EventEmitter();
   network.nodes = () => nodes;
-  const world = { network, time: 0 };
+  const world = { network, time: 0, interiors: { loadingInside: false } };
   const arrival = new ClientArrival(world);
   const heard = [];
   arrival.on('progress', percent => heard.push(percent));
   arrival.on('ready', () => heard.push('ready'));
-  arrival.init({});
+  arrival.on('block', () => heard.push('block'));
+  arrival.init(options);
   const tick = time => {
     world.time = time;
     arrival.postTick();
   };
-  return { nodes, network, arrival, heard, tick };
+  return { nodes, network, arrival, interiors: world.interiors, heard, tick };
 }
 
+test('a link into a block waits through the first interior frame, once', () => {
+  const { network, interiors, heard, tick } = page([true], { start: { x: 3, z: 4, yaw: 0 } });
+  interiors.loadingInside = true;
+  network.emit('skylineProgress', 'node0', 100);
+  tick(0);
+  tick(4);
+  assert.deepEqual(heard, ['block', 99]);
+  interiors.loadingInside = false;
+  tick(5);
+  interiors.loadingInside = true;
+  tick(6);
+  assert.deepEqual(heard, ['block', 99, 100, 'ready']);
+});
+
+test('the block wait is bounded and starts only after the neighbourhood arrives', () => {
+  const { network, interiors, heard, tick } = page([true], { start: { x: 3, z: 4, yaw: 0 } });
+  interiors.loadingInside = true;
+  tick(0);
+  network.emit('skylineProgress', 'node0', 100);
+  tick(20);
+  tick(29);
+  assert.deepEqual(heard, ['block', 99]);
+  tick(30);
+  assert.deepEqual(heard, ['block', 99, 100, 'ready']);
+});
+
 test('arrival waits for every connected node and a committed frame, and never reopens', () => {
-  const { network, heard, tick } = page(true, true);
+  const { network, heard, tick } = page([true, true]);
   tick(0);
   network.emit('skylineProgress', 'node0', 100);
   network.emit('skylineProgress', 'node1', 40);
@@ -40,7 +67,7 @@ test('arrival waits for every connected node and a committed frame, and never re
 });
 
 test('reconnect discards progress while loading and one offline node has a grace period', () => {
-  const { nodes, network, heard, tick } = page(true, false);
+  const { nodes, network, heard, tick } = page([true, false]);
   network.emit('skylineProgress', 'node0', 100);
   tick(0);
   network.emit('nodeLost', 'closed', 'node0');
@@ -55,7 +82,7 @@ test('reconnect discards progress while loading and one offline node has a grace
 });
 
 test('a network that has failed for good holds nobody outside', () => {
-  const { network, heard, tick } = page(false);
+  const { network, heard, tick } = page([false]);
   tick(0);
   assert.deepEqual(heard, []);
   network.emit('failed', 'no storage');
@@ -64,7 +91,7 @@ test('a network that has failed for good holds nobody outside', () => {
 });
 
 test('safe mode can paint without subscribing while ordinary startup needs an actual answer', () => {
-  const { tick, heard, network } = page(true);
+  const { tick, heard, network } = page([true]);
   tick(0);
   tick(60);
   assert.deepEqual(heard, []);

@@ -125,6 +125,37 @@ function page(at = new THREE.Vector3(4, 1, -1)) {
   };
 }
 
+test('only a loading interior around the visitor holds the first picture', async () => {
+  const { world, network, list, serve, copies, player } = page();
+  const { interiors } = world;
+  list(A);
+  assert.equal(interiors.loadingInside, false, 'on the street');
+  player.pivot.z = 0;
+  assert.equal(interiors.loadingInside, false, 'on the wall');
+  player.pivot.z = 3;
+  assert.equal(interiors.loadingInside, true, 'waiting for the host');
+  network.say('visitsChanged', new Map([[A, 'full']]));
+  assert.equal(interiors.loadingInside, false, 'no room');
+  network.say('visitsChanged', new Map([[A, 'visiting']]));
+  network.saysEmpty = () => true;
+  assert.equal(interiors.loadingInside, false, 'empty block');
+  network.saysEmpty = () => false;
+  world.graphics.backend = 'webgl2';
+  assert.equal(interiors.loadingInside, false, 'cannot show an interior');
+  world.graphics.backend = 'webgpu';
+  network.say('sceneKnown', A, { manifest: version(0), size: [8, 4, 8], main: 'main.js', files: [], blobs: [] });
+  network.say('sceneStalled', A);
+  assert.equal(interiors.loadingInside, false, 'stalled download');
+  network.say('sceneRefused', A, 'refused');
+  assert.equal(interiors.loadingInside, false, 'refused content');
+  await serve(A, 1);
+  assert.equal(interiors.loadingInside, true, 'building');
+  await copies[0].makeInside();
+  assert.equal(interiors.loadingInside, true, 'ready but not yet drawn');
+  network.say('blockGone', A);
+  assert.equal(interiors.loadingInside, false, 'block gone');
+});
+
 test('an answer that comes when its program is gone changes nothing and what it made is freed', async () => {
   const { world, network, entities, copies, said, list, serve, tick } = page();
   list(A);

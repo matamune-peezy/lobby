@@ -1,4 +1,5 @@
-// The first picture is usable once the stage has drawn the initial neighbourhood.
+// The first picture includes the initial neighbourhood and, for a link
+// into a block, the first frame of its interior.
 // Later edits, movement and reconnections stream into the running world.
 import type { WorldOptions } from '../World';
 import { System } from './System';
@@ -6,15 +7,20 @@ import { System } from './System';
 // A disconnected authority must not hold up a world that another can show.
 // A connected one is always allowed to finish its actual delivery.
 const JOIN_GRACE_SECONDS = 2.5;
+// A host that never answers must still let the visitor take the street.
+const BLOCK_WAIT_SECONDS = 10;
 
-export class ClientArrival extends System<{ progress: [percent: number]; ready: [] }> {
+export class ClientArrival extends System<{ progress: [percent: number]; block: []; ready: [] }> {
   readonly #parts = new Map<string, number>();
   #firstConnection?: number;
+  #linked = false;
+  #blockSince?: number;
   #safe = false;
   progress = 0;
   ready = false;
 
   init(options: WorldOptions): void {
+    this.#linked = !!options.start;
     this.#safe = !!options.safemode;
     if (this.#safe) return;
     const { network } = this.world;
@@ -43,6 +49,13 @@ export class ClientArrival extends System<{ progress: [percent: number]; ready: 
         if (node.ready || (wait && !node.retired && node.wanted !== false)) total++;
       }
       percent = Math.floor(received / total);
+      if (percent === 100 && this.#linked && this.world.interiors.loadingInside) {
+        if (this.#blockSince === undefined) {
+          this.#blockSince = this.world.time;
+          this.emit('block');
+        }
+        if (this.world.time - this.#blockSince < BLOCK_WAIT_SECONDS) percent = 99;
+      }
     }
     // The set of reporting nodes may change without moving the animation backwards.
     if (percent > this.progress) {

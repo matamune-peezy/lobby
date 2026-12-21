@@ -536,33 +536,43 @@ export class ClientPrograms extends System {
    * program is in them. What a program failed with is in the panel.
    */
   closed(block: BlockInfo): string | null {
+    return this.#barrier(block)?.reason ?? null;
+  }
+
+  /** Only a block still loading can hold up the first picture of a visit. */
+  loading(block: BlockInfo): boolean {
+    return this.#barrier(block)?.loading ?? false;
+  }
+
+  #barrier(block: BlockInfo): { reason: string; loading: boolean } | null {
     const { content, graphics, interiors, network } = this.world;
     if (this.#safemode || graphics.backend !== 'webgpu') return null;
     const { host, visit } = block;
     const inside = interiors.state(host);
     if (inside === 'entered') return null;
-    if (visit === 'full') return 'This block is full';
-    if (visit === 'too-many' || visit === 'no-block') return 'This block is closed: its node did not let you in';
-    if (visit === 'incompatible') return 'This block is closed: this page or the block is out of date. Try to load the page again';
+    if (visit === 'full') return { loading: false, reason: 'This block is full' };
+    if (visit === 'too-many' || visit === 'no-block') return { loading: false, reason: 'This block is closed: its node did not let you in' };
+    if (visit === 'incompatible') return { loading: false, reason: 'This block is closed: this page or the block is out of date. Try to load the page again' };
     if (inside === 'ready') return null;
-    if (inside === 'failed') return 'This block is closed: its program failed';
+    if (inside === 'failed') return { loading: false, reason: 'This block is closed: its program failed' };
     if (network.saysEmpty(host)) return null;
     const known = content.list().find((one) => one.host === host);
-    if (known?.refused !== undefined) return 'This block is closed: its content was refused';
-    if (!known) return `This block is loading${visit === 'visiting' ? ': waiting for its host' : ''}`;
+    if (known?.refused !== undefined) return { loading: false, reason: 'This block is closed: its content was refused' };
+    if (!known) return { loading: true, reason: `This block is loading${visit === 'visiting' ? ': waiting for its host' : ''}` };
     const held = this.world.entities.programs.get(host);
     if (!held?.version) {
       const { bytes, bytesTotal } = known.progress;
-      return `This block is loading: ${known.stalled ? 'stuck at ' : ''}${Math.floor((100 * bytes) / (bytesTotal || 1))}%`;
+      return { loading: !known.stalled, reason: `This block is loading: ${known.stalled ? 'stuck at ' : ''}${Math.floor((100 * bytes) / (bytesTotal || 1))}%` };
     }
     if (held.inside === false) return null;
-    if (held.outside === 'waiting' && held.waits === 'box') return 'This block is closed: its program is for another box';
+    if (held.outside === 'waiting' && held.waits === 'box') return { loading: false, reason: 'This block is closed: its program is for another box' };
     if ((held.outside === 'waiting' && held.waits === 'guard') || held.barred === 'skipped') {
-      return this.#guard?.stoppedGpu(block.owner) ? 'This block is closed for now: the graphics stopped with it' : 'This block is closed for now: the page crashed with it';
+      const reason = this.#guard?.stoppedGpu(block.owner) ? 'This block is closed for now: the graphics stopped with it' : 'This block is closed for now: the page crashed with it';
+      return { loading: false, reason };
     }
-    if (held.barred === 'slow') return 'This block is closed for now: it is too slow on this device';
-    if (held.barred === 'broken') return 'This block is closed: the page could not start it';
-    return 'This block is loading: building its inside';
+    if (held.barred === 'slow') return { loading: false, reason: 'This block is closed for now: it is too slow on this device' };
+    if (held.barred === 'broken') return { loading: false, reason: 'This block is closed: the page could not start it' };
+    return { loading: true, reason: 'This block is loading: building its inside' };
   }
 
   /** What is kept of a host, which is nothing yet if the host is new. */

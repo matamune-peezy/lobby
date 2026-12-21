@@ -428,6 +428,17 @@ export class ClientInteriors extends System<InteriorsEvents> {
     return this.#entered()?.program.host;
   }
 
+  /** A link can start inside the box before there is a scene to draw. Use
+   * the same boundary as #draw, including for low roofs and points on a wall.
+   * A ready scene still waits for its solids before it can be entered. */
+  get loadingInside(): boolean {
+    if (this.drawn) return false;
+    for (const block of this.world.entities.blocks.values()) {
+      if (this.#isInside(block)) return this.state(block.host) === 'ready' || this.world.programs.loading(block);
+    }
+    return false;
+  }
+
   /** Whether the visitor may fly where they are: everywhere but inside a block that has it otherwise. */
   get flies(): boolean {
     return this.#entered()?.interior?.flies ?? true;
