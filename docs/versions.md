@@ -29,6 +29,10 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-20 | 1.47 | 4 | 1 | 2 | Coordinate links into a block keep the loading screen up until the first interior frame, preserving position and heading. The extra wait is capped at 10 seconds. |
 | 2026-12-20 | 1.48 | 4 | 1 | 2 | Fixed diagonal bands in film grain inside blocks. No block, node or host update is needed. |
 
+### Typed signatures (unreleased, API 2)
+
+Existing blocks need no changes. Check `mv.wallet?.signTypedData` before offering EIP-712 signing on older pages. Each signature needs a separate press and review. The visitor's copy receives the signature. Anyone who saves it may be able to use it after the visit.
+
 ### Unreleased Hyperliquid builder fees (API 2)
 
 Existing orders are unchanged. Check for `mv.hyperliquid?.approveBuilderFee` before offering the optional `PerpOrder.builder` field. A separate main-wallet signature sets a persistent maximum per builder across apps. Each order that includes a builder still needs its own review.

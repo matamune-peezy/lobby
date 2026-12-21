@@ -128,6 +128,7 @@ test('wallet errors distinguish failed simulation from submission without exposi
   assert.equal(walletFailure('send', { code: 4001 }), 'Cancelled.');
 });
 
+const { generatePrivateKey, privateKeyToAccount } = await import('viem/accounts');
 const { WalletVisit } = await import('../extras/program/WalletVisit.ts');
 const { reviewNetwork } = await import('../ui/WalletDialog.ts');
 
@@ -147,7 +148,7 @@ async function connected(overrides = {}) {
     async request({ method, params }) {
       calls.push({ method, params });
       if (overrides[method]) return overrides[method](params);
-      if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [address];
+      if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [overrides.address ?? address];
       if (method === 'eth_chainId') return provider.chain;
       if (method === 'wallet_switchEthereumChain') {
         provider.chain = params[0].chainId;
@@ -161,8 +162,13 @@ async function connected(overrides = {}) {
       throw Error(method);
     },
   };
-  const visit = new WalletVisit('owner', new AbortController().signal, result => replies.push(result), () => {}, {
+  const stop = new AbortController();
+  const visit = new WalletVisit('owner', stop.signal, result => replies.push(result), () => {}, {
     canPrompt: () => true, chooseProvider: async () => provider, review: async (_, __, ___, details) => reviews.push(details),
+    reviewTypedData: async (_, __, ___, from, json) => {
+      reviews.push({ from, json });
+      await overrides.review?.();
+    },
   });
   let serial = 0;
   async function ask(op, chainId, fields, pressed = true) {
@@ -170,8 +176,8 @@ async function connected(overrides = {}) {
     await visit.ask({ ...request, id, op, chainId, ...fields }, pressed);
     return replies.find(r => r.id === id);
   }
-  assert.equal((await ask('connect', 0)).result, address);
-  return { calls, reviews, events, replies, ask };
+  assert.equal((await ask('connect', 0)).result, overrides.address ?? address);
+  return { calls, reviews, events, replies, ask, stop };
 }
 
 test('switch, balance, contract call, submission and receipt use the same arbitrary chain ID', async () => {
@@ -238,4 +244,124 @@ test('the Hyperliquid bridge separates unprivileged reads from prompts and rejec
   const { ask } = await connected();
   for (const op of ['hlTrade', 'hlConnect']) assert.match((await ask(op, 0, {}, false)).error, /Press/);
   assert.match((await ask('hlRead', 0, { data: '{"method":"connect"}' }, false)).error, /Connect/);
+});
+
+const typed = {
+  domain: { name: 'Tickets', version: '1', chainId: 1, verifyingContract: address },
+  types: {
+    Ticket: [{ name: 'seats', type: 'Seat[]' }, { name: 'nonce', type: 'uint256' }],
+    Seat: [{ name: 'row', type: 'uint8' }, { name: 'aisle', type: 'bool' }],
+  },
+  primaryType: 'Ticket',
+  message: { seats: [{ row: 4, aisle: false }], nonce: (2n ** 240n + 3n).toString() },
+};
+const signing = { data: JSON.stringify(typed) };
+
+test('typed data travels only from an entered visitor and returns the signature for the exact reviewed message', async () => {
+  await assert.rejects(copy('host').wallet.signTypedData(typed), /visitor/);
+  const visitor = copy('visitor');
+  const input = structuredClone(typed);
+  input.message.nonce = BigInt(input.message.nonce);
+  const pending = visitor.wallet.signTypedData(input);
+  input.message.seats[0].row = 7;
+  const job = { ...visitor.sent[0] };
+  assert.deepEqual(job, { ...request, op: 'signTypedData', chainId: 1, ...signing });
+  const g = gate();
+  g.send(job);
+  assert.match(g.down.pop().error, /Enter/);
+  g.tell('enter');
+  g.send(job);
+  assert.deepEqual(g.out, [job]);
+
+  const account = privateKeyToAccount(generatePrivateKey());
+  const from = account.address.toLowerCase();
+  const signature = await account.signTypedData(typed);
+  const { ask, calls, reviews } = await connected({ address: from, eth_signTypedData_v4: () => signature });
+  assert.match((await ask(job.op, 1, signing, false)).error, /Press/);
+  assert.equal(reviews.length, 0);
+  const answer = await ask(job.op, 1, signing);
+  assert.equal(answer.error, '');
+  assert.equal(answer.result, signature);
+  assert.equal(reviews.length, 1);
+  const [{ json }] = reviews;
+  assert.equal(reviews[0].from, from);
+  const domainFields = ['name', 'version', 'chainId', 'verifyingContract'];
+  const domainTypes = ['string', 'string', 'uint256', 'address'];
+  const EIP712Domain = domainFields.map((name, i) => ({ name, type: domainTypes[i] }));
+  assert.deepEqual(JSON.parse(json), { ...typed, types: { EIP712Domain, ...typed.types } });
+  assert.deepEqual(calls.filter(c => c.method.startsWith('eth_sign')), [{ method: 'eth_signTypedData_v4', params: [from, json] }]);
+  g.tell('net', { down: { ...answer, id: job.id } });
+  visitor.down(g.down.pop());
+  assert.equal(await pending, signature);
+  assert.equal((await ask(job.op, 1, { data: json })).result, signature);
+});
+
+test('a Polygon authentication challenge with no verifying contract signs only after switching chains', async () => {
+  const account = privateKeyToAccount(generatePrivateKey());
+  const from = account.address.toLowerCase();
+  const challenge = {
+    domain: { name: 'ClobAuthDomain', version: '1', chainId: 137 },
+    types: { ClobAuth: [
+      { name: 'address', type: 'address' }, { name: 'timestamp', type: 'string' },
+      { name: 'nonce', type: 'uint256' }, { name: 'message', type: 'string' },
+    ] },
+    primaryType: 'ClobAuth',
+    message: { address: from, timestamp: '1700000000', nonce: '0', message: 'This message attests that I control the given wallet' },
+  };
+  const { ask } = await connected({ address: from, eth_signTypedData_v4: ([signer, json]) => {
+    assert.equal(signer, from);
+    return account.signTypedData(JSON.parse(json));
+  } });
+  const fields = { data: JSON.stringify(challenge) };
+  assert.match((await ask('signTypedData', 137, fields)).error, /chain ID/);
+  assert.equal((await ask('switch', 137)).chainId, 137);
+  assert.equal((await ask('signTypedData', 137, fields)).result, await account.signTypedData(challenge));
+});
+
+test('signing rejects unsigned or ambiguous fields, malformed types and wrong domains before review', async () => {
+  const { ask, calls, reviews } = await connected();
+  const { message, types } = typed;
+  const invalid = [
+    { extra: 'unsigned' }, { domain: {} }, { domain: { chainId: 2 } }, { domain: { chainId: 1, extra: true } },
+    { types: { ...types, EIP712Domain: [] } }, { primaryType: 'EIP712Domain' }, { primaryType: 'constructor' },
+    { types: { ...types, Ticket: [types.Ticket[0], types.Ticket[0]] } },
+    { types: { ...types, Seat: [{ name: 'row', type: 'uint7' }, types.Seat[1]] } },
+    { message: { ...message, extra: true } }, { message: { seats: [] } },
+    { message: { ...message, nonce: 2 ** 60 } }, { message: { ...message, nonce: (1n << 256n).toString() } },
+    { message: { ...message, seats: [{ row: '256', aisle: false }] } },
+    { message: { ...message, seats: [{ row: 1, aisle: 'false' }] } },
+    { message: { ...message, seats: [{ ...message.seats[0], other: true }] } },
+    { domain: { chainId: 1, name: '🧾'.repeat(4200) } },
+  ];
+  for (const data of ['{', ...invalid.map(change => JSON.stringify({ ...typed, ...change }))])
+    assert.match((await ask('signTypedData', 1, { data })).error, /Invalid EIP-712/);
+  assert.match((await ask('signTypedData', 2, signing)).error, /chain ID/);
+  assert.deepEqual(reviews, []);
+  assert.ok(!calls.some(c => c.method.startsWith('eth_sign')));
+});
+
+test('a cancelled review, stale connection or bad signer never hands a signature to a block', async () => {
+  const account = privateKeyToAccount(generatePrivateKey());
+  const signature = await account.signTypedData(typed);
+  const cancel = await connected({ review() { throw new DOMException('Cancelled', 'AbortError'); } });
+  assert.match((await cancel.ask('signTypedData', 1, signing)).error, /Cancelled/);
+  assert.ok(!cancel.calls.some(c => c.method.startsWith('eth_sign')));
+  const changed = await connected({ review() { changed.events.get('chainChanged')('0x2'); } });
+  assert.match((await changed.ask('signTypedData', 1, signing)).error, /changed/);
+  assert.ok(!changed.calls.some(c => c.method.startsWith('eth_sign')));
+  const from = account.address.toLowerCase();
+  for (const invalid of ['0x1234', signature, await account.signTypedData({ ...typed, message: { ...typed.message, nonce: 1 } })]) {
+    const session = await connected({ address: invalid === signature ? address : from, eth_signTypedData_v4: () => invalid });
+    const answer = await session.ask('signTypedData', 1, signing);
+    assert.equal(answer.result, '');
+    assert.match(answer.error, /verify/);
+  }
+  let current = from;
+  const silent = await connected({ address: from, eth_accounts: () => [current], eth_signTypedData_v4() {
+    current = address;
+    return signature;
+  } });
+  assert.match((await silent.ask('signTypedData', 1, signing)).error, /changed/);
+  const left = await connected({ address: from, eth_signTypedData_v4() { left.stop.abort(); return signature; } });
+  assert.equal(await left.ask('signTypedData', 1, signing), undefined);
 });

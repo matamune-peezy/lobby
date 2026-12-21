@@ -745,6 +745,10 @@
       connect: () => request('connect'),
       disconnect: () => request('disconnect'),
       switchChain: (chainId) => request('switch', { chainId }),
+      async signTypedData(typed) {
+        const data = stringify(typed, (_, value) => typeof value === 'bigint' ? value.toString() : value);
+        return request('signTypedData', { chainId: typed?.domain?.chainId, data });
+      },
       on(name, fn) {
         if (name !== 'change' || typeof fn !== 'function') throw new Error('Expected a change listener.');
         walletListeners.add(fn);

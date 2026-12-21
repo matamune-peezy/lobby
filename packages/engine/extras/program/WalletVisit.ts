@@ -1,4 +1,4 @@
-import type { WalletRequest, WalletReply } from '../../sandbox/wire';
+import { walletPrompt, type WalletRequest, type WalletReply } from '../../sandbox/wire';
 import * as dialogs from '../../ui/WalletDialog';
 
 export interface Provider {
@@ -20,7 +20,7 @@ async function network(provider: Provider): Promise<number> {
 }
 
 export class Refusal extends Error {}
-type WalletUI = Pick<typeof dialogs, 'chooseProvider' | 'review' | 'canPrompt'>;
+type WalletUI = Pick<typeof dialogs, 'chooseProvider' | 'review' | 'reviewTypedData' | 'canPrompt'>;
 
 /** Classify common simulation errors locally. Never forward the provider's full error. */
 export function walletFailure(op: WalletRequest['op'] | 'simulate', error: unknown): string {
@@ -40,6 +40,7 @@ export function walletFailure(op: WalletRequest['op'] | 'simulate', error: unkno
       return 'Insufficient native balance for this amount and gas.';
     if (/execution reverted/i.test(message)) return 'Contract reverted. Check the current price and try again.';
   }
+  if (op === 'signTypedData') return 'Signature request failed. Check your wallet and network.';
   if (op === 'balance') return 'Could not read your balance.';
   if (op === 'read') return 'Contract read failed. Try again or check the wallet RPC.';
   if (op === 'receipt') return 'Could not check confirmation. Check your wallet before retrying.';
@@ -96,7 +97,7 @@ export class WalletVisit {
   async ask(request: WalletRequest, pressed: boolean) {
     if (this.signal.aborted) return;
     const { id, op } = request;
-    const prompt = op === 'connect' || op === 'send' || op === 'switch' || op === 'hlConnect' || op === 'hlTrade';
+    const prompt = walletPrompt(op);
     if (this.#prompt) return this.#reply(id, '', 'Finish the previous wallet request first.');
     if (prompt && (!pressed || !this.ui.canPrompt()))
       return this.#reply(id, '', 'Press a button in the block to open your wallet.');
@@ -138,19 +139,36 @@ export class WalletVisit {
       if (this.#connection !== session) throw new Refusal('Wallet changed. Connect again.');
       if (op !== 'switch' && this.#switching) throw new Refusal('Network is changing. Try again.');
     };
+    const verifySigner = async () => {
+      check();
+      const active = await network(provider);
+      check();
+      const accounts = await provider.request({ method: 'eth_accounts' });
+      check();
+      if (active !== session.chainId || !Array.isArray(accounts) || !accounts.length || addressOf(accounts) !== from) {
+        this.#reset();
+        throw new Refusal('Wallet changed. Connect again.');
+      }
+    };
+    if (op === 'signTypedData') {
+      if (chainId < 1 || chainId !== session.chainId) throw new Refusal('Use the connected chain ID for signing.');
+      const { prepareTypedData, verifySignature } = await import('./WalletTypedData');
+      check();
+      const { json, hash } = prepareTypedData(data, chainId);
+      await verifySigner();
+      await this.ui.reviewTypedData(owner, signal, hold, from, json);
+      await verifySigner();
+      const signature = await provider.request({ method: 'eth_signTypedData_v4', params: [from, json] });
+      check();
+      const result = await verifySignature(hash, signature, from);
+      await verifySigner();
+      return result;
+    }
     if (op === 'hlConnect' || op === 'hlRead' || op === 'hlTrade') {
       const { HyperliquidVisit } = await import('./HyperliquidVisit');
       check();
-      const verify = async () => {
-        check();
-        if (await network(provider) !== session.chainId || addressOf(await provider.request({ method: 'eth_accounts' })) !== from) {
-          this.#reset();
-          throw new Refusal('Wallet changed. Connect again.');
-        }
-        check();
-      };
       if (op === 'hlConnect') this.#endGrant();
-      const visit = this.#hl ??= new HyperliquidVisit({ owner, hold, ...session, verify });
+      const visit = this.#hl ??= new HyperliquidVisit({ owner, hold, ...session, verify: verifySigner });
       const result = await visit.request(op, data);
       check();
       if (this.#hl !== visit) throw new Refusal('Hyperliquid disconnected.');

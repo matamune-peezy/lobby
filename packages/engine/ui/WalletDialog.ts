@@ -21,7 +21,6 @@ function dialog<T>(title: string, owner: string, signal: AbortSignal, hold: (ope
     sheet.setAttribute('aria-label', title);
     const box = element('main');
     const cancel = element('button', 'Cancel');
-    cancel.autofocus = true;
     const source = element('small', 'Lobby  ·  Block ' + owner.slice(0, 10));
     source.title = owner;
     box.append(source, element('h2', title));
@@ -34,6 +33,8 @@ function dialog<T>(title: string, owner: string, signal: AbortSignal, hold: (ope
       reject(new DOMException('Cancelled', 'AbortError'));
     };
     const cleanup = fill(box, (value) => { resolve(value); close(); });
+    // A long signing request should open at the warning, with no action focused.
+    cancel.autofocus = !box.autofocus;
     cancel.onclick = close;
     sheet.oncancel = (event) => { event.preventDefault(); close(); };
     box.append(cancel);
@@ -47,7 +48,7 @@ function dialog<T>(title: string, owner: string, signal: AbortSignal, hold: (ope
 
 export function chooseProvider(owner: string, signal: AbortSignal, hold: (open: boolean) => void) {
   return dialog<Provider>('Connect wallet', owner, signal, hold, (box, select) => {
-    box.append(element('p', 'Share your public address with this block. Each transaction needs a separate approval.'));
+    box.append(element('p', 'Share your public address with this block. Each transaction or signature needs a separate approval.'));
     const list = element('div');
     const empty = element('p', 'Looking for browser wallets…');
     box.append(list, empty);
@@ -139,6 +140,34 @@ export function review(owner: string, signal: AbortSignal, hold: (open: boolean)
     button.className = 'primary';
     button.onclick = () => select();
     box.append(button);
+  });
+}
+
+export function reviewTypedData(owner: string, signal: AbortSignal, hold: (open: boolean) => void,
+    account: string, json: string) {
+  const { domain, types, primaryType, message } = JSON.parse(json);
+  return dialog<void>('Review typed signature', owner, signal, hold, (box, select) => {
+    box.classList.add('typed-signature');
+    box.tabIndex = -1;
+    box.autofocus = true;
+    box.append(element('strong', 'This block will receive your signature.'),
+      element('p', 'The block can share your signature. It may grant account access or let someone spend your assets even after you leave. Only sign if you trust the block and understand every field.'),
+      element('small', reviewNetwork(domain.chainId).chain), element('code', account));
+    // Keep invisible and directional controls from rearranging the review.
+    for (const [label, value] of [['Domain', domain], ['Message · ' + primaryType, message], ['Types', types]]) {
+      const text = JSON.stringify(value, null, 2).replace(/[\p{Cf}\p{Zl}\p{Zp}]/gu,
+        character => character.split('').map(c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).join(''));
+      box.append(element('small', label), element('code', text));
+    }
+    const button = element('button', 'Continue in wallet');
+    button.className = 'primary';
+    button.disabled = true;
+    const timer = window.setTimeout(() => { button.disabled = false; }, 500);
+    button.onclick = event => {
+      if (event.isTrusted && !document.hidden && !button.disabled) select();
+    };
+    box.append(button);
+    return () => window.clearTimeout(timer);
   });
 }
 

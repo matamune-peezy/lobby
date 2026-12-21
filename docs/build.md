@@ -28,7 +28,7 @@ This is the one guide to building a block, wherever it is hosted. Whatever hosts
 | Synchronized objects, player state and event history for this run | `thing`, `person`, `history` | `api/shared` |
 | Save data on the host | `store` | `api/storage` |
 | External HTTPS APIs through mv-host | `fetch` | `api/http` |
-| Injected wallets, EVM contracts, payments, Hyperliquid perps and builder fees | `wallet`, `evm`, `payments`, `hyperliquid` | `api/wallets` |
+| Injected wallets, EIP-712 signatures, EVM contracts, payments, Hyperliquid perps and builder fees | `wallet`, `evm`, `payments`, `hyperliquid` | `api/wallets` |
 | Sandbox restrictions and resource limits | — | `api/limits` |
 | Diagnose failures | — | `api/errors` |
 | Complete example with animation and sound | — | `api/example` |
@@ -96,7 +96,7 @@ The rest of this guide, up to [Host it with mv-host](#host-it-with-mv-host), is 
 
 ## Optional EVM wallets
 
-A visitor chooses an injected browser wallet inside the block. Give connecting, switching networks and spending separate button presses. On older pages, check `mv.wallet` before showing those buttons. Previews and the host have no wallet. Test on a visit with a test account.
+A visitor chooses an injected browser wallet inside the block. Give connecting, switching networks, signing and spending separate button presses. On older pages, check `mv.wallet` before showing those buttons. Previews and the host have no wallet. Test on a visit with a test account.
 
 To show a native balance without spending, bind this handler to a visitor's panel button. Pass its text node as `label`. The first press connects and any later press refreshes the balance on the selected chain.
 
@@ -118,6 +118,27 @@ async function showBalance(label) {
 For a specific deployment, pair its contract address with its numeric chain ID. If the selected chain differs, offer a button that calls `await mv.wallet.switchChain(8453)` for Base, for example. The wallet supplies the RPC. If it lacks the chain, have the visitor add it in the wallet and reconnect. Clear old balances, prices and transaction prompts on `mv.wallet.on('change', ...)`.
 
 Use `mv.evm.read` with ABI-encoded data for a quote. Show the chain, recipient and exact price before `mv.payments.pay` or `mv.evm.sendTransaction`. Check the relevant balance and allow for gas. Keep the returned hash with its chain ID and check `mv.evm.receipt(hash, chainId)`. A host granting rewards must independently verify settlement and prevent duplicate claims.
+
+### Optional EIP-712 signatures
+
+Check `mv.wallet?.signTypedData` for older pages. After connecting, show what signing authorizes and who will receive the signature. Give each signature its own button and handle cancellation. For example, to sign a challenge on Polygon from that button:
+
+```js
+const signature = await mv.wallet.signTypedData({
+  domain: { name: 'Ticket desk', version: '1', chainId: 137 },
+  types: { CheckIn: [
+    { name: 'block', type: 'string' },
+    { name: 'nonce', type: 'bytes32' },
+    { name: 'expires', type: 'uint256' }
+  ] },
+  primaryType: 'CheckIn',
+  message: { block, nonce, expires }
+})
+```
+
+Use the intended chain and domain. Lobby fills in `EIP712Domain` and checks the returned signature against the connected account. See WALLETS and `WalletTypedData` for supported values and limits. Have the verifier issue and consume a fresh nonce, check the expiry, block, domain and signer, and reject replayed challenges.
+
+A signature can authorize access or spending after the visitor leaves. Only send it to the verifier the visitor agreed to. Keep it out of logs, shared state and storage. The host's `--secrets` file supplies host-owned values to HTTPS requests. It cannot hold a visitor's signing session or calculate a request signature.
 
 ### Optional Hyperliquid mainnet access
 

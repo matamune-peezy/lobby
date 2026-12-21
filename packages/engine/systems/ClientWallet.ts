@@ -1,7 +1,7 @@
 // A program's access to the selected extension ends on leave, replacement or disposal.
 // The provider itself belongs to the page's origin and may still remember the account.
 import type { SandboxedProgram } from '../sandbox/program';
-import type { WalletRequest } from '../sandbox/wire';
+import { walletPrompt, type WalletRequest } from '../sandbox/wire';
 import type { WalletVisit } from '../extras/program/WalletVisit';
 import { System } from './System';
 
@@ -35,7 +35,7 @@ export class ClientWallet extends System {
     }
     const { visit, stop } = this.#current;
     const pressed = performance.now() - this.#pressed < 4000;
-    if (['connect', 'send', 'switch', 'hlConnect', 'hlTrade'].includes(request.op)) this.#pressed = -Infinity;
+    if (walletPrompt(request.op)) this.#pressed = -Infinity;
     void visit.then((v) => v.ask(request, pressed)).catch(() => {
       if (!stop.signal.aborted) program.net({ t: 'walletResult', id: request.id, address: '', chainId: 0, error: 'Wallet unavailable.', result: '' });
     });

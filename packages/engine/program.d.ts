@@ -424,8 +424,8 @@
  * WALLETS (optional, inside only)
  *
  * A visitor can choose an injected EVM wallet from a button in a block. No connection is made
- * on entry. Make connect, network switches and transactions separate presses. The page requires
- * recent input for each and shows its own dialog. A provider can refuse, be missing, be on another
+ * on entry. Give connection, network switches, signatures and transactions separate presses.
+ * The page requires recent input for each and shows its own dialog. A provider can refuse, be missing, be on another
  * chain, or change account. Catch rejections and let the visitor keep playing. A preview has no wallet.
  *
  * Use any EVM network the wallet supports, including testnets and custom chains. Supply a positive
@@ -457,6 +457,18 @@
  * results at most 32 KiB. Compare payments.balance(chainId) with the total native cost and
  * leave room for gas. Wait for a receipt before showing success. A failed status check is
  * no reason to send a second payment. A host should verify settlement independently.
+ *
+ * wallet.signTypedData asks for one EIP-712 signature. Use a separate press after connecting.
+ * Show the purpose, recipient and effect first. The domain's numeric chainId must match the
+ * connected chain. Omit types.EIP712Domain or supply exactly the standard fields present in
+ * the domain, in standard order. Use explicit integer widths like uint256. Integer values may
+ * be safe integers, bigint or decimal strings. Addresses and bytes are 0x hex. Struct keys must
+ * match their declarations exactly. Arrays and nested structs are supported up to 16 levels,
+ * with up to 64 type declarations and 16 KiB of UTF-8 JSON (bigints become decimal strings).
+ * The visitor's copy receives a 65-byte hex signature verified against the connected signer.
+ * A signature can authorize spending or account access after leaving. Never log or publish it.
+ * For a login, verify the signer and bind the challenge to the intended site, block, a fresh
+ * single-use nonce and an expiry. A connection alone is no proof of ownership.
  *
  * Hyperliquid mainnet access covers default and Trade.xyz perps. After wallet.connect(), a
  * separate press can call hyperliquid.connect() for reads or connect({trading:true})
@@ -2310,6 +2322,14 @@ declare module 'mv' {
     overlap(shape: QueryShape, position: Point, quaternion: Turn | null, options?: QueryOptions): Hit[];
   };
 
+  /** An EIP-712 message for the connected chain. See WALLETS. */
+  export interface WalletTypedData {
+    domain: { chainId: number; name?: string; version?: string; verifyingContract?: string; salt?: string };
+    types: Record<string, readonly { name: string; type: string }[]>;
+    primaryType: string;
+    message: Record<string, unknown>;
+  }
+
   /** The visitor's selected account for this visit. See WALLETS. */
   export const wallet: {
     readonly connected: boolean;
@@ -2320,6 +2340,8 @@ declare module 'mv' {
     disconnect(): Promise<string>;
     /** Separate press. Requests a network configured in the wallet. Recheck chainId after it resolves. */
     switchChain(chainId: number): Promise<string>;
+    /** Separate press. Review an EIP-712 message and return its verified hex signature. */
+    signTypedData(typed: WalletTypedData): Promise<string>;
     /** Recheck connected, address and chainId. Returns a function to stop listening. */
     on(name: 'change', callback: () => void): () => void;
   };
