@@ -269,8 +269,8 @@ export class PlayerLocal extends Entity {
       const cos = Math.cos(body.yaw), sin = Math.sin(body.yaw);
       const x = step ? step.x * cos - step.z * sin : 0;
       const z = step ? step.x * sin + step.z * cos : 0;
-      // A brisk step lets the body coast clear of the threshold as the room appears.
-      body.step(delta, { x, z, lift: 0, boost: 0.5, crouch: false }, INSIDE);
+      // Step straight through the side even if a flying visitor is looking up or down.
+      body.step(delta, { x, z, lift: 0, boost: 0.5, crouch: false }, INSIDE, 0);
     } else body.step(delta, jump ? { ...input, lift: 1 } : input, this.#speeds);
   }
 

@@ -305,8 +305,8 @@ export class PlayerBody implements Body {
     this.#actor.setLinearVelocity(this.#write(STILL), true);
   }
 
-  /** Moves the person by what they ask for, for `delta` seconds: one fixed step of the world. */
-  step(delta: number, input: MovementInput, { usual, fast }: Speeds): void {
+  /** One fixed step. Flight follows the look unless the step supplies its own pitch. */
+  step(delta: number, input: MovementInput, { usual, fast }: Speeds, pitch = this.pitch): void {
     this.#adopt();
     this.#release();
     const { velocity, at, thrown } = this;
@@ -315,7 +315,7 @@ export class PlayerBody implements Body {
     thrown.z += this.#pushed.z;
     this.#pushed.set(0, 0, 0);
     const asked = this.#asked.set(input.x, 0, input.z).clampLength(0, 1);
-    asked.applyEuler(this.#rotation.set(this.flying ? this.pitch : 0, this.yaw, 0));
+    asked.applyEuler(this.#rotation.set(this.flying ? pitch : 0, this.yaw, 0));
     if (this.flying && input.lift) {
       asked.y = input.lift;
       asked.clampLength(0, 1);

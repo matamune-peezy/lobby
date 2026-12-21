@@ -132,7 +132,7 @@
 //             place and somebody in it is closed and says that it is full, and lets the next one in once the
 //             first has gone. The sample, which has no inside, is open, and so is everything with
 //             `?safemode`. With WebGL 2 there is no inside.
-//   spawn     A solid room with one arrival point. Releasing forward keeps the transition going and
+//   spawn     A solid room approached in flight at street level. Releasing forward keeps the transition going and
 //             takes the visitor to the spawn facing as requested.
 //   enclosed  A block whose walls are solid (the tower, packages/engine/tests/blocks/tower, served by a real host).
 //             Pressing into the wall beside a door takes them to the nearest arrival,
@@ -2919,6 +2919,8 @@ async function spawnPoint(browser, node) {
   const { page, errors } = await openPage(browser, node);
   if ((await page.evaluate(() => window.mv.world.backend)) !== 'webgpu') return 'skipped without WebGPU';
   await standBefore(page, 3, 2);
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => window.mv.player.body.flying);
   await page.keyboard.down('KeyW');
   await page.waitForFunction(() => window.mv.engine.entry.progress > 0.25, null, { timeout: WAIT_MS });
   await shot(page, 'dissolve-out');
@@ -2931,6 +2933,7 @@ async function spawnPoint(browser, node) {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.mv.interiors.list()[0]?.state === 'entered', null, { timeout: WAIT_MS });
   await page.keyboard.up('KeyS');
+  check(!await page.evaluate(() => window.mv.player.body.flying), 'the visitor was still flying at the spawn');
   check(await page.evaluate(() => window.mv.engine.entry.filled === 1), 'progress did not finish on arrival');
   const got = await page.evaluate(() => {
     const [block] = window.mv.entities.blocks.values();

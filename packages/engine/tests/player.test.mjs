@@ -886,6 +886,59 @@ test('standing still, passing along the wall or pressing into a sealed block lea
   assert.equal(world.interiors.entering, undefined);
 });
 
+test('a ready enclosed block admits a flyer at street level, including on a return visit', async () => {
+  const { body, down, up, run, world, inside } = await walled();
+  body.reset(at(0, 2, -10));
+  down('KeyF');
+  run(0.1);
+  up('KeyF');
+  down('KeyW');
+  run(0.6);
+  near(body.position.z, -11.7, MM);
+  assert.equal(world.interiors.entering, undefined);
+  assert.equal(inside.entered, 0);
+  assert.ok(body.flying);
+  down('KeyC');
+  run(0.5);
+  up('KeyC');
+  up('KeyW');
+  assert.equal(inside.entered, 1);
+  assert.equal(body.flying, false);
+
+  assert.ok(world.interiors.leave());
+  run(0.2);
+  down('KeyF');
+  run(0.1);
+  up('KeyF');
+  assert.ok(body.flying);
+  down('KeyS');
+  run(0.2);
+  assert.equal(inside.entered, 2);
+  assert.equal(body.flying, false);
+});
+
+test('the automatic step stays level in flight even when looking up', async () => {
+  const box = { ...block(-4, -20, true), loading: true };
+  const { body, player, down, up, run, furnish, world } = await page([box]);
+  body.reset(at(0, 0, -11.05));
+  body.toggleFlying(true);
+  player.face(0, Math.PI / 4);
+  down('KeyW');
+  down('KeyC');
+  run(0.1);
+  up('KeyW');
+  up('KeyC');
+  run(1);
+  assert.equal(world.interiors.entering, box.host);
+  near(body.position.y, 0, MM);
+  const inside = await furnish(box);
+  box.closed = false;
+  run(1);
+  assert.equal(inside.entered, 1);
+  assert.ok(body.flying);
+  near(body.pitch, Math.PI / 4, MM);
+});
+
 test('an inward step starts entry before the host answers, and letting go completes the walk', async () => {
   const box = { ...block(-4, -20, true), loading: true };
   const { body, down, up, run, furnish, world } = await page([box]);

@@ -327,8 +327,8 @@
  * ENTRY AND EXIT
  *
  * Visitors can enter from any side at ground level. No exterior door is required.
- * Walking toward a side within its one-metre glow commits the visitor to entry while the inside
- * loads. The page handles this transition. With open walls (the default), keep the approach clear
+ * Moving toward a side within its one-metre glow commits the visitor to entry while the inside
+ * loads, even with flight on at ground level. With open walls (the default), keep the approach clear
  * of solid objects. People can walk out through any side and fly through the roof.
  * For an enclosed room, set a place inside for visitors to arrive in `init`, for example
  *

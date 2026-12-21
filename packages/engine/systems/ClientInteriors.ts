@@ -704,7 +704,9 @@ export class ClientInteriors extends System<InteriorsEvents> {
       body.stop();
       this.#entry = undefined;
     }
-    if (!near.length || body.flying) return;
+    // Flight stays on after descending to the street. entryDirection checks
+    // the actual height of the feet, including for a visitor in flight.
+    if (!near.length) return;
     if (!this.#entry) {
       for (const block of near) {
         if (block === this.#blocked?.block) continue;
