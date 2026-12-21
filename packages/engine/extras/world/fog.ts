@@ -2,10 +2,10 @@
 // fog included. The street is clear up to `FOG_BEGINS` of the view distance (./viewDistance) and the fog is whole
 // at `FOG_WHOLE` of it, a little before previews stop being drawn and the node stops sending them, so what comes
 // and goes at the edge is never seen to. It is measured across the ground, so from high up it is where it is on the
-// street. Buildings do not merely grey out in it: `dissolve` takes them apart, cell by cell, with a lit seam, so
+// street. Buildings do not merely grey out in it: `dissolving` takes them apart, cell by cell, with a lit seam, so
 // it is plain what is being let go of.
 
-import { abs, cameraPosition, float, floor, fract, fwidth, max, min, mix, positionWorld, select, sin, smoothstep, time, uniform, vec3 } from 'three/tsl';
+import { If, abs, cameraPosition, float, floor, fract, fwidth, max, min, mix, positionWorld, select, sin, smoothstep, time, uniform, vec3 } from 'three/tsl';
 import type * as THREE from 'three/webgpu';
 
 import { FOG_BEGINS, FOG_WHOLE } from './viewDistance';
@@ -33,11 +33,11 @@ export function cellSeed(cell: THREE.Node<'vec3'>): THREE.Node<'float'> {
   return fract(hash.x.add(hash.y).mul(hash.z));
 }
 
-/** The cyan seam of a dissolving cell. The face coordinates are in cells. */
-export function cellLight(face: THREE.Node<'vec2'>, seed: THREE.Node<'float'>, consume: THREE.Node<'float'>): THREE.Node<'vec3'> {
+/** The cyan seam of a dissolving cell. The face coordinates are in cells, and `step` is how far they go in a pixel. */
+export function cellLight(face: THREE.Node<'vec2'>, seed: THREE.Node<'float'>, consume: THREE.Node<'float'>, step: THREE.Node<'vec2'> = fwidth(fract(face))): THREE.Node<'vec3'> {
   const uv = fract(face);
   const edge = min(min(uv.x, uv.y), min(uv.x.oneMinus(), uv.y.oneMinus()));
-  const pixel = max(max(fwidth(uv.x), fwidth(uv.y)), 0.001);
+  const pixel = max(max(step.x, step.y), 0.001);
   const pulse = smoothstep(0, 0.1, consume).mul(float(0.85).add(sin(time.mul(1.5).add(seed.mul(12))).mul(0.15)));
   const width = max(0.012, pixel.mul(0.5));
   const seam = smoothstep(width.sub(pixel.mul(0.5)), width.add(pixel.mul(0.5)), edge).oneMinus().mul(min(1, float(0.012).div(width)));
@@ -48,26 +48,32 @@ export function cellLight(face: THREE.Node<'vec2'>, seed: THREE.Node<'float'>, c
 const CELL = 2;
 
 /**
- * `color`, the colour of a building's surface at this pixel, as the fog takes it: whole before the band, taken apart
- * in it a cell of `CELL` metres at a time, each in its own moment, with a lit seam around a cell that is going, and
- * the horizon's colour `horizon` at its end. A pixel whose cell is gone is discarded. `normal` is the surface's, in
- * the world.
+ * How the fog takes a building's surface at this pixel: whole before the band, taken apart in it a cell of `CELL`
+ * metres at a time, each in its own moment, with a lit seam around a cell that is going, and the horizon's colour at
+ * its end. A pixel whose cell is gone is discarded. `normal` is the surface's, in the world, and `place` where it
+ * is. Call it outside any branch: it asks the neighbouring pixels. What it gives back changes a variable `color`
+ * and costs next to nothing before the band.
  */
-export function dissolve(color: THREE.Node<'vec3'>, normal: THREE.Node<'vec3'>, horizon: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
-  const progress = groundDistance().sub(fogNear).div(max(fogFar.sub(fogNear), 0.001)).clamp(0, 1);
-  // The cell this pixel is in, a little behind the surface so a face on a cell's boundary belongs to one.
-  const cell = floor(positionWorld.sub(normal.mul(0.01)).div(CELL));
-  const seed = cellSeed(cell);
-  const threshold = mix(0.46, 0.54, seed);
-  const jitter = sin(time.mul(1.7).add(seed.mul(25))).mul(0.018).mul(sin(progress.mul(Math.PI)));
-  const consume = smoothstep(max(0, threshold.sub(0.75)), min(1, threshold.add(0.75)), progress.add(jitter));
+export function dissolving(normal: THREE.Node<'vec3'>, place: THREE.Node<'vec3'> = positionWorld) {
+  const progress = groundDistance().sub(fogNear).div(max(fogFar.sub(fogNear), 0.001)).clamp(0, 1).toVar();
   // Where in its cell's face the pixel is, to draw the seam along the face's edges.
   const n = abs(normal);
-  const face = select(n.y.greaterThan(0.5), positionWorld.xz, select(n.x.greaterThan(0.5), positionWorld.zy, positionWorld.xy)).div(CELL);
-  const surface = smoothstep(0, 0.35, consume).oneMinus();
-  const absorbed = smoothstep(0.22, 0.85, consume);
-  const light = cellLight(face, seed, consume);
-  absorbed.greaterThanEqual(1).discard();
-  const lit = color.mul(surface).add(light);
-  return mix(lit, horizon, absorbed);
+  const face = select(n.y.greaterThan(0.5), place.xz, select(n.x.greaterThan(0.5), place.zy, place.xy)).div(CELL).toVar();
+  const step = fwidth(fract(face)).toVar();
+  return (color: THREE.Node<'vec3'>, horizon: THREE.Node<'vec3'>): void => {
+    If(progress.greaterThan(0), () => {
+      // The cell this pixel is in, a little behind the surface so a face on a cell's boundary belongs to one.
+      const cell = floor(place.sub(normal.mul(0.01)).div(CELL));
+      const seed = cellSeed(cell);
+      const threshold = mix(0.46, 0.54, seed);
+      const jitter = sin(time.mul(1.7).add(seed.mul(25))).mul(0.018).mul(sin(progress.mul(Math.PI)));
+      const consume = smoothstep(max(0, threshold.sub(0.75)), min(1, threshold.add(0.75)), progress.add(jitter));
+      const surface = smoothstep(0, 0.35, consume).oneMinus();
+      const absorbed = smoothstep(0.22, 0.85, consume);
+      const light = cellLight(face, seed, consume, step);
+      absorbed.greaterThanEqual(1).discard();
+      const lit = color.mul(surface).add(light);
+      color.assign(mix(lit, horizon, absorbed));
+    });
+  };
 }

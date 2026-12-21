@@ -113,7 +113,8 @@ vec3 pavement(vec3 ray) {
   float dist = length(direction);
   float close = 1. - smoothstep(14., 68., dist);
   vec3 mirror = textureLod(sky, skyUV(ray * vec3(1,-1,1)), 2.6).rgb;
-  vec3 glass = vec3(.007,.012,.022) + .23 * mix(haze(max(0., -ray.y)), mirror, detail);
+  float through = .2 + .66 * pow(1. - clamp(-ray.y, 0., 1.), 5.);
+  vec3 glass = vec3(.007,.012,.022) + through * mix(haze(max(0., -ray.y)), mirror, detail);
 
   vec2 pixel = fwidth(point);
   vec2 corner = abs(repeatAt(point + 2., 4.));
@@ -135,7 +136,7 @@ vec3 pavement(vec3 ray) {
     * (1. - smoothstep(.23, .25, abs(fract(along / 4. + .5) - .5) * 4.)) * close;
   float middle = stroke(street, max(pixel.x, pixel.y), .09, 12.) * step(abs(repeatAt(along, 12.)), 3.) * step(12., along);
   float pool = exp(-(pow(repeatAt(along, 32.), 2.) + pow(street - 9., 2.)) / 46.);
-  vec3 lamps = vec3(1,.62,.3) * (mix(.42 * pool, .2, smoothstep(120., 700., dist)) + .035)
+  vec3 lamps = vec3(1,.62,.3) * mix(.32 * pool, .13, smoothstep(120., 700., dist))
     * (1. - smoothstep(9., 16., street));
   vec3 lit = slab + vec3(.17,.69,.95) * (spill + .68 * second)
     + vec3(.82,.97,1) * (strip + .66 * pins) + vec3(1,.74,.4) * (inlay + .8 * middle) + lamps;

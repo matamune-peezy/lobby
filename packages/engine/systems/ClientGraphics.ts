@@ -118,6 +118,7 @@ export class ClientGraphics extends System<GraphicsEvents> {
   pixelRatio = 1;
   #quality: 'low' | 'auto' | 'high' = 'auto';
   #rescale = false;
+  #touch?: MediaQueryList;
 
   #chosen: number | null = null;
 
@@ -133,6 +134,16 @@ export class ClientGraphics extends System<GraphicsEvents> {
    */
   get viewDistance(): number {
     return clampViewDistance(this.#chosen ?? NaN, this.#quality);
+  }
+
+  /**
+   * Whether the street's ground mirrors the buildings and lamps, and not the sky alone (../extras/world/ground). It
+   * costs no draw call but as many triangles again, which counts where triangles are dear: so by itself it is left
+   * out on a phone or a tablet and with WebGL 2, and High or Low settles it.
+   */
+  get mirrors(): boolean {
+    if (this.#quality !== 'auto') return this.#quality === 'high';
+    return this.backend === 'webgpu' && !(this.#touch ??= matchMedia('(pointer: coarse)')).matches;
   }
 
   /** Chooses the view distance, or with null leaves it to the graphics quality. Emits `horizon` if it changed. */

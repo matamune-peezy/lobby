@@ -12,7 +12,6 @@
 // `postLateUpdate` of ./ClientInteriors, which is registered last, and this scene in the `commit` of
 // ./ClientGraphics. Only the visitor's own avatar is moved later, in the `postLateUpdate` of the entities.
 
-import { Fn, dot, positionWorldDirection, sin, texture, time, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { StageGeometry, type StageHit } from '../extras/block/ClientStageGeometry';
 import { facadeMaterial } from '../extras/block/OutsideMaterial';
@@ -21,10 +20,12 @@ import type { BlockInfo } from '../entities/Block';
 import type { Node } from '../nodes/Node';
 import { createGround } from '../extras/world/ground';
 import type { Ground } from '../extras/world/ground';
+import { createLamps } from '../extras/world/lamps';
+import type { Lamps } from '../extras/world/lamps';
 import { HORIZON, type SkyPixels } from '../extras/world/sky';
 import { VIEW_DISTANCE } from '../extras/world/viewDistance';
 import { FOG_BEGINS, FOG_WHOLE, fogFar, fogNear } from '../extras/world/fog';
-import { makeSky, skyUV } from '../extras/world/skyTexture';
+import { createSky, makeSky } from '../extras/world/skyTexture';
 import type { WorldOptions } from '../World';
 
 /** What `ClientStage` emits. */
@@ -59,6 +60,9 @@ export class ClientStage extends System<StageEvents> {
   /** The ground, which `postUpdate` keeps under the rig. */
   #ground!: Ground;
 
+  /** The lamps along the avenues around the rig. */
+  #lamps!: Lamps;
+
   /** What the people inside the visitor's block hang under, while the visitor is in one. */
   #inside: THREE.Object3D | null = null;
 
@@ -82,20 +86,12 @@ export class ClientStage extends System<StageEvents> {
     this.geometry = new StageGeometry(this, facadeMaterial(sky));
     this.keep(this.geometry.spare());
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    scene.backgroundNode = Fn(() => {
-      const ray = positionWorldDirection;
-      const light = texture(sky, skyUV(ray));
-      if (still) return vec4(light.rgb, 1);
-      // Only the star contribution flickers. Two slow waves keep nearby stars
-      // out of sync while their positions stay fixed when the camera turns.
-      const phase = dot(ray, vec3(91, 147, 61));
-      const pulse = sin(phase.add(time.mul(3.6))).mul(0.17)
-        .add(sin(dot(ray, vec3(-167, 83, 42)).sub(time.mul(5.2))).mul(0.11));
-      return vec4(light.rgb.add(light.a.mul(pulse)), 1);
-    })();
+    this.add(createSky(sky, { still, reversed: this.world.graphics.renderer?.reversedDepthBuffer === true }));
     this.#ground = createGround(sky);
+    this.#lamps = createLamps();
     this.add(this.world.graphics.rig);
     this.add(this.#ground.mesh);
+    this.add(this.#lamps.mesh);
   }
 
   postLateUpdate(delta: number): void {
@@ -113,6 +109,7 @@ export class ClientStage extends System<StageEvents> {
     fog.near = fogNear.value;
     fog.far = fogFar.value;
     view.updateMatrixWorld();
+    this.#ground.mirrors = this.geometry.mirrors = this.#lamps.mirrors = this.world.graphics.mirrors ?? true;
     const changed = this.world.outsides.prepare(view, height, delta, auto);
     this.geometry.update(view, changed);
     return changed;
@@ -178,7 +175,9 @@ export class ClientStage extends System<StageEvents> {
     // coordinates, so it does not appear to move.
     this.#ground.mesh.position.set(rig.position.x, 0, rig.position.z);
     // Its curbs keep to the margins of the districts around, which an area may have changed.
-    this.#ground.follow(rig.position.x, rig.position.z, this.world.network?.areas() ?? []);
+    const areas = this.world.network?.areas() ?? [];
+    this.#ground.follow(rig.position.x, rig.position.z, areas);
+    this.#lamps.follow(rig.position.x, rig.position.z, areas);
     this.scene.updateMatrixWorld();
   }
 

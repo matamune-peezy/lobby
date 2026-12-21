@@ -2,7 +2,7 @@
 // its lifetime. Visible instances get fresh, dense GPU slots as the view changes.
 import * as T from 'three/webgpu';
 import { LooseOctree, type SpatialHandle } from '../world/LooseOctree';
-import { ShapeGeometry } from './ClientShapeGeometry';
+import { MIRRORED, ShapeGeometry, reflected } from './ClientShapeGeometry';
 import type { Shape } from './ExteriorShapes';
 
 export interface StageHit {
@@ -27,13 +27,20 @@ interface Entry {
   matrix: T.Matrix4;
   coverage: Coverage;
   source: { shape: Shape; batch: Batch };
+  /** The update that last found it in view. */
+  seen: number;
 }
 
 interface Batch {
+  /** The template, for picking. */
   geometry: T.BufferGeometry;
+  /** What is drawn: the template and its reflection. */
+  drawn: T.BufferGeometry;
   bytes: number;
   references: number;
   visible: Entry[];
+  /** The instances in the buffers of `mesh`, in their order. */
+  written: Entry[];
   mesh?: T.InstancedMesh;
 }
 
@@ -41,6 +48,12 @@ interface Owner {
   add(object: T.Object3D): void;
   remove(object: T.Object3D): void;
 }
+
+/** Whether two lists hold the same instances in the same order. */
+const same = (a: readonly Entry[], b: readonly Entry[]) => a.length === b.length && a.every((entry, i) => entry === b[i]);
+
+/** Which plane of a frustum is the far one. */
+const FAR = 4;
 
 const fields = ['blockLow', 'blockHigh', 'finish'];
 const stride = (16 + fields.length * 4) * 4;
@@ -54,8 +67,25 @@ export class StageGeometry {
   readonly #frustum = new T.Frustum();
   readonly #clip = new T.Matrix4();
   readonly #last = new T.Matrix4();
+  readonly #below = new T.Frustum();
+  #update = 0;
   readonly #drawn = new Set<string>();
   #dirty = true;
+  #mirrors = true;
+
+  /** Whether the reflections are drawn, which are the second half of every shape's triangles (`reflected`). */
+  get mirrors(): boolean { return this.#mirrors; }
+  set mirrors(on: boolean) {
+    if (on === this.#mirrors) return;
+    this.#mirrors = on;
+    this.#dirty = true;
+    for (const { drawn } of this.#batches.values()) this.#half(drawn);
+  }
+
+  #half(drawn: T.BufferGeometry): void {
+    drawn.setDrawRange(0, this.#mirrors ? Infinity : drawn.index!.count / 2);
+  }
+
   /** Geometry and instance buffer bytes only. */
   readonly stats = { drawn: 0, allocated: 0, active: 0 };
 
@@ -65,7 +95,7 @@ export class StageGeometry {
   }
 
   spare(): T.InstancedMesh {
-    return this.#create(new T.BoxGeometry(), 1);
+    return this.#create(reflected(new T.BoxGeometry()), 1);
   }
 
   get size() { return this.#tree.size; }
@@ -75,12 +105,14 @@ export class StageGeometry {
     const { geometry, matrix } = this.#templates.place(shape, origin, full);
     let batch = this.#batches.get(geometry);
     if (!batch) {
-      const bytes = Object.values(geometry.attributes).reduce((n,a) => n + a.array.byteLength, geometry.index?.array.byteLength ?? 0);
-      batch = { geometry, bytes, visible: [], references: 0 };
+      const drawn = reflected(geometry);
+      this.#half(drawn);
+      const bytes = Object.values(drawn.attributes).reduce((n,a) => n + a.array.byteLength, drawn.index!.array.byteLength);
+      batch = { geometry, drawn, bytes, visible: [], written: [], references: 0 };
       this.#batches.set(geometry, batch);
     }
     batch.references++;
-    return this.#track({ host, instance, clip: box.clone(), matrix, coverage, source: { batch, shape } }, origin);
+    return this.#track({ host, instance, clip: box.clone(), matrix, coverage, source: { batch, shape }, seen: 0 }, origin);
   }
 
   #track(entry: Entry, origin: T.Vector3): StageHandle {
@@ -143,16 +175,31 @@ export class StageGeometry {
     this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     if (!this.#dirty && !changed && this.#clip.equals(this.#last)) return;
     this.#last.copy(this.#clip);
+    // While nothing but the camera moves, a batch that shows the same instances as before is left as it is.
+    const stale = this.#dirty || changed;
     this.#dirty = false;
     this.#frustum.setFromProjectionMatrix(this.#clip, camera.coordinateSystem, camera.reversedDepth);
     this.#drawn.clear();
     for (const batch of this.#batches.values()) batch.visible.length = 0;
-    this.#tree.visible(this.#frustum, entry => {
+    const now = ++this.#update;
+    const show = (entry: Entry) => {
       const { coverage, source } = entry;
-      if (coverage.start >= coverage.end) return;
+      if (entry.seen === now || coverage.start >= coverage.end) return;
+      entry.seen = now;
       this.#drawn.add(entry.host);
       source.batch.visible.push(entry);
-    });
+    };
+    this.#tree.visible(this.#frustum, show);
+    // Looking down, the ground shows what stands above the picture: whatever the same view would see that is
+    // turned over at the ground, as far as the ground mirrors.
+    if (this.#mirrors && camera.matrixWorld.elements[9] > 0.02) {
+      for (const [i, plane] of this.#frustum.planes.entries()) {
+        this.#below.planes[i].copy(plane).normal.y *= -1;
+      }
+      const m = camera.matrixWorld.elements;
+      this.#below.planes[FAR].setComponents(m[8], 0, m[10], MIRRORED * Math.hypot(m[8], m[10]) - m[8] * m[12] - m[10] * m[14]);
+      this.#tree.visible(this.#below, show);
+    }
 
     const stats = this.stats;
     stats.drawn = this.#drawn.size;
@@ -160,17 +207,19 @@ export class StageGeometry {
     for (const [geometry, batch] of this.#batches) {
       if (!batch.references) {
         this.#discard(batch);
+        batch.drawn.dispose();
         this.#batches.delete(geometry);
         this.#templates.release(geometry);
         continue;
       }
       const count = batch.visible.length;
       if (count) {
-        this.#write(batch);
+        if (stale || !same(batch.visible, batch.written)) this.#write(batch);
         stats.active += batch.bytes + stride * count;
       } else if (batch.mesh) {
         batch.mesh.count = 0;
         batch.mesh.visible = false;
+        batch.written.length = 0;
       }
       stats.allocated += batch.bytes + stride * (batch.mesh?.instanceMatrix.count ?? 0);
     }
@@ -189,7 +238,7 @@ export class StageGeometry {
   }
 
   #write(batch: Batch): void {
-    const { geometry, visible } = batch;
+    const { drawn: geometry, visible } = batch;
     const count = visible.length;
     if (!batch.mesh || batch.mesh.instanceMatrix.count < count || batch.mesh.instanceMatrix.count > 4 * batch.references) {
       if (batch.mesh) {
@@ -203,6 +252,7 @@ export class StageGeometry {
       this.#owner.add(batch.mesh);
     }
     const mesh = batch.mesh;
+    batch.written = visible.slice();
     mesh.count = count;
     mesh.visible = true;
     const { blockLow, blockHigh, finish } = geometry.attributes;

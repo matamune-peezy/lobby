@@ -1,6 +1,39 @@
 import * as T from 'three/webgpu';
 import type { Shape } from './ExteriorShapes';
 
+/** How far from the camera the ground mirrors buildings, in metres along the ground. In a dense city the ones behind
+ * would cost more than they show. */
+export const MIRRORED = 90;
+
+/**
+ * What the street draws of a template: its triangles, and once more those the ground mirrors, in one geometry, so
+ * that a reflection costs no draw call of its own. `side` is 1 for a corner that stands and -1 for one that hangs
+ * under the ground, which ./OutsideMaterial turns over. Turned over, a triangle runs the other way round, so the
+ * hanging ones are listed backwards. Picking goes by the template alone.
+ */
+export function reflected(template: T.BufferGeometry): T.BufferGeometry {
+  const { position, normal } = template.attributes;
+  const count = position.count;
+  const twice = (values: ArrayLike<number>) => {
+    const both = new Float32Array(values.length * 2);
+    both.set(values);
+    both.set(values, values.length);
+    return both;
+  };
+  const geometry = new T.BufferGeometry();
+  geometry.name = template.name;
+  geometry.setAttribute('position', new T.BufferAttribute(twice(position.array), 3));
+  geometry.setAttribute('normal', new T.BufferAttribute(twice(normal.array), 3));
+  geometry.setAttribute('side', new T.BufferAttribute(new Float32Array(count * 2).fill(1).fill(-1, count), 1));
+  const corners = template.index?.array ?? Array.from({ length: count }, (_, i) => i);
+  const index: number[] = Array.from(corners);
+  for (let i = 0; i < corners.length; i += 3) index.push(corners[i] + count, corners[i + 2] + count, corners[i + 1] + count);
+  geometry.setIndex(index);
+  // Of what stands, as the template has it.
+  geometry.boundingBox = template.boundingBox;
+  return geometry;
+}
+
 /** Share unit geometry between finishes, block owners and detail levels. */
 export class ShapeGeometry {
   private readonly templates = new Map<string, T.BufferGeometry>();

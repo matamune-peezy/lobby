@@ -2,7 +2,7 @@
 // approach and one thin blue rim for the detailed exterior. Per block only
 // the footprint and colour change. Neither drawing asks for any content.
 import * as T from 'three/webgpu';
-import { attribute, positionGeometry, vec3, vec4 } from 'three/tsl';
+import { attribute, cameraPosition, mix, positionGeometry, smoothstep, varying, vec3, vec4 } from 'three/tsl';
 import { CLOSE_DETAIL_M, KEEP_DETAIL_M } from '../entities/Exterior';
 import { DOORSTEP_M } from '../extras/block/Doorstep';
 import { System } from './System';
@@ -69,11 +69,15 @@ function material() {
   const bounds = attribute('footprint', 'vec4');
   const tint = attribute('aura', 'vec4');
   const base = bounds.xy.add(bounds.zw.mul(corner.xy));
-  surface.positionNode = positionGeometry.add(vec3(base.x, 0, base.y));
+  const place = positionGeometry.add(vec3(base.x, 0, base.y));
+  surface.positionNode = place;
+  // It says how far a block is with loading, which matters to whoever is about to walk in. From farther off the
+  // building is the thing to see.
+  const near = varying(mix(1, .3, smoothstep(5, 18, place.sub(cameraPosition).length())));
   const { r, g, b } = new T.Color('#39deff');
   const blue = vec3(r, g, b).mul(tint.w);
   const rgb = tint.rgb.mul(corner.w.oneMinus()).add(blue.mul(corner.w));
-  surface.fragmentNode = vec4(rgb.mul(corner.z), 1);
+  surface.fragmentNode = vec4(rgb.mul(corner.z).mul(near), 1);
   return surface;
 }
 

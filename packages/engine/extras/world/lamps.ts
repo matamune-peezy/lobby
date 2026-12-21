@@ -1,0 +1,137 @@
+// The lamps of the avenues: a slim post every 32 m on both curbs, where the ground has its pools of light
+// (./ground). All of them are one draw call, their reflections in the ground among it.
+
+import { Fn, attribute, cameraPosition, float, max, mix, oneMinus, positionGeometry, positionWorld, select, smoothstep, step, uniform, varying, vec3, vec4 } from 'three/tsl';
+import * as THREE from 'three/webgpu';
+import { rulesOf } from '../block/BlockPlace';
+import type { AreaGround } from '../block/BlockPlace';
+import { DISTRICT_SIZE } from './grid';
+import { fogged } from './fog';
+import { PAVEMENT } from './ground';
+import { HORIZON } from './sky';
+
+/** The lamps stand this far apart along an avenue, in metres. The pools of light in ./ground are as far apart. */
+export const LAMP_SPACING = 32;
+
+/**
+ * How far lamps are seen, in metres, and how far without the ground's reflections, where triangles are dear. Over
+ * the last third of it they grow shorter, so none comes or goes at once.
+ */
+const REACH = 240;
+const PLAIN_REACH = 110;
+
+/** How far the camera goes before the lamps around it are picked anew, in metres. */
+const STEP = 32;
+
+const HEIGHT = 5;
+const WIDTH = 0.12;
+
+/** The lamps and what keeps them around the camera. */
+export interface Lamps {
+  mesh: THREE.Mesh;
+  /** Whether the ground mirrors them (`ClientGraphics.mirrors`). */
+  mirrors: boolean;
+  /** Has the lamps around the place `x`, `z` stand on the curbs that `areas` give. Cheap until the camera has gone some way. */
+  follow(x: number, z: number, areas: readonly AreaGround[]): void;
+}
+
+/** Where the lamps within `reach` of `x`, `z` stand: x and z in turn, in metres. */
+export function lampsAround(x: number, z: number, areas: readonly AreaGround[] = [], reach = REACH): number[] {
+  const places: number[] = [];
+  const put = (px: number, pz: number) => {
+    if (Math.hypot(px - x, pz - z) <= reach) places.push(px, pz);
+  };
+  const first = (at: number) => Math.floor((at - reach) / DISTRICT_SIZE);
+  const last = (at: number) => Math.floor((at + reach) / DISTRICT_SIZE);
+  for (let i = first(x); i <= last(x); i++) {
+    for (let k = first(z); k <= last(z); k++) {
+      // An area may leave no room for a pavement, and then none for a lamp.
+      const curb = rulesOf(i, k, areas).margin - PAVEMENT;
+      if (curb <= 0) continue;
+      const [lowX, lowZ] = [i * DISTRICT_SIZE, k * DISTRICT_SIZE];
+      for (let along = LAMP_SPACING; along < DISTRICT_SIZE; along += LAMP_SPACING) {
+        if (along <= curb || along >= DISTRICT_SIZE - curb) continue;
+        for (const across of [curb, DISTRICT_SIZE - curb]) {
+          put(lowX + across, lowZ + along);
+          put(lowX + along, lowZ + across);
+        }
+      }
+    }
+  }
+  return places;
+}
+
+/** A post without its ends, standing, and hanging under the ground as its own reflection. */
+function post(): THREE.InstancedBufferGeometry {
+  const position: number[] = [], index: number[] = [];
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  for (const up of [1, -1]) {
+    const from = position.length / 3;
+    for (const y of [0, HEIGHT * up]) for (const [x, z] of corners) position.push(x * WIDTH / 2, y, z * WIDTH / 2);
+    for (let a = 0; a < 4; a++) {
+      const b = (a + 1) % 4;
+      const [p, q] = up > 0 ? [a, b] : [b, a];
+      index.push(from + p, from + p + 4, from + q, from + q, from + p + 4, from + q + 4);
+    }
+  }
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+export function createLamps(): Lamps {
+  const geometry = post();
+  const material = new THREE.NodeMaterial();
+  material.fog = false;
+  const at = attribute('place', 'vec2');
+  const reach = uniform(REACH);
+  let mirrors = true;
+  const tall = oneMinus(smoothstep(reach.mul(0.65), reach, at.sub(cameraPosition.xz).length()));
+  // Never thinner than the picture can show: a post far away would come and go from pixel to pixel.
+  const wide = max(1, at.sub(cameraPosition.xz).length().div(110));
+  material.positionNode = positionGeometry.mul(vec3(wide, tall, wide)).add(vec3(at.x, 0, at.y));
+  const height = varying(positionGeometry.y.abs().div(HEIGHT)) as THREE.Node<'float'>;
+  material.fragmentNode = Fn(() => {
+    const light = step(float(0.7), height);
+    // Under the ground it is a reflection, and the ground is not a perfect mirror.
+    const color = mix(vec3(0.05, 0.06, 0.085), vec3(1, 0.8, 0.55), light.mul(select(positionWorld.y.lessThan(0), 0.7, 1)));
+    return vec4(mix(color, vec3(...HORIZON), fogged(positionWorld.xz.sub(cameraPosition.xz).length())), 1);
+  })();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'Street lamps';
+  mesh.frustumCulled = false;
+
+  let from: [number, number] | undefined;
+  let by: readonly AreaGround[] | undefined;
+  let places = new THREE.InstancedBufferAttribute(new Float32Array(0), 2);
+  return {
+    mesh,
+    get mirrors() { return mirrors; },
+    set mirrors(on) {
+      if (on === mirrors) return;
+      mirrors = on;
+      reach.value = on ? REACH : PLAIN_REACH;
+      geometry.setDrawRange(0, on ? Infinity : geometry.index!.count / 2);
+      from = undefined;
+    },
+    follow(x, z, areas) {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      const same = by === areas || (by?.length === 0 && areas.length === 0);
+      if (from && same && Math.hypot(x - from[0], z - from[1]) < STEP) return;
+      from = [x, z];
+      by = areas;
+      const found = lampsAround(x, z, areas, reach.value + STEP);
+      if (found.length > places.array.length) {
+        // Room for as many as there are anywhere on open ground, so that this is done once.
+        if (places.array.length) geometry.dispose();
+        places = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(found.length, 512)), 2);
+        geometry.setAttribute('place', places);
+      }
+      (places.array as Float32Array).set(found);
+      places.needsUpdate = true;
+      geometry.instanceCount = found.length / 2;
+      mesh.visible = found.length > 0;
+    },
+  };
+}
