@@ -464,6 +464,10 @@
  * 1% of the reviewed mark. Attached TP and SL use reduce-only triggers with 5% bounds.
  * Size from account(coin).active for the matching symbol and side. Shared accounts show
  * USDC once. Check the account mode before using any per-venue balance.
+ * A builder fee is optional. Check for hyperliquid.approveBuilderFee before offering it.
+ * A separate press can set a persistent account-wide maximum for that builder in the main
+ * wallet. Only orders explicitly including builder request the extra fee on fills. Each such
+ * order shows the rate and recipient again. Omitting builder keeps the order fee-free from builders.
  * Always inspect each result and refresh account state. Never retry an uncertain order.
  * Permissions end on wallet or chain changes, disconnect, replacement and leave. Existing
  * orders and exchange approvals can outlive the visit. Keep real account data private.
@@ -2359,7 +2363,13 @@ declare module 'mv' {
     positions: PerpPosition[];
     orders: { coin: string; id: number; size: string; price: string; side: 'buy' | 'sell'; reduceOnly: boolean }[];
   }
+  export interface PerpBuilder {
+    address: string;
+    /** Whole number from 1 to 100. 10 means 0.01% of fill value. */
+    feeTenthsBps: number;
+  }
   export interface PerpOrder {
+    builder?: PerpBuilder;
     /** Use the exact market symbol returned by markets(), including any xyz: prefix. */
     coin: string; side: 'buy' | 'sell'; type: 'market' | 'limit'; size: string;
     /** Required for limit orders. Omit both price and tif for market orders. */
@@ -2384,6 +2394,7 @@ declare module 'mv' {
     /** Pass the exact symbol for side-specific margin and maximum size in base units. */
     account(coin?: string): Promise<PerpAccount>;
     positions(): Promise<PerpPosition[]>;
+    approveBuilderFee(builder: PerpBuilder): Promise<PerpResult>;
     order(order: PerpOrder): Promise<PerpResult>;
     cancel(order: { coin: string; id: number }): Promise<PerpResult>;
     /** Only on flat markets without working orders. */

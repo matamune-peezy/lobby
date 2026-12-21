@@ -19,6 +19,21 @@ const xyzActive = { coin: 'xyz:TSLA', leverage: { type: 'isolated', value: 2 } }
 const xyzBuy = { coin: 'xyz:TSLA', size: '0.1' };
 const buy = { coin: 'BTC', type: 'market', size: '0.00100', side: 'buy' };
 const order = (changes, data = snapshot) => prepare('order', { ...buy, ...changes }, limits, data).action;
+const builder = { address: '0x' + 'ab'.repeat(20), feeTenthsBps: 10 };
+test('builder details are explicit, bounded and only valid on orders', () => {
+  const review = prepare('order', { ...buy, builder }, limits, snapshot);
+  assert.deepEqual(review.action.builder, { b: builder.address, f: 10 });
+  assert.ok(review.details.includes(builder.address));
+  assert.match(review.details.join(' '), /0\.01%/);
+  for (const feeTenthsBps of [-1, 0, 0.1, 101, '10', null]) {
+    assert.throws(() => order({ builder: { ...builder, feeTenthsBps } }));
+  }
+  for (const address of ['0x123', '0x' + '00'.repeat(20), builder.address + '0']) {
+    assert.throws(() => order({ builder: { ...builder, address } }));
+  }
+  assert.throws(() => order({ builder: { ...builder, extra: true } }));
+  assert.throws(() => prepare('leverage', { coin: 'BTC', leverage: 2, mode: 'cross', builder }, limits, snapshot));
+});
 const open = [{ coin: 'BTC', oid: 4321, limitPx: '49000', sz: '0.01', side: 'B' }];
 
 test('perps retain asset IDs and market buys and sells use bounded IOC prices', () => {
@@ -197,7 +212,7 @@ test('agent reuse, replacement, cancellation and visit teardown with the real si
   const wallet = privateKeyToAccount(generatePrivateKey());
   const address = wallet.address.toLowerCase();
   const original = globalThis.Worker, workers = [];
-  let registration, signed = 0, approvals = 0, posted = 0;
+  let cap = 0, registration, signed = 0, approvals = 0, posted = 0;
   globalThis.Worker = class {
     constructor(url) {
       this.thread = new Worker(`
@@ -222,6 +237,11 @@ test('agent reuse, replacement, cancellation and visit teardown with the real si
       assert.equal(method, 'eth_signTypedData_v4');
       assert.equal(params[0], address);
       const typed = JSON.parse(params[1]);
+      if (typed.primaryType === 'HyperliquidTransaction:ApproveBuilderFee') {
+        assert.equal(typed.message.builder, builder.address);
+        assert.equal(typed.message.maxFeeRate, '0.01%');
+        return wallet.signTypedData(typed);
+      }
       assert.equal(typed.primaryType, 'HyperliquidTransaction:ApproveAgent');
       assert.match(typed.message.agentName, /^lobby valid_until \d+$/);
       assert.equal(typed.message.hyperliquidChain, 'Mainnet');
@@ -240,6 +260,11 @@ test('agent reuse, replacement, cancellation and visit teardown with the real si
     assert.equal(options.redirect, 'error');
     assert.equal(options.credentials, 'omit');
     if (url === 'https://api.hyperliquid.xyz/info') {
+      if (body.type === 'maxBuilderFee') {
+        assert.equal(body.user, address);
+        assert.equal(body.builder, builder.address);
+        return reply(cap);
+      }
       if (body.type === 'extraAgents') return reply(registration ? [registration] : []);
       if (body.dex === 'xyz') {
         if (body.type === 'metaAndAssetCtxs') return reply(xyzMeta);
@@ -256,13 +281,21 @@ test('agent reuse, replacement, cancellation and visit teardown with the real si
     }
     assert.equal(url, 'https://api.hyperliquid.xyz/exchange');
     const { action, nonce, expiresAfter, signature } = body;
+    if (action.type === 'approveBuilderFee') {
+      assert.equal(action.builder, builder.address);
+      assert.equal(action.maxFeeRate, '0.01%');
+      assert.equal(action.nonce, nonce);
+      assert.equal(expiresAfter, undefined);
+      cap = 10;
+      return reply({ status: 'ok', response: { type: 'default' } });
+    }
     if (action.type === 'approveAgent') {
       assert.equal(nonce, action.nonce);
       registration = { name: 'lobby', address: action.agentAddress, validUntil: Number(action.agentName.split(' ').at(-1)) };
       return reply({ status: 'ok', response: { type: 'default' } });
     }
     posted++;
-    assert.deepEqual(action, posted === 1 ? order({}) : order(xyzBuy, {
+    assert.deepEqual(action, posted === 3 ? order({ builder }) : posted === 1 ? order({}) : order(xyzBuy, {
       ...snapshot, list: markets(xyzMeta, dexs), active: xyzActive,
     }));
     assert.equal(expiresAfter, nonce + 10000);
@@ -315,6 +348,16 @@ test('agent reuse, replacement, cancellation and visit teardown with the real si
   const tradeXYZ = JSON.stringify({ method: 'order', params: { ...buy, ...xyzBuy } });
   await assert.rejects(next.request('hlTrade', tradeXYZ.replace('xyz:', 'other:')), /Invalid/);
   assert.equal(JSON.parse(await next.request('hlTrade', tradeXYZ)).status, 'resting');
+  const paid = JSON.stringify({ method: 'order', params: { ...buy, builder } });
+  const approve = JSON.stringify({ method: 'approveBuilderFee', params: builder });
+  await assert.rejects(next.request('hlTrade', paid), /separately/);
+  review = () => { throw new DOMException('Cancelled', 'AbortError'); };
+  await assert.rejects(next.request('hlTrade', approve), /Cancelled/);
+  assert.equal(cap, 0);
+  review = () => limits;
+  assert.equal(JSON.parse(await next.request('hlTrade', approve)).status, 'accepted');
+  assert.equal(signed, 2);
+  assert.equal(JSON.parse(await next.request('hlTrade', paid)).status, 'resting');
   registration.address = address;
   await assert.rejects(next.request('hlTrade', trade), /replaced/);
   const fresh = new HyperliquidVisit(session, async () => review());
@@ -329,6 +372,6 @@ test('agent reuse, replacement, cancellation and visit teardown with the real si
     return limits;
   });
   await assert.rejects(expired.request('hlConnect', connect), /Cancelled/);
-  assert.equal(signed, 2);
-  assert.equal(posted, 2);
+  assert.equal(signed, 3);
+  assert.equal(posted, 3);
 });

@@ -2,11 +2,11 @@
 // this tab is the short-lived worker for an already approved account.
 import type { ActiveAssetDataResponse, ClearinghouseStateResponse, ExtraAgentsResponse, MetaAndAssetCtxsResponse, OpenOrdersResponse, PerpDexsResponse, SpotClearinghouseStateResponse } from '@nktkas/hyperliquid/api/info';
 import { recoverTypedDataAddress } from 'viem';
-import { ApproveAgentTypes } from '@nktkas/hyperliquid/api/exchange';
+import { ApproveAgentTypes, ApproveBuilderFeeTypes } from '@nktkas/hyperliquid/api/exchange';
 import { signUserSignedAction, type Signature } from '@nktkas/hyperliquid/signing';
 import { defaultLimits, reviewHyperliquid, type Limits } from '../../ui/WalletDialog';
 import { Refusal, type Provider } from './WalletVisit';
-import { account, fields, markets, prepare, requireValue } from './HyperliquidOrders';
+import { account, builderFee, fields, markets, prepare, requireValue } from './HyperliquidOrders';
 
 type Session = {
   provider: Provider; address: string; chainId: number; owner: string;
@@ -106,7 +106,7 @@ export class HyperliquidVisit {
     this.#connected = false;
   }
 
-  #info<T>(type: string, options: { coin?: string; dex?: 'xyz' } = {}) {
+  #info<T>(type: string, options: { coin?: string; dex?: 'xyz'; builder?: string } = {}) {
     const user = type === 'metaAndAssetCtxs' || type === 'perpDexs' ? undefined : this.session.address;
     return post<T>('info', { type, user, ...options }, this.#stop.signal);
   }
@@ -254,15 +254,59 @@ export class HyperliquidVisit {
       open: [...native.open, ...xyz.open], active };
   }
 
+  async #approveBuilderFee(params: unknown) {
+    const { b: builder, rate: maxFeeRate } = builderFee(params);
+    const { owner, address, chainId, provider, verify, hold } = this.session;
+    const signal = this.#stop.signal;
+    await this.review(owner, signal, hold, address, 'Set Hyperliquid builder fee limit?', [
+      'Builder address', builder, 'New maximum · ' + maxFeeRate + ' of fill value in addition to exchange fees.',
+      'This replaces the account limit for this builder across apps and persists after leaving. Revoke on Hyperliquid. No order is placed.',
+    ], 'Continue in wallet');
+    await verify();
+    signal.throwIfAborted();
+    const nonce = Date.now();
+    const action = { type: 'approveBuilderFee', signatureChainId: ('0x' + chainId.toString(16)) as `0x${string}`,
+      hyperliquidChain: 'Mainnet', maxFeeRate, builder, nonce };
+    const signature = await signUserSignedAction({
+      wallet: {
+        address: address as `0x${string}`,
+        async signTypedData(typed: unknown) {
+          const signature = await provider.request({ method: 'eth_signTypedData_v4', params: [address, JSON.stringify(typed)] });
+          requireValue(typeof signature === 'string' && /^0x[a-fA-F0-9]{130}$/.test(signature));
+          return signature as `0x${string}`;
+        },
+      },
+      action, types: ApproveBuilderFeeTypes,
+    });
+    const signer = await recoverTypedDataAddress({
+      domain: { name: 'HyperliquidSignTransaction', version: '1', chainId,
+        verifyingContract: '0x0000000000000000000000000000000000000000' },
+      types: ApproveBuilderFeeTypes, primaryType: 'HyperliquidTransaction:ApproveBuilderFee',
+      message: { hyperliquidChain: 'Mainnet', maxFeeRate, builder, nonce: BigInt(nonce) },
+      signature: { r: signature.r, s: signature.s, v: BigInt(signature.v) },
+    });
+    requireValue(signer.toLowerCase() === address, 'Approval signed by another account.');
+    await verify();
+    signal.throwIfAborted();
+    requireValue(Date.now() - nonce < 120000, 'Approval timed out. Reconnect.');
+    return this.#exchange({ action, nonce, signature });
+  }
+
   async #trade(method: string, params: unknown) {
     const { owner, address, verify, hold } = this.session;
     const signal = this.#stop.signal;
     const agent = this.#agent, limits = this.#limits;
     requireValue(agent && limits && agents.get(address) === agent, 'Enable trading first.');
+    if (method === 'approveBuilderFee') return this.#approveBuilderFee(params);
     requireValue(['order', 'margin', 'leverage', 'cancel'].includes(method));
     const coin = (params as { coin?: unknown })?.coin;
     checkCoin(coin);
     const first = prepare(method, params, limits, await this.#snapshot(coin));
+    if (first.action.builder) {
+      const { b, f } = first.action.builder as { b: string; f: number };
+      const cap = await this.#info<number>('maxBuilderFee', { builder: b });
+      requireValue(Number.isSafeInteger(cap) && cap >= f, 'Approve the builder fee separately first.');
+    }
     const started = Date.now();
     await this.review(owner, signal, hold, address, first.title, [first.settings, ...first.details,
       'Real funds. Check your account after submission.'], 'Confirm on mainnet');

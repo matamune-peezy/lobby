@@ -760,6 +760,7 @@
       markets: () => hl('hlRead', 'markets'),
       account: coin => hl('hlRead', 'account', coin === undefined ? undefined : { coin }),
       positions: () => hl('hlRead', 'positions'),
+      approveBuilderFee: builder => hl('hlTrade', 'approveBuilderFee', builder),
       order: order => hl('hlTrade', 'order', order),
       cancel: order => hl('hlTrade', 'cancel', order),
       leverage: settings => hl('hlTrade', 'leverage', settings),

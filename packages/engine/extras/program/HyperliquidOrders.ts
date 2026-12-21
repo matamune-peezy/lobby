@@ -13,6 +13,17 @@ export function fields(input: unknown, allowed: string[]): asserts input is Reco
     Object.keys(input).every(key => allowed.includes(key)));
 }
 
+// Hyperliquid expresses builder fees in tenths of one basis point.
+export function builderFee(input: unknown) {
+  fields(input, ['address', 'feeTenthsBps']);
+  const { address, feeTenthsBps: f } = input;
+  requireValue(typeof address === 'string' && /^0x[0-9a-fA-F]{40}$/.test(address) && !/^0x0{40}$/.test(address),
+    'Invalid builder address.');
+  requireValue(typeof f === 'number' && Number.isSafeInteger(f) && f >= 1 && f <= 100,
+    'Builder fee must be between 0.001% and 0.1%.');
+  return { b: address.toLowerCase() as `0x${string}`, f, rate: f / 1000 + '%' };
+}
+
 const unit = 100000000n;
 function units(s: unknown, decimals = 8) {
   requireValue(typeof s === 'string' && /^(0|[1-9]\d{0,14})(\.\d{1,8})?$/.test(s), 'Invalid decimal amount.');
@@ -65,7 +76,7 @@ export type Review = { action: Record<string, unknown>; title: string; details: 
 
 export function prepare(method: string, input: unknown, limits: Limits,
     { list, state, otherState, open, active }: Snapshot, fixedPrice?: string): Review {
-  fields(input, ['coin', 'id', 'mode', 'leverage', 'amount', 'side', 'type', 'price', 'size', 'reduceOnly', 'tif', 'tp', 'sl']);
+  fields(input, ['coin', 'id', 'mode', 'leverage', 'amount', 'side', 'type', 'price', 'size', 'reduceOnly', 'tif', 'tp', 'sl', 'builder']);
   const { coin, side, type, mode, leverage } = input;
   const market = list.find(m => m.coin === coin);
   requireValue(market && coin === active.coin, 'Market unavailable.');
@@ -107,7 +118,7 @@ export function prepare(method: string, input: unknown, limits: Limits,
       'Add ' + coin + ' margin?', 'Move ' + decimal(amount) + ' USDC to this isolated position. This increases capital at risk.');
   }
   requireValue(method === 'order');
-  fields(input, ['coin', 'side', 'type', 'price', 'size', 'reduceOnly', 'tif', 'tp', 'sl', 'mode', 'leverage']);
+  fields(input, ['coin', 'side', 'type', 'price', 'size', 'reduceOnly', 'tif', 'tp', 'sl', 'mode', 'leverage', 'builder']);
   const buy = side === 'buy', reduce = input.reduceOnly === true;
   requireValue((buy || side === 'sell') && (type === 'market' || type === 'limit') &&
     (input.reduceOnly === undefined || typeof input.reduceOnly === 'boolean'));
@@ -172,6 +183,12 @@ export function prepare(method: string, input: unknown, limits: Limits,
     details.push((tpsl === 'tp' ? 'Take profit' : 'Stop loss') + ' $' + decimal(trigger) +
       ' · Reduce only · Limit $' + decimal(cap) + ' · Fill not guaranteed');
   }
-  return review({ type: 'order', orders, grouping: orders.length > 1 ? 'normalTpsl' : 'na' },
+  const action: Review['action'] = { type: 'order', orders, grouping: orders.length > 1 ? 'normalTpsl' : 'na' };
+  if (input.builder !== undefined) {
+    const { b, f, rate } = builderFee(input.builder);
+    action.builder = { b, f };
+    details.push('Additional builder fee · ' + rate + ' of each fill value, including any attached exits', b);
+  }
+  return review(action,
     (buy ? 'Buy ' : 'Sell ') + coin + '?', ...details);
 }
