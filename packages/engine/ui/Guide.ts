@@ -69,7 +69,7 @@ export class Guide {
     const phone = document.body.classList.contains('touch');
     if (!this.#look && !this.#walk) this.#show(phone ? 'Drag to look around' : document.pointerLockElement ? 'Move the mouse to look around' : 'Click to look around');
     else if (!this.#walk) this.#show(phone ? 'Push the stick to move' : 'Move', 'WASD');
-    else if (!this.#jump && mounts.riding) this.#show('');
+    else if (!this.#jump && mounts?.riding) this.#show('');
     else if (!this.#jump) this.#show(phone ? 'Tap A to jump' : 'Jump', 'Space');
     else {
       this.#last ||= time;

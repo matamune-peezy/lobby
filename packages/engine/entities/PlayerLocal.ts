@@ -196,7 +196,7 @@ export class PlayerLocal extends Entity {
    */
   goTo(x: number, z: number, yaw: number): boolean {
     if (this.world.interiors.steering) return false;
-    this.world.mounts.ride(false);
+    this.world.mounts?.ride(false);
     this.body.toggleFlying(false);
     this.body.reset(new THREE.Vector3(x, 0, z));
     this.face(yaw, 0);
@@ -220,7 +220,7 @@ export class PlayerLocal extends Entity {
     const { body } = this;
     const { input } = controls;
     const inside = !!entities.blockAt(body.position);
-    const mount = mounts.riding ? mounts.design : undefined;
+    const mount = mounts?.riding ? mounts.design : undefined;
     const free = this.#control.active;
     const entering = this.#entering();
     if (!entering) this.face(body.yaw - controls.lookX, body.pitch - controls.lookY);
@@ -234,8 +234,8 @@ export class PlayerLocal extends Entity {
       this.#showView();
       // On the street it takes a mount to fly. Whoever flies out of a block goes on on theirs.
       if (!inside) {
-        if (controls.flightPressed) mounts.toggle();
-        else if (!mounts.riding && body.flying) mounts.ride(true);
+        if (controls.flightPressed) mounts?.toggle();
+        else if (mounts && !mounts.riding && body.flying) mounts.ride(true);
       } else if (!interiors.flies) body.toggleFlying(false);
       else if (controls.flightPressed) body.toggleFlying();
       rig.rotation.y = riding ? riding.heading : body.yaw;
