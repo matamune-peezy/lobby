@@ -25,6 +25,8 @@ export class HeldTablet {
   readonly #hinge = new TabletHinge();
   readonly #photo = new THREE.RenderTarget(512, 384);
   readonly #skyline = new THREE.PerspectiveCamera(60, this.#photo.width / this.#photo.height, .45, 2000);
+  readonly #date = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  readonly #timeOfDay = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   #opening = 0;
   #clock?: number;
   // A block's inside ends in a pass of its own straight to the canvas, and the street in a multisampled
@@ -51,12 +53,20 @@ export class HeldTablet {
     this.#project.domElement.appendChild(face);
   }
 
+  // Warm the populated street and hand as the arrival screen fades. No
+  // controls, timers or pixel readback until the visitor opens the menu.
+  preload(): void {
+    if (this.dialog.open || this.#opening) return;
+    const { graphics } = this.world;
+    if (!this.#still) void this.#photograph().catch(() => {});
+    void graphics.renderer.compileAsync(this.#scene, graphics.view).catch(() => {});
+  }
+
   // Frame the four corners at the nearest avenue crossing, with sky above
   // the buildings for the clock. All three crops use the same exposure.
-  async #photograph(opening: number): Promise<void> {
+  async #photograph(opening?: number): Promise<void> {
     const { graphics } = this.world;
     if (!graphics.mirrors || graphics.covered || graphics.backend !== 'webgpu') return;
-    this.#face.element.classList.add('skyline');
     const { rig } = graphics;
     const camera = this.#skyline;
     // The opened portrait display crops more from the sides than its cover.
@@ -66,9 +76,10 @@ export class HeldTablet {
     const distance = Math.min(108, graphics.viewDistance * .55);
     camera.position.set(x - distance, distance * .31, z + distance * .14);
     camera.lookAt(x, distance * .36, z);
+    if (opening !== undefined) this.#face.element.classList.add('skyline');
     const { width, height } = this.#photo;
-    const pixels = await graphics.photographStreet(camera, this.#photo);
-    if (this.#opening !== opening || !this.#face.element.classList.contains('folding')) return;
+    const pixels = await graphics.photographStreet(camera, this.#photo, opening === undefined);
+    if (!pixels || this.#opening !== opening || !this.#face.element.classList.contains('folding')) return;
     const image = new ImageData(width, height);
     image.data.set(pixels);
     for (const paper of this.#face.element.querySelectorAll('.wallpaper')) {
@@ -105,8 +116,8 @@ export class HeldTablet {
 
   #time(): void {
     const now = new Date();
-    const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
-    const time = now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const date = this.#date.format(now);
+    const time = this.#timeOfDay.format(now);
     for (const clock of this.#face.element.querySelectorAll('.lock, .clock')) {
       clock.querySelector('span')!.textContent = date;
       clock.querySelector('time')!.textContent = time;
@@ -221,6 +232,8 @@ function particles() {
     depthTest: false, depthWrite: false, fog: false, toneMapped: false,
   });
   const dust = new THREE.InstancedMesh(new THREE.PlaneGeometry(), material, 1500);
+  // The hand is always in view when drawn, but has no pose yet during preload.
+  dust.frustumCulled = false;
   const point = new THREE.Matrix4();
   for (let i = 0; i < dust.count; ++i) {
     const t = Math.random(), a = t * 1.95 - .2;

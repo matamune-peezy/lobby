@@ -3404,6 +3404,8 @@ async function arrival(browser, node) {
       return program && canvas.width === innerWidth && gl.getUniform(program, gl.getUniformLocation(program, 'detail')) === 1;
     });
     check(!await page.isVisible('#tablet'), 'tablet visible before the world');
+    const laidOut = await page.evaluate(() => !document.getElementById('holder').open && document.getElementById('launcher').offsetWidth > 0);
+    check(laidOut && !await page.isVisible('#holder'), 'the launcher should be laid out but remain hidden during arrival');
     loading = await page.screenshot();
     await shot(page, 'arrival');
   } finally {
@@ -3456,6 +3458,10 @@ async function tablet(browser, node) {
   await page.waitForFunction(() => document.getElementById('population').textContent === 'Connected');
   await page.waitForFunction(() => window.mv.entities.blocks.size === 2);
   await page.waitForFunction(() => window.mv.outsides.list().filter(site => site.corner).length === 2);
+  check(!await menu.isVisible() && await page.evaluate(() => !window.mv.player.grip && !document.querySelector('.wallpaper canvas')),
+    'preloading should leave the tablet closed without taking a picture');
+  check(await page.evaluate(() => window.mv.engine.graphics.renderer.getRenderTarget() === null),
+    'the street was still drawing into the wallpaper after preload');
   await shot(page, 'street');
   await page.keyboard.press('Tab');
   await settled(page);
@@ -3484,7 +3490,15 @@ async function tablet(browser, node) {
   }
   await shot(page, 'home');
   const apps = await page.locator('#face nav button').allTextContents();
-  check(apps.map(name => name.trim()).join() === 'Social,Block,Avatar,Find My,Settings', 'unexpected apps ' + apps);
+  check(apps.map(name => name.trim()).join() === 'Social,Block,User,Find My,Settings', 'unexpected apps ' + apps);
+  await page.getByRole('button', { name: 'User', exact: true }).click();
+  const user = page.getByRole('group', { name: 'User' });
+  check(await page.textContent('#title') === 'User' && await page.isVisible('#avatar'), 'User did not open Avatar');
+  await user.getByRole('button', { name: 'Mount' }).click();
+  check(await page.textContent('#title') === 'User' && await page.isVisible('#mount'), 'Mount did not stay in User');
+  await user.getByRole('button', { name: 'Avatar' }).click();
+  check(await page.isVisible('#avatar'), 'User did not return to Avatar');
+  await page.click('#home');
   await choose('place');
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.screen .wallpaper')).opacity === '0');
   check(await page.isHidden('#launcher') && await page.textContent('#title') === 'Find My' && await page.isVisible('#cell')

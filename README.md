@@ -12,7 +12,7 @@ Try it at **https://lobby.ws**.
 
 ## Make an avatar
 
-Open **Tab → Avatar → Choose folder** and pick an empty folder. Open that folder in
+Open **Tab → User → Avatar → Choose folder** and pick an empty folder. Open that folder in
 your coding agent and paste the copied prompt with a description of your character.
 New folders include modeling instructions in `AGENTS.md` and `CLAUDE.md`. Your
 agent can edit the JSON directly or adapt the optional `build.mjs` example.
@@ -37,7 +37,7 @@ distant sprite locally. People seen only through a node's anonymous crowd stay g
 
 Outside, **F** gets you on and off a motorbike. A mount of your own lives in the same
 folder as your avatar: `mount.json` is how it looks and `ride.js` is how it goes. Open
-**Tab → Avatar → Mount → Choose folder**, pick that folder or an empty one, and paste the
+**Tab → User → Mount → Choose folder**, pick that folder or an empty one, and paste the
 copied prompt into your coding agent. `MOUNT.md` in the folder has the instructions.
 
 You ride each save at once. `mount-status.txt` and three pictures beside the files say what

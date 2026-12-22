@@ -59,11 +59,11 @@ test('nothing but the stage puts anything into the outside scene or takes it out
   });
 });
 
-test('a street photograph restores the view and render target even if drawing fails', () => {
+test('street photos restore the view after preload and failure, with no pixel readback during preload', () => {
   const { graphics, stage } = createClientWorld();
   const camera = new PerspectiveCamera(), photo = { width: 512, height: 384 };
   const previous = {};
-  let target = previous, visible;
+  let target = previous, visible, draws = 0;
   graphics.view = new PerspectiveCamera();
   stage.geometry = { update(view) { visible = view; } };
   graphics.renderer = {
@@ -75,9 +75,13 @@ test('a street photograph restores the view and render target even if drawing fa
       assert.equal(view, camera);
       assert.equal(visible, camera);
       assert.equal(target, photo);
-      throw new Error('draw failed');
+      if (++draws === 2) throw new Error('draw failed');
     },
   };
+  assert.equal(graphics.photographStreet(camera, photo, true), undefined);
+  assert.equal(draws, 1);
+  assert.equal(visible, graphics.view);
+  assert.equal(target, previous);
   assert.throws(() => graphics.photographStreet(camera, photo), /draw failed/);
   assert.equal(visible, graphics.view);
   assert.equal(target, previous);

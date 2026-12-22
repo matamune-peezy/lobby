@@ -313,9 +313,9 @@ export class ClientGraphics extends System<GraphicsEvents> {
     else this.world.resync();
   };
 
-  /** Photograph the street with its current detail levels. Restore the visible batches
-   * and render target before waiting for the pixels so the next frame can draw normally. */
-  photographStreet(camera: THREE.PerspectiveCamera, target: THREE.RenderTarget) {
+  /** Warm the skyline or take the photograph. Draw synchronously because
+   * compileAsync can rebind an offscreen target after we restore the player's view. */
+  photographStreet(camera: THREE.PerspectiveCamera, target: THREE.RenderTarget, preload = false) {
     const { renderer, view, world: { stage } } = this;
     suit(camera, renderer);
     camera.updateMatrixWorld();
@@ -328,7 +328,7 @@ export class ClientGraphics extends System<GraphicsEvents> {
       renderer.setRenderTarget(previous);
       stage.geometry.update(view, false);
     }
-    return renderer.readRenderTargetPixelsAsync(target, 0, 0, target.width, target.height);
+    if (!preload) return renderer.readRenderTargetPixelsAsync(target, 0, 0, target.width, target.height);
   }
 
   /** Draws the outside world with `view`, unless the canvas is `covered` or the page `hidden`. */

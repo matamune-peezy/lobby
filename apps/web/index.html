@@ -348,6 +348,8 @@
         border: 0; padding: 0; background: transparent; color: inherit; overflow: hidden; }
       dialog::backdrop { background: #02060a30; }
       #holder { overflow: clip; }
+      /* Lay out Home and load its artwork behind the arrival screen without opening the dialog. */
+      .loading #holder:not([open]) { display: block; visibility: hidden; pointer-events: none; }
       /* One continuous screen. The lid only exists during the fold, before the menu lights up. */
       #face {
         --column: 560px;
@@ -749,7 +751,7 @@
               <button id="avatar-tab" aria-controls="avatar" hidden>
                 <svg viewBox="0 0 32 32" aria-hidden="true" class="solid">
                   <circle cx="16" cy="10" r="7"/><path d="M3 26c0-5 6-8 13-8s13 3 13 8c0 5-26 5-26 0Z"/>
-                </svg>Avatar
+                </svg>User
               </button>
               <button aria-controls="place">
                 <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -766,7 +768,7 @@
               <button aria-controls="social-chat" hidden>Chat</button>
               <button aria-controls="voices" hidden>Voice</button>
             </div>
-            <div class="pages" data-app="avatar" role="group" aria-label="Avatar" hidden>
+            <div class="pages" data-app="avatar" role="group" aria-label="User" hidden>
               <button aria-controls="avatar">Avatar</button>
               <button aria-controls="mount">Mount</button>
             </div>

@@ -158,7 +158,10 @@ export class ClientHud extends System {
   }
 
   postTick(): void {
-    if (!this.#painted && !document.body.classList.contains('loading')) this.#painted = true;
+    if (!this.#painted && !document.body.classList.contains('loading') && !this.world.graphics.hidden) {
+      this.#painted = true;
+      this.#tablet.held.preload();
+    }
     if (this.#painted) {
       this.#tablet.draw();
       if (!this.#tablet.dialog.open) this.#guide.update();
