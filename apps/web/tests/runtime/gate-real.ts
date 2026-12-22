@@ -4,7 +4,7 @@
 // sends for an honest program may be a breach. The program has an outside too, which is asked for:
 // the real writer draws it, and the real rule in the real gate places it.
 //
-// A second program runs as a block's HOST would (the same parts, with the sandboxes told that role):
+// A second program runs as a block's HOST would (the same parts, with the gate told that role):
 // it writes the shared state and sends at every frame, far faster than the wire lets through. The
 // runtime inside (packages/engine/sandbox/inside/app.js) holds it to the pace, and the gate, which counts
 // again with a clock of its own, must find nothing to drop.
@@ -16,6 +16,7 @@ import { workerSource } from 'mv-engine/sandbox/inside/index';
 import { createSandboxes } from 'mv-engine/sandbox/sandboxes';
 import { LIMITS, TICK } from 'mv-engine/sandbox/wire';
 import type { NetDown } from 'mv-engine/sandbox/wire';
+import { hostGate } from './gate-host';
 
 const PROGRAM = `
 import * as THREE from 'three';
@@ -86,7 +87,7 @@ host.onoutside = (_name, message) => {
 };
 host.onended = (name, why, message) => void (ended = { name, why, message });
 // The same parts as createRuntimeHost joins, for sandboxes that are held to the rules of a block's host.
-const asHost = createSandboxes(LIMITS, 'webgpu', { gate: () => new Worker(new URL('../../../../packages/engine/sandbox/gate.ts', import.meta.url), { type: 'module' }), workerSource, role: 'host' });
+const asHost = createSandboxes(LIMITS, 'webgpu', { gate: () => hostGate(new Worker(new URL('../../../../packages/engine/sandbox/gate.ts', import.meta.url), { type: 'module' })), workerSource });
 const talk: { batches: Batch[]; at: number[]; ended: unknown; entered: string | null } = { batches: [], at: [], ended: null, entered: null };
 asHost.onbatch = (batch) => {
   talk.batches.push(batch);

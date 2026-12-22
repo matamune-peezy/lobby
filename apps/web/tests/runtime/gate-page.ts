@@ -14,6 +14,7 @@ import { createSandboxes } from 'mv-engine/sandbox/sandboxes';
 import type { Batch, RuntimeHost } from 'mv-engine/sandbox/sandboxes';
 import { LIMITS, TICK } from 'mv-engine/sandbox/wire';
 import type { FromGate, Near, NetDown, RawMesh, Role } from 'mv-engine/sandbox/wire';
+import { hostGate } from './gate-host';
 
 /** The stand-in for the sandbox worker's script: 'ready', the port, then the program, and 'stopped' on 'stop' unless the program made it deaf. */
 const STANDIN = `(() => {
@@ -165,22 +166,22 @@ const mvt = {
   skipped,
   /**
    * Makes sandboxes with these limits laid over the wire's, and perhaps another worker script. Gives their number.
-   * `role` is given only to try the rules of the host's sandbox: the page itself leaves it out, and its sandboxes are visitors'.
+   * With the `role` host their gate holds them to the rules of a host's sandbox (./gate-host.ts). The page opens visitors' alone.
    * `gate` makes their gate one that loads its rule only when `loadGate` says so ('slow'), one whose rule fails to load ('broken'),
    * or one whose rule neither loads nor fails and has little time to ('stuck'). With 'stale' the gate is no worker at all
    * but `staleGate` above, which says things of a sandbox that is gone.
    */
   runtime(limits: Record<string, number> = {}, source?: string, role?: Role, gate?: 'slow' | 'broken' | 'stuck' | 'stale'): number {
     const made = { host: null as unknown as RuntimeHost, entered: null, paused: false, gate: null as Worker | null, placed: [] as Placed[], given: NOTHING, near: [] as Near[][] };
+    const held = (worker: Worker): Worker => (role === 'host' ? hostGate(worker) : worker);
     const host = createSandboxes({ ...LIMITS, ...limits }, 'webgpu', {
       // A gate named 'slow' loads its rule when it is told to, one named 'broken' never, and one named 'stuck' waits for ever (./gate-worker.ts). Each worker's options are written out: the dev server reads them as text.
-      gate: () => (made.gate = gate === 'stale' ? staleGate()
+      gate: () => (made.gate = held(gate === 'stale' ? staleGate()
         : gate === 'slow' ? new Worker(new URL('./gate-worker.ts', import.meta.url), { type: 'module', name: 'slow' })
         : gate === 'broken' ? new Worker(new URL('./gate-worker.ts', import.meta.url), { type: 'module', name: 'broken' })
         : gate === 'stuck' ? new Worker(new URL('./gate-worker.ts', import.meta.url), { type: 'module', name: 'stuck' })
-        : new Worker(new URL('./gate-worker.ts', import.meta.url), { type: 'module' })),
+        : new Worker(new URL('./gate-worker.ts', import.meta.url), { type: 'module' }))),
       workerSource: () => source ?? STANDIN,
-      ...(role ? { role } : {}),
     });
     made.host = host;
     host.onbatch = (batch) => {
