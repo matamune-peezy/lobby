@@ -8,7 +8,7 @@ const { ClientGraphics } = await import('../systems/ClientGraphics.ts');
 const { World } = await import('../World.ts');
 
 /** A page whose frames and whose workers' clocks go when the test says so. */
-async function page({ hidden = false, ready = true } = {}) {
+async function page({ hidden = false, arrival = { ready: true } } = {}) {
   const document = Object.assign(new EventTarget(), { hidden });
   const clocks = new Set();
   class Worker {
@@ -21,7 +21,7 @@ async function page({ hidden = false, ready = true } = {}) {
   const graphics = world.register('graphics', ClientGraphics);
   const seen = { drawn: 0, steps: 0, frame: undefined };
   Object.assign(graphics, { renderer: { compileAsync: async () => {}, setAnimationLoop: (frame) => { seen.frame = frame; }, render: () => { seen.drawn += 1; } } });
-  Object.assign(world, { stage: { scene: {}, spares: {} }, arrival: { ready } });
+  Object.assign(world, { stage: { scene: {}, spares: {} }, arrival });
   world.setHot({ fixedUpdate: () => { seen.steps += 1; } }, true);
   graphics.start();
   await new Promise(setImmediate);
@@ -67,7 +67,7 @@ test('a hidden page goes on in real time and draws nothing, and its frames take 
 });
 
 test('a page hidden before its person has arrived stands still until it is seen', async () => {
-  const { world, seen, clocks, show, beat } = await page({ hidden: true, ready: false });
+  const { world, seen, clocks, show, beat } = await page({ hidden: true, arrival: { ready: false } });
   assert.equal(clocks.size, 1);
   await beat(3);
   assert.equal(world.frame, 0);
@@ -75,6 +75,12 @@ test('a page hidden before its person has arrived stands still until it is seen'
   seen.frame(performance.now());
   assert.deepEqual([world.frame, seen.drawn, clocks.size], [1, 1, 0]);
   assert.ok(world.delta < 0.05, 'the time it was hidden came at once');
+});
+
+test('a hidden world that has no arrival waits for none', async () => {
+  const { world, seen, beat } = await page({ hidden: true, arrival: null });
+  await beat(3);
+  assert.deepEqual([world.frame, seen.drawn], [3, 0]);
 });
 
 test('hiding and showing the page again and again leaves one clock at the most', async () => {

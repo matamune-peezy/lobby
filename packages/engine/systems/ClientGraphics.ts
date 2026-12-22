@@ -307,9 +307,9 @@ export class ClientGraphics extends System<GraphicsEvents> {
     if (this.hidden && this.#begun) this.#stopClock = tabTicks(HIDDEN_TICK_MS, this.#unseen);
   };
 
-  /** One tick of a hidden page. The world stands still for somebody who has not arrived. */
+  /** One tick of a hidden page. The world stands still for somebody who has not arrived. In one without ./ClientArrival nobody is waited for. */
   readonly #unseen = (): void => {
-    if (this.world.arrival.ready) this.world.tick(performance.now());
+    if (this.world.arrival?.ready ?? true) this.world.tick(performance.now());
     else this.world.resync();
   };
 
