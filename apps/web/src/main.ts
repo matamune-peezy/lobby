@@ -2,6 +2,7 @@
 
 import './trusted'; // first: the page's Trusted Types policy
 import { createBlobStore } from 'mv-engine/extras/stores/BlobStore';
+import { createFileDownloads } from 'mv-engine/extras/transport/FileDownloads';
 import { createClientWorld } from 'mv-engine/createClientWorld';
 import { parseStart } from 'mv-engine/extras/world/parseStart';
 import { browserSeed, browserTransport } from 'mv-engine/extras/transport/BrowserTransport';
@@ -56,6 +57,8 @@ await world.init({
   transport: connect(),
   seed: browserSeed,
   keptBlobs,
+  // The files of a block come over HTTPS where its host serves them so, and over the link to it where not.
+  downloads: createFileDownloads(),
   // `?at=<x>,<z>` or `?at=<x>,<z>,<degrees>` has the person start there, looking that far to the left of -Z.
   start: parseStart(asked.get('at')),
   // `?safemode` in the address has nobody's program run at all: every block is its plain box, which

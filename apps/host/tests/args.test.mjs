@@ -46,6 +46,7 @@ test('run with only what it needs gets every default', () => {
     store: undefined,
     secrets: undefined,
     rtcBind: 'auto',
+    files: 'auto',
     uploadBytesPerSecond: undefined,
     hostHalf: true,
     json: false,
@@ -97,6 +98,7 @@ test('run reads every flag, in any order, with the folder anywhere', () => {
     store: 'keys/a.store',
     secrets: 'keys/secrets.json',
     rtcBind: { address: '100.100.10.20', port: 47711 },
+    files: 'auto',
     uploadBytesPerSecond: 524288,
     hostHalf: true,
     json: true,
@@ -293,6 +295,17 @@ test('--upload is KiB a second, more than 0, and is handed on in bytes', () => {
   for (const text of ['0', '-1', 'fast', '', '1e999', '1e300']) {
     runRefused(['--upload', text], '--upload must be a number of KiB a second, more than 0');
   }
+});
+
+test('--files is auto, off, or a port of the loopback and the HTTPS address that leads to it', () => {
+  assert.equal(run('--files', 'auto').files, 'auto');
+  assert.equal(run('--files', 'off').files, 'off');
+  assert.deepEqual(run('--files', '8101@https://example.com').files, { port: 8101, url: 'https://example.com' });
+  assert.deepEqual(run('--files', '8101@https://Example.com:8443/blocks/lamp/').files, { port: 8101, url: 'https://example.com:8443/blocks/lamp' });
+  for (const text of ['', 'on', '8101', 'https://example.com', '8101@http://example.com', '0@https://example.com', '65536@https://example.com', '8101@https://me:pw@example.com', '8101@https://example.com/?a', '8101@https://example.com/#a', '8101@example.com']) {
+    runRefused(['--files', text], `--files: write auto, off or <port>@<https url>, such as 8101@https://example.com/lamp, and not ${text}`);
+  }
+  runRefused(['--files', `8101@https://example.com/${'a'.repeat(240)}`], '--files: the URL is longer than 255 characters');
 });
 
 test('--rtc-bind is an address of one of this machine\'s interfaces, with a port or without', () => {

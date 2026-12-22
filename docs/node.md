@@ -4,7 +4,7 @@ You are a coding agent, and the person you work for wants to help carry this wor
 
 A **node** introduces people to each other. It knows who is near whom, whose block stands where and the internet address of everyone who signs in. By default it relays encrypted traffic between players and for blocks hosted in browser tabs.
 
-For `mv-host`, nodes handle claims, previews, nearby exteriors, visit requests and WebRTC setup. Files, program messages and poses between the host and its visitors travel directly over UDP. Both sides can learn each other's IP address, even when someone just walks past. A failed connection has no relay fallback.
+For `mv-host`, nodes handle claims, previews, nearby exteriors, visit requests and WebRTC setup. Files, program messages and poses between the host and its visitors travel directly over UDP, and the files over HTTPS where the host has a public address. Both sides can learn each other's IP address, even when someone just walks past. A failed connection has no relay fallback.
 
 **Tell the person first:** starting a node does not add it to the public world. It joins when it is put on the world's list, [world.json](../world.json), and whoever runs the page https://lobby.ws decides that, since the new node then decides over a part of the ground. Everybody takes the new list by themselves (step 5).
 

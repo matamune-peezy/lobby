@@ -112,6 +112,29 @@ export interface KeptBlobs {
   drop(owner: string, blob: string): void;
 }
 
+/** What a `BlobDownloads` says of the blobs it fetches, each named in hex. */
+export interface DownloadHears {
+  /** So many bytes of the blob have come so far. */
+  some(blob: string, bytes: number): void;
+  /** The blob has come whole, or could not be had. Nothing more is said of it. The bytes are the hearer's to keep. */
+  done(blob: string, bytes?: Uint8Array): void;
+}
+
+/**
+ * What fetches blobs over HTTPS from the address a block's host named (../extras/transport/FileDownloads is the
+ * page's). The state machine decides what is fetched so, goes back to the link to the host when it does not work,
+ * and checks every byte. None of its calls throws.
+ */
+export interface BlobDownloads {
+  /**
+   * Fetches each of these blobs, whose lengths are known, from `address`, a `/` and its name, for the block `host` hosts.
+   * `hears` is told nothing before this returns, and then `done` once for each blob that was not left.
+   */
+  get(host: string, address: string, blobs: readonly { blob: string; length: number }[], hears: DownloadHears): void;
+  /** Ends every fetch for `host`, or for every host, and says no more of them. */
+  leave(host?: string): void;
+}
+
 /**
  * What the network reports, as the events of `Network`: for each name, what its listeners are given. An
  * event is emitted as the thing happens: from inside a call that asks something of the state machine
@@ -548,6 +571,8 @@ export class Network extends System<NetworkEvents> {
 
   /** What keeps blobs for the next time, if the world has it. */
   #kept: KeptBlobs | undefined;
+  /** What fetches blobs over HTTPS, if the world has something that does. */
+  #downloads: BlobDownloads | undefined;
 
   /**
    * Whether this network connects to its nodes itself, because the world gave `nodes`, and the node
@@ -805,6 +830,7 @@ export class Network extends System<NetworkEvents> {
     this.#role = options.client ?? 'page';
     this.#uploadBytesPerSecond = options.uploadBytesPerSecond;
     this.#kept = options.keptBlobs;
+    this.#downloads = options.downloads;
     this.#signInMs = options.signInMs ?? SIGN_IN_MS;
     this.#unwantedMs = options.unwantedMs ?? UNWANTED_MS;
     if (nodes) {
@@ -1116,6 +1142,22 @@ export class Network extends System<NetworkEvents> {
     return name;
   }
 
+  /**
+   * The bytes of a blob that the scene in force for the block this client hosts lists, by its name in hex, or nothing
+   * for any other name: what a host may serve another way than on its links. The bytes are a copy.
+   */
+  servedBlob(hash: string): Uint8Array | undefined {
+    return this.#machine().served_blob(hash);
+  }
+
+  /**
+   * Says where the blobs of the block this standalone host serves can be had over HTTPS too, or that they no longer
+   * can. A visitor is told with the next scene it is named. False if the state machine does not take the address.
+   */
+  setFilesAddress(address: string | undefined): boolean {
+    return this.#machine().set_files_address(address);
+  }
+
   /** Has one node tell of the people on the street out to `metres` from now on (`crowd`), or of nobody with 0. */
   watchCrowd(metres: number): void {
     this.#machine().watch_crowd(Math.max(0, Math.min(65535, Math.round(metres))), Date.now());
@@ -1262,11 +1304,12 @@ export class Network extends System<NetworkEvents> {
 
   /**
    * Gives up the timer of the state machine's next deadline, every wait before connecting to a node again and
-   * every limit on a sign-in, and every fetch of a tile of previews.
+   * every limit on a sign-in, and every fetch of a tile of previews or a blob.
    */
   #stopTimers(): void {
     for (const fetching of this.#skylineFetches.values()) fetching.abort();
     this.#skylineFetches.clear();
+    this.#downloads?.leave();
     clearTimeout(this.#timer);
     this.#timerAt = undefined;
     for (const link of this.#nodes) {
@@ -1295,6 +1338,7 @@ export class Network extends System<NetworkEvents> {
     try {
       if (this.#uploadBytesPerSecond !== undefined) settings.upload_bytes_per_s = this.#uploadBytesPerSecond;
       if (this.#kept) settings.recall_wait_ms = RECALL_WAIT_MS;
+      if (this.#downloads) settings.downloads = true;
       client = 'certificate' in identity
         ? WebClient.with_certificate(identity.deviceSeed, identity.certificate, settings, Date.now())
         : WebClient.with_options(identity.rootSeed, identity.deviceSeed, settings, Date.now());
@@ -1693,6 +1737,12 @@ export class Network extends System<NetworkEvents> {
         case 'drop-blob':
           this.#kept?.drop(output.text, output.blobs[0]);
           break;
+        case 'download-blobs':
+          this.#download(peer, output.text, output.blobs, output.lengths);
+          break;
+        case 'leave-downloads':
+          this.#downloads?.leave(peer);
+          break;
       }
       output.free();
     }
@@ -1808,6 +1858,19 @@ export class Network extends System<NetworkEvents> {
     asking = false;
   }
 
+  /** Has these blobs of the block `host` hosts fetched over HTTPS, and tells the state machine what comes as it does. */
+  #download(host: string, address: string, blobs: string[], lengths: Uint32Array): void {
+    const tell = (say: (now: number) => void): void => {
+      if (this.#left || this.#destroyed) return;
+      say(Date.now());
+      this.#pump();
+    };
+    this.#downloads?.get(host, address, blobs.map((blob, at) => ({ blob, length: lengths[at] })), {
+      some: (blob, bytes) => tell((now) => this.#client.downloading(host, blob, bytes, now)),
+      done: (blob, bytes) => tell((now) => this.#client.downloaded(host, blob, bytes, now)),
+    });
+  }
+
   /**
    * Tells the state machine how much each `blob` channel that was written to still holds, which is the
    * first of the two moments it wants to hear it at; the other is when the channel says its queue has run
@@ -1867,6 +1930,11 @@ declare module '../World' {
      * for nothing but what has changed (`KeptBlobs`). Left out, everything is fetched again.
      */
     keptBlobs?: KeptBlobs;
+    /**
+     * What fetches the files of visited blocks over HTTPS where a host offers that (`BlobDownloads`). Left out, every
+     * file comes over the link to the host.
+     */
+    downloads?: BlobDownloads;
     /**
      * The nodes of the world, each by its id in hex and its WebSocket address, taken to be the world's
      * whole list until `Network.setNodes` gives another. A network that is given them connects to every one

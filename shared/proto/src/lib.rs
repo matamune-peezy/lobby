@@ -116,14 +116,16 @@ pub const MAX_ROUTES: u16 = 1024;
 
 /// The newest version of what two peers say to each other that this crate describes: the messages
 /// on their link, and what a block's host serves. Version 1 is everything this crate describes, as of
-/// [`RELEASE`] 1.
+/// [`RELEASE`] 1. Version 2 adds [`PeerReliable::Files`].
 ///
 /// Each peer tells its nodes the newest and the oldest version it speaks
 /// ([`ClientToNode::Speaks`]). Two peers are **compatible** if the newest of each is at least the
 /// oldest of the other, and the version between them is the lower of their two newest. A node
 /// introduces only compatible peers, and tells each the other's newest where it is not its own
 /// ([`NodeToClient::Versions`]).
-pub const PEER_VERSION: u16 = 1;
+pub const PEER_VERSION: u16 = 2;
+/// First peer version with [`PeerReliable::Files`].
+pub const FILES_VERSION: u16 = 2;
 /// The oldest version of what two peers say to each other that is still spoken. See
 /// [`PEER_VERSION`].
 pub const PEER_VERSION_OLDEST: u16 = 1;
@@ -168,6 +170,8 @@ pub const PROGRAM_BURST_MS: u32 = 2_000;
 pub const PROGRAM_SLACK_MS: u32 = 10_000;
 /// The longest statement of a [`PeerReliable::About`], in bytes.
 pub const MAX_ABOUT_LEN: usize = 2 * 1024;
+/// The longest [`PeerReliable::Files`] address, in bytes.
+pub const MAX_FILES_ADDRESS_LEN: usize = 255;
 /// The longest text of a [`PeerReliable::Say`], in bytes of UTF-8.
 pub const MAX_SAY_LEN: usize = 1_000;
 /// How long a peer takes to save up one more [`PeerReliable::About`] or [`PeerReliable::Say`], in milliseconds.
@@ -1413,6 +1417,34 @@ pub enum PeerReliable {
         /// What was said.
         text: String,
     },
+    /// Where the blobs of the sender's block can be had over HTTPS as well. Version 2 ([`FILES_VERSION`]).
+    ///
+    /// A `GET` of the address, a `/` and a blob's name as 64 lower-case hex digits gives the bytes of that
+    /// blob, for every blob the manifest in force lists. One connection made for the purpose carries far more
+    /// than the `blob` channel does to a visitor far away.
+    ///
+    /// # When a host sends it
+    ///
+    /// A standalone host that serves its files so sends it to a visitor right before each
+    /// [`PeerReliable::Scene`] that names a manifest. It stands until the next one or the end of the link.
+    ///
+    /// # What the receiver does
+    ///
+    /// It uses the address only for the host of a block it visits and only on a link it opened directly to that
+    /// host ([`NodeToClient::VisitingDirect`]), which knows its network address already. Coming over a relay it is
+    /// dropped: it would have the visitor tell its network address to somebody the relay keeps it from.
+    ///
+    /// Nothing that comes from the address is believed: a blob is what hashes to its name. One that does not, or
+    /// does not come, is asked for on the `blob` channel instead ([`PeerBlob`]), where all of them can always be
+    /// had. The manifest is asked for there too.
+    ///
+    /// The address begins with `https://`, has no query and no `/` at its end, and is at most
+    /// [`MAX_FILES_ADDRESS_LEN`] bytes. A longer one is a protocol error, and any other that a receiver
+    /// cannot use is as good as none.
+    Files {
+        /// The address the names are put behind.
+        address: String,
+    },
 }
 
 /// What peers send each other on the unreliable `pose` channel.
@@ -1928,6 +1960,16 @@ mod tests {
         assert_eq!(PeerReliable::decode(&[4, 0, 1, 0xff]), Err(DecodeError::Malformed));
     }
 
+    #[test]
+    fn the_address_of_the_files_keeps_its_index() {
+        let files = PeerReliable::Files { address: "https://1.2.3.4".into() };
+        let bytes = files.encode();
+        assert_eq!(bytes[..2], [5, 15]);
+        assert_eq!(bytes[2..], *b"https://1.2.3.4");
+        assert_eq!(PeerReliable::decode(&bytes), Ok(files));
+        assert_eq!(PeerReliable::decode(&[5, 1, 0xff]), Err(DecodeError::Malformed));
+    }
+
     fn bounds(min: [i32; 2], size: [u16; 2]) -> BlockBounds {
         BlockBounds { min, size, height: 8 }
     }
@@ -2012,7 +2054,7 @@ mod tests {
         let scene = PeerReliable::Scene { manifest: Some(BlobRef { hash: [0xff; 32], len: u32::MAX }) };
         assert_eq!(scene.encode().len(), 1 + 1 + 32 + 5);
         assert_eq!(PeerReliable::Scene { manifest: None }.encode(), [1, 0]);
-        assert_eq!(PeerReliable::decode(&[5, 0]), Err(DecodeError::Malformed));
+        assert_eq!(PeerReliable::decode(&[6, 0]), Err(DecodeError::Malformed));
     }
 
     #[test]

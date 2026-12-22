@@ -1193,7 +1193,9 @@ impl Driver {
             ClientEvent::VisitOver { host } => self.content.visit_over(host, now),
             ClientEvent::VisitorJoined { peer } => self.content.visitor_joined(peer, now),
             ClientEvent::VisitorLeft { peer } => self.content.visitor_left(peer, now),
-            ClientEvent::NodeReady { .. }
+            // A bot asks a host for its files on the link.
+            ClientEvent::PeerFiles { .. }
+            | ClientEvent::NodeReady { .. }
             | ClientEvent::NodeLost { .. }
             | ClientEvent::PeerPose { .. }
             | ClientEvent::PeerSection { .. }
@@ -1256,7 +1258,8 @@ impl Driver {
             ClientEvent::SkylineProgress { .. }
             | ClientEvent::Exterior { .. }
             | ClientEvent::Facade { .. }
-            | ClientEvent::PeerScene { .. } => return,
+            | ClientEvent::PeerScene { .. }
+            | ClientEvent::PeerFiles { .. } => return,
             // A bot asks for no crowd.
             ClientEvent::Crowd { .. } => return,
             // A bot runs no block's program, so what one says to it goes nowhere.

@@ -416,6 +416,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
     direction: { x: number; z: number };
     lastProgress: number;
     bytes: number;
+    again?: boolean;
     download?: number;
     openSince?: number;
   };
@@ -754,9 +755,13 @@ export class ClientInteriors extends System<InteriorsEvents> {
       // so the interior gets a full interval to start.
       const files = this.world.content.list().find(one => one.host === block.host);
       const { bytes = 0, bytesTotal = 0 } = files?.progress ?? {};
+      // Files that stop coming over HTTPS begin again on the link to the host, which
+      // happens once for an entry and is no reason to give it up.
+      const again = files?.progress !== undefined && bytes < entry.bytes && !entry.again;
       // No program is started in a hidden page (./ClientPrograms), so the wait begins once it is seen.
-      if (bytes > entry.bytes || graphics.hidden) {
+      if (bytes > entry.bytes || again || graphics.hidden) {
         entry.bytes = bytes;
+        entry.again ||= again;
         entry.lastProgress = time;
       }
       entry.download = files?.complete ? 1 : bytesTotal ? bytes / bytesTotal : undefined;

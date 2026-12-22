@@ -1,11 +1,12 @@
 // The page's Content-Security-Policy, written from the world file it is served beside, since the policy names that
-// file's nodes and relays, and the policy of the frame block programs run in. The public page's web server takes both
+// file's nodes and relays, and the policies of the page's two frames. The public page's web server takes them
 // from here (the install of lobby.ws's own server runs this), and apps/web/tests/built.mjs tries the built page with them.
 //
 //   node deploy/page-policy.mjs <world.json>    prints the Caddy lines that send them, for `import` (the page's Caddy file)
 //
 // What a script on the page can read, its policy is the second step that keeps from leaving: `connect-src` lets the
-// page reach its own server, the world's nodes and the world's relays and the two Hyperliquid endpoints. A page
+// page reach its own server, the world's nodes and the world's relays and the two Hyperliquid endpoints. The files
+// of blocks come from wherever their hosts are, so a frame of its own fetches them (FILES_FRAME_PATH). A page
 // that is open while the list gains a node does not reach that node before it is loaded again. A world file it cannot
 // make a policy of is refused, and then nothing is deployed.
 
@@ -54,8 +55,8 @@ export function pagePolicy(world) {
     "style-src 'unsafe-inline'", // the page's styles stand in index.html
     "base-uri 'none'", // nothing may move the page's addresses to another site
     "form-action 'none'", // there is no form
-    // The frames that are loaded: the sandbox's (FRAME_PATH), and the check page, which takes pictures of a
-    // person's own block (TabPreview.ts).
+    // The frames that are loaded: the sandbox's (FRAME_PATH), the one that fetches files (FILES_FRAME_PATH), and the
+    // check page, which takes pictures of a person's own block (TabPreview.ts).
     "frame-src 'self'",
     "frame-ancestors 'self'", // no other site may show the page in a frame
     // No text becomes HTML or script: innerHTML, srcdoc, document.write and their kin throw, and the one policy that
@@ -79,16 +80,30 @@ export function framePolicy() {
   return ["default-src 'none'", "script-src 'unsafe-inline' 'unsafe-eval' blob:", 'worker-src blob:', 'sandbox allow-scripts'];
 }
 
+/** Where the frame that fetches blocks' files is served: FILES_FRAME_PATH of packages/engine/extras/transport/FileDownloads.ts. */
+export const FILES_FRAME_PATH = '/files.html';
+
 /**
- * The Caddy lines that send both policies: the page's with everything that is not under /assets/ and not the frame,
- * the frame's with the frame. They name matchers of their own, beside the `@page` of the Caddyfile that imports them.
+ * The policy of that frame, in its server's headers; the file has its own as well (apps/web/vite.config.ts), which
+ * allows its one script by its hash. It has no origin and connects to any address over HTTPS, since a block's host
+ * is anywhere, and does nothing else.
+ */
+export function filesFramePolicy() {
+  return ["default-src 'none'", "script-src 'unsafe-inline'", 'connect-src https:', 'sandbox allow-scripts'];
+}
+
+/**
+ * The Caddy lines that send the policies: the page's with everything that is not under /assets/ and not a frame,
+ * and each frame's with the frame. They name matchers of their own, beside the `@page` of the Caddyfile that imports them.
  */
 export function caddyLines(world) {
   return [
-    `@mv_page_policy not path /assets/* ${FRAME_PATH}`,
+    `@mv_page_policy not path /assets/* ${FRAME_PATH} ${FILES_FRAME_PATH}`,
     `header @mv_page_policy Content-Security-Policy "${pagePolicy(world).join('; ')}"`,
     `@mv_frame_policy path ${FRAME_PATH}`,
     `header @mv_frame_policy Content-Security-Policy "${framePolicy().join('; ')}"`,
+    `@mv_files_policy path ${FILES_FRAME_PATH}`,
+    `header @mv_files_policy Content-Security-Policy "${filesFramePolicy().join('; ')}"`,
     '',
   ].join('\n');
 }

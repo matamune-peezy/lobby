@@ -62,6 +62,12 @@
 //! * **by the person the page acts for** ([`WebClient::id`]). A host that had served somebody files
 //!   made for them alone would know them again as somebody else.
 //!
+//! A page that can fetch over HTTPS from any address says so too ([`ClientOptions::set_downloads`]), and
+//! carries out `download-blobs` and `leave-downloads` (see *Blobs that are had elsewhere too* in the `mv-content`
+//! docs): it reports how much of a blob has come with [`WebClient::downloading`] and what came of it with
+//! [`WebClient::downloaded`]. A standalone host that serves its files so names the address with
+//! [`WebClient::set_files_address`], and [`WebClient::served_blob`] gives what it may serve there.
+//!
 //! A client that hosts a block serves its visitors on the same channel, and what it serves
 //! leaves as `send-blob` outputs like its own requests (see *Hosting*). A client with no scene
 //! of its own in force has nothing to serve: a peer that asks it for a blob is answered that it
@@ -263,6 +269,8 @@ pub struct ClientOptions {
     /// Whether a person is at the client.
     person: bool,
     direct_host: bool,
+    /// Whether the page fetches blobs over HTTPS.
+    downloads: bool,
 }
 
 #[wasm_bindgen]
@@ -282,6 +290,7 @@ impl ClientOptions {
             cert_lifetime_ms: CERT_LIFETIME_MS,
             person: true,
             direct_host: false,
+            downloads: false,
         }
     }
 
@@ -302,6 +311,7 @@ impl ClientOptions {
             cert_lifetime_ms: HOST_CERT_LIFETIME_MS,
             person: false,
             direct_host: false,
+            downloads: false,
         }
     }
 
@@ -353,6 +363,13 @@ impl ClientOptions {
     #[wasm_bindgen(setter)]
     pub fn set_recall_wait_ms(&mut self, wait_ms: u32) {
         self.recall_wait_ms = wait_ms;
+    }
+
+    /// Says whether the page fetches blobs over HTTPS where a host offers them (see *Content* in the crate
+    /// docs). A tab and a host begin with no: everything is then asked for on the links.
+    #[wasm_bindgen(setter)]
+    pub fn set_downloads(&mut self, downloads: bool) {
+        self.downloads = downloads;
     }
 }
 
@@ -441,6 +458,8 @@ impl ClientOptions {
 /// | `keep-blob` | `peer`, `text`, `blobs` | keep this one blob, which the owner `text`'s host has sent: [`WebClient::blob`] gives its bytes |
 /// | `used-blob` | `peer`, `text`, `blobs` | note that this one blob was used if it is kept for the owner `text`, and not keep it if it is not |
 /// | `drop-blob` | `peer`, `text`, `blobs` | drop what it keeps under this one name for the owner `text`: it was not the blob |
+/// | `download-blobs` | `peer`, `text`, `blobs`, `lengths` | fetch each of these blobs from the address `text`, a `/` and its name: [`WebClient::downloading`] as it comes and one [`WebClient::downloaded`] each, with `peer` |
+/// | `leave-downloads` | `peer` | end every such fetch for `peer` that has not ended: nobody waits for it any more |
 ///
 /// The `text` of `node-lost` says why the connection ended:
 ///
@@ -620,11 +639,17 @@ impl Output {
         self.progress.map(progress_numbers)
     }
 
-    /// The names in hex of the blobs, for `recall-blobs`, `keep-blob`, `used-blob` and `drop-blob`. All
-    /// but the first have one.
+    /// The names in hex of the blobs, for `recall-blobs`, `keep-blob`, `used-blob`, `drop-blob` and
+    /// `download-blobs`. All but the first and the last have one.
     #[wasm_bindgen(getter)]
     pub fn blobs(&self) -> Vec<String> {
         self.blobs.iter().map(|blob| hex(&blob.hash)).collect()
+    }
+
+    /// How many bytes each of the `blobs` has, for `download-blobs`.
+    #[wasm_bindgen(getter)]
+    pub fn lengths(&self) -> Vec<u32> {
+        self.blobs.iter().map(|blob| blob.len).collect()
     }
 
     /// Whether the people of a `crowd` are everybody, and whoever is not among them is gone.
@@ -1046,6 +1071,10 @@ pub struct WebClient {
     scenes: BTreeMap<PeerKey, (BlobRef, Manifest)>,
     /// The identity each joined peer proved as its link opened: whose the block it hosts is.
     owners: BTreeMap<PeerKey, IdentityId>,
+    /// Whether the page fetches blobs over HTTPS ([`ClientOptions::set_downloads`]), and for that the address
+    /// each joined host named last.
+    downloads: bool,
+    files: BTreeMap<PeerKey, String>,
     /// Outputs not yet taken by [`WebClient::poll`]: those of both state machines, in the order
     /// they were produced.
     outputs: VecDeque<Output>,
@@ -1396,6 +1425,25 @@ impl WebClient {
         }
     }
 
+    /// The page has `bytes` bytes so far of a blob that a `download-blobs` output named, with its `peer` and the
+    /// blob's name in hex. Poll the outputs afterwards.
+    pub fn downloading(&mut self, peer: &str, blob: &str, bytes: u32, now_ms: f64) {
+        if let (Some(peer), Some(hash)) = (peer_key(peer), unhex(blob)) {
+            self.content.downloading(peer, &hash, bytes, time(now_ms));
+            self.settle(time(now_ms));
+        }
+    }
+
+    /// What came of a blob that a `download-blobs` output named: its bytes, or nothing if it could not be fetched,
+    /// which ends the other downloads from that host too. The bytes are checked like those a peer sends, so the
+    /// page need not check them. Poll the outputs afterwards.
+    pub fn downloaded(&mut self, peer: &str, blob: &str, bytes: Option<Vec<u8>>, now_ms: f64) {
+        if let (Some(peer), Some(hash)) = (peer_key(peer), unhex(blob)) {
+            self.content.downloaded(peer, &hash, bytes, time(now_ms));
+            self.settle(time(now_ms));
+        }
+    }
+
     /// The `bufferedAmountLowThreshold` the page gives the `blob` channel of every link. It is
     /// the mark of the content machine (`ContentConfig::backlog_high_bytes`), which sends only
     /// while a link's queue is at or under it: a channel with a higher threshold would say its
@@ -1682,6 +1730,20 @@ impl WebClient {
         self.settle(time(now_ms));
     }
 
+    /// The bytes of a blob the scene in force for the block the client hosts lists, by its name in hex: what a
+    /// standalone host may serve over HTTPS too. Nothing for any other name, also one an earlier scene listed.
+    pub fn served_blob(&self, hash: &str) -> Option<js_sys::Uint8Array> {
+        self.content.own_blob(&unhex(hash)?).map(js_sys::Uint8Array::from)
+    }
+
+    /// The blobs of the block this standalone host serves can be had over HTTPS at `address` too, a `/` and the
+    /// blob's name in hex behind it, or no longer if it is left out. Visitors are told with the next scene they
+    /// are named (`mv_proto::PeerReliable::Files`). Whether it was taken: a tab's client and an address
+    /// longer than `mv_proto::MAX_FILES_ADDRESS_LEN` are refused.
+    pub fn set_files_address(&mut self, address: Option<String>) -> bool {
+        self.client.set_files_address(address)
+    }
+
     /// The name in hex of the manifest of the scene in force for the block the client hosts:
     /// what the latest [`WebClient::set_scene`] that succeeded returned, until
     /// [`WebClient::clear_scene`]. Nothing if no scene is in force.
@@ -1802,6 +1864,8 @@ impl WebClient {
             scenes_sent: 0,
             scenes: BTreeMap::new(),
             owners: BTreeMap::new(),
+            downloads: options.downloads,
+            files: BTreeMap::new(),
             outputs: VecDeque::new(),
         }
     }
@@ -1872,7 +1936,14 @@ impl WebClient {
             }
             ClientEvent::PeerLeft { peer } => {
                 self.owners.remove(&peer);
+                self.files.remove(&peer);
                 self.content.peer_left(peer, now_ms);
+            }
+            ClientEvent::PeerFiles { peer, ref address } => {
+                if self.downloads {
+                    self.files.insert(peer, address.clone());
+                    self.content.downloads_offered(peer);
+                }
             }
             ClientEvent::VisitStarted { host } => self.content.visit_started(host, now_ms),
             ClientEvent::VisitOver { host } => self.content.visit_over(host, now_ms),
@@ -1932,6 +2003,15 @@ impl WebClient {
             StoreRequest::Keep { host, blob } => ("keep-blob", host, vec![blob]),
             StoreRequest::Used { host, blob } => ("used-blob", host, vec![blob]),
             StoreRequest::Discard { host, blob } => ("drop-blob", host, vec![blob]),
+            StoreRequest::Download { host, blobs } => {
+                // The address is there: the content machine downloads from no host that named none.
+                let Some(address) = self.files.get(&host) else { return };
+                let output = Output::for_peer("download-blobs", &host);
+                return self.outputs.push_back(Output { text: address.clone(), blobs, ..output });
+            }
+            StoreRequest::Leave { host } => {
+                return self.outputs.push_back(Output::for_peer("leave-downloads", &host));
+            }
         };
         let Some(owner) = self.owners.get(&host) else { return };
         self.outputs.push_back(Output { text: hex(owner.as_bytes()), blobs, ..Output::for_peer(kind, &host) });
@@ -2079,7 +2159,7 @@ fn output(output: ClientOutput, claimed: Option<(BlockBounds, u16)>) -> Option<O
         ClientOutput::Event(ClientEvent::VisitOver { host }) => Output::for_peer("visit-over", &host),
         // What a host names is the content machine's to fetch and check. The page hears of it
         // from there, as `scene-known` or `scene-refused`.
-        ClientOutput::Event(ClientEvent::PeerScene { .. }) => return None,
+        ClientOutput::Event(ClientEvent::PeerScene { .. } | ClientEvent::PeerFiles { .. }) => return None,
         ClientOutput::Event(ClientEvent::BlockLive { bounds }) => {
             Output { bounds: claim(bounds), ..Output::new("block-live") }
         }
@@ -4061,6 +4141,64 @@ mod tests {
         assert_eq!(store_outputs(&seen), [("keep-blob", owner, vec![large_name.clone()])]);
         assert!(seen.iter().any(|output| output.kind == "scene-complete"));
         assert_eq!(client.held(&large_name), Some(large.as_slice()));
+    }
+
+    // ---- what is fetched over HTTPS ----
+
+    #[test]
+    fn a_page_that_can_is_told_to_fetch_the_blobs_from_where_a_host_it_links_to_directly_says() {
+        for (can, direct) in [(true, true), (true, false), (false, true)] {
+            let mut options = ClientOptions::new();
+            options.set_downloads(can);
+            let mut client = WebClient::with_options(&[1; 32], &[2; 32], &options, T).expect("both seeds are 32 bytes");
+            sign_in(&mut client, 1);
+            let near = block(HOST, [12, 12]);
+            let host = peer_hex(&near);
+            listed(&mut client, &[near]);
+            stand_at(&mut client, 11.0, 12.0, T);
+            let grant = match direct {
+                true => NodeToClient::VisitingDirect { host: near.host },
+                false => NodeToClient::Visiting { host: near.host },
+            };
+            frame(&mut client, grant, T);
+            let introduced = PeerUpdate { peer: near.host, identity: near.owner, receive: false, send: false };
+            frame(&mut client, NodeToClient::Peers { updates: vec![introduced], gone: vec![] }, T);
+            assert_eq!(client.direct_only(&host), direct);
+            client.link_opened(&host, T);
+            client.link_reliable(&host, &PeerReliable::Hello { cert: device(HOST).cert }.encode(), T);
+            let at = PeerReliable::Files { address: "https://203.0.113.7".into() };
+            client.link_reliable(&host, &at.encode(), T);
+            let (small, large) = two_blobs();
+            let encoded = three_files(&small, &large).encode().expect("the manifest is valid");
+            named(&mut client, &host, Some(name(&encoded)), T);
+            outputs(&mut client);
+            let first = PeerBlob::Chunk { id: 0, index: 0, data: encoded.clone() };
+            client.link_blob(&host, &first.encode(), T);
+
+            let seen = outputs(&mut client);
+            let told: Vec<&Output> = seen.iter().filter(|output| output.kind == "download-blobs").collect();
+            if !(can && direct) {
+                assert_eq!((told.len(), blob_messages(&seen).is_empty()), (0, false), "the host is asked on the link");
+                continue;
+            }
+            assert!(blob_messages(&seen).is_empty());
+            let names = [hex(&name(&small).hash), hex(&name(&large).hash)];
+            assert_eq!((told[0].peer(), told[0].text()), (host.clone(), "https://203.0.113.7".into()));
+            assert_eq!(
+                (told[0].blobs(), told[0].lengths()),
+                (names.to_vec(), vec![small.len() as u32, large.len() as u32])
+            );
+
+            client.downloading(&host, &names[1], 100, T);
+            let seen = outputs(&mut client);
+            assert_eq!(seen.iter().map(|output| output.kind).collect::<Vec<_>>(), ["scene-progress"]);
+            client.downloaded(&host, &names[1], Some(large.clone()), T);
+            outputs(&mut client);
+            client.downloaded(&host, &names[0], None, T);
+            let seen = outputs(&mut client);
+            assert_eq!(seen[0].kind, "leave-downloads");
+            assert_eq!(blob_messages(&seen).len(), 1, "what did not come is asked for on the link");
+        }
     }
 
     // ---- how much memory a fetched blob takes ----

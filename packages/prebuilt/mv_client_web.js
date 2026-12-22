@@ -69,6 +69,14 @@ export class ClientOptions {
         wasm.clientoptions_set_cert_lifetime_ms(this.__wbg_ptr, lifetime_ms);
     }
     /**
+     * Says whether the page fetches blobs over HTTPS where a host offers them (see *Content* in the crate
+     * docs). A tab and a host begin with no: everything is then asked for on the links.
+     * @param {boolean} downloads
+     */
+    set downloads(downloads) {
+        wasm.clientoptions_set_downloads(this.__wbg_ptr, downloads);
+    }
+    /**
      * The most blocks the client visits at once, the nearest ones
      * (`ClientConfig::max_visits`). With 0 it visits none, and with more than
      * `mv_proto::MAX_VISITS` it visits that many.
@@ -166,6 +174,8 @@ if (Symbol.dispose) ClientOptions.prototype[Symbol.dispose] = ClientOptions.prot
  * | `keep-blob` | `peer`, `text`, `blobs` | keep this one blob, which the owner `text`'s host has sent: [`WebClient::blob`] gives its bytes |
  * | `used-blob` | `peer`, `text`, `blobs` | note that this one blob was used if it is kept for the owner `text`, and not keep it if it is not |
  * | `drop-blob` | `peer`, `text`, `blobs` | drop what it keeps under this one name for the owner `text`: it was not the blob |
+ * | `download-blobs` | `peer`, `text`, `blobs`, `lengths` | fetch each of these blobs from the address `text`, a `/` and its name: [`WebClient::downloading`] as it comes and one [`WebClient::downloaded`] each, with `peer` |
+ * | `leave-downloads` | `peer` | end every such fetch for `peer` that has not ended: nobody waits for it any more |
  *
  * The `text` of `node-lost` says why the connection ended:
  *
@@ -249,8 +259,8 @@ export class Output {
         wasm.__wbg_output_free(ptr, 0);
     }
     /**
-     * The names in hex of the blobs, for `recall-blobs`, `keep-blob`, `used-blob` and `drop-blob`. All
-     * but the first have one.
+     * The names in hex of the blobs, for `recall-blobs`, `keep-blob`, `used-blob`, `drop-blob` and
+     * `download-blobs`. All but the first and the last have one.
      * @returns {string[]}
      */
     get blobs() {
@@ -350,6 +360,16 @@ export class Output {
         } finally {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
+    }
+    /**
+     * How many bytes each of the `blobs` has, for `download-blobs`.
+     * @returns {Uint32Array}
+     */
+    get lengths() {
+        const ret = wasm.output_lengths(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
     }
     /**
      * Which node connection, for the kinds about a node.
@@ -733,6 +753,57 @@ export class WebClient {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.webclient_direct_only(this.__wbg_ptr, ptr0, len0);
         return ret !== 0;
+    }
+    /**
+     * What came of a blob that a `download-blobs` output named: its bytes, or nothing if it could not be fetched,
+     * which ends the other downloads from that host too. The bytes are checked like those a peer sends, so the
+     * page need not check them. Poll the outputs afterwards.
+     * @param {string} peer
+     * @param {string} blob
+     * @param {Uint8Array | number[] | null | undefined} bytes
+     * @param {number} now_ms
+     */
+    downloaded(peer, blob, bytes, now_ms) {
+        const val4 = +now_ms;
+        let ptr0, len0, ptr1, len1, ptr2, len2;
+        try {
+            ptr0 = passStringToWasm0(peer, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(blob, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = isLikeNone(bytes) ? 0 : passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+            len2 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.webclient_downloaded(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
+    }
+    /**
+     * The page has `bytes` bytes so far of a blob that a `download-blobs` output named, with its `peer` and the
+     * blob's name in hex. Poll the outputs afterwards.
+     * @param {string} peer
+     * @param {string} blob
+     * @param {number} bytes
+     * @param {number} now_ms
+     */
+    downloading(peer, blob, bytes, now_ms) {
+        const val3 = +bytes;
+        const val4 = +now_ms;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(peer, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(blob, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.webclient_downloading(this.__wbg_ptr, ptr0, len0, ptr1, len1, val3, val4);
     }
     /**
      * The block the client hosts or is asking for, as nine whole numbers: the six of
@@ -1379,6 +1450,18 @@ export class WebClient {
         }
     }
     /**
+     * The bytes of a blob the scene in force for the block the client hosts lists, by its name in hex: what a
+     * standalone host may serve over HTTPS too. Nothing for any other name, also one an earlier scene listed.
+     * @param {string} hash
+     * @returns {Uint8Array | undefined}
+     */
+    served_blob(hash) {
+        const ptr0 = passStringToWasm0(hash, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.webclient_served_blob(this.__wbg_ptr, ptr0, len0);
+        return ret;
+    }
+    /**
      * Who the person says they are, from now on: bytes for the page at the other end of every link, which
      * the client does not read, or none to take it back. Returns whether they were taken: they are not if
      * there are more than `mv_proto::MAX_ABOUT_LEN` of them, 2,048. Poll the outputs afterwards.
@@ -1424,6 +1507,20 @@ export class WebClient {
         const ptr0 = passArray8ToWasm0(parts, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         wasm.webclient_set_facade(this.__wbg_ptr, ptr0, len0, val2);
+    }
+    /**
+     * The blobs of the block this standalone host serves can be had over HTTPS at `address` too, a `/` and the
+     * blob's name in hex behind it, or no longer if it is left out. Visitors are told with the next scene they
+     * are named (`mv_proto::PeerReliable::Files`). Whether it was taken: a tab's client and an address
+     * longer than `mv_proto::MAX_FILES_ADDRESS_LEN` are refused.
+     * @param {string | null} [address]
+     * @returns {boolean}
+     */
+    set_files_address(address) {
+        var ptr0 = isLikeNone(address) ? 0 : passStringToWasm0(address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len0 = WASM_VECTOR_LEN;
+        const ret = wasm.webclient_set_files_address(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
     }
     /**
      * Whom the person follows from now on, by their identities in hex, which is also who may find them:
@@ -2196,6 +2293,11 @@ function getArrayJsValueFromWasm0(ptr, len) {
 function getArrayU16FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint16ArrayMemory0().subarray(ptr / 2, ptr / 2 + len);
+}
+
+function getArrayU32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
 }
 
 function getArrayU8FromWasm0(ptr, len) {

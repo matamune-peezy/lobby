@@ -2335,6 +2335,206 @@ fn a_blob_two_scenes_in_force_list_stays_until_both_are_gone() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Blobs that are had elsewhere too
+// ---------------------------------------------------------------------------------------------
+
+fn download(blobs: &[BlobRef]) -> StoreRequest {
+    StoreRequest::Download { host: key(H), blobs: blobs.to_vec() }
+}
+
+const LEAVE: fn() -> StoreRequest = || StoreRequest::Leave { host: key(H) };
+
+/// A visitor of `H`, which offers its blobs elsewhere too, that has the manifest of this scene and nothing else.
+fn visitor_offered(config: ContentConfig, blobs: &[&[u8]]) -> (Content, Store) {
+    let (store, manifest) = Store::of(blobs);
+    let mut visitor = Content::new(config);
+    visitor.peer_joined(key(H), T);
+    visitor.visit_started(key(H), T);
+    visitor.downloads_offered(key(H));
+    visitor.scene_received(key(H), Some(manifest), T);
+    if config.recall_wait_ms > 0 {
+        assert_eq!(wanted(&mut visitor), [recall(&[manifest])]);
+        visitor.recalled(key(H), &manifest.hash, None, T);
+    }
+    // The manifest is asked of the host all the same.
+    assert_eq!(sent_to(&drain(&mut visitor), H), [get(0, manifest)]);
+    give(&mut visitor, H, chunk(0, 0, &store.0[&manifest.hash]), T);
+    assert_eq!(sent_to(&drain(&mut visitor), H), [], "nothing more is asked of it");
+    (visitor, store)
+}
+
+fn progress_of(visitor: &Content) -> u64 {
+    visitor.scenes()[0].progress.bytes
+}
+
+#[test]
+fn blobs_that_are_offered_elsewhere_are_downloaded_and_the_host_sends_none() {
+    let (one, two) = (blob(1, 10), blob(2, 50_000));
+    let (mut visitor, _) = visitor_offered(ContentConfig::default(), &[&one, &two]);
+    let names = [name(&one), name(&two)];
+    assert_eq!(wanted(&mut visitor), [download(&names)]);
+    assert_eq!(visitor.next_deadline_ms(), Some(T + DOWNLOAD_BEGINS_MS));
+
+    // What has come of a blob counts as progress before it is whole, and only more than before does.
+    visitor.downloading(key(H), &names[1].hash, 20_000, T + 100);
+    assert_eq!(progress_of(&visitor), 20_000);
+    assert_eq!(events(&drain(&mut visitor)).len(), 1);
+    visitor.downloading(key(H), &names[1].hash, 20_000, T + 200);
+    assert_eq!((drain(&mut visitor), visitor.next_deadline_ms()), (vec![], Some(T + 100 + DOWNLOAD_STALLS_MS)));
+    visitor.downloading(key(H), &names[1].hash, u32::MAX, T + 300);
+    assert_eq!(progress_of(&visitor), 50_000, "no more than the blob has");
+    drain(&mut visitor);
+
+    visitor.downloaded(key(H), &names[1].hash, Some(two.clone()), T + 400);
+    assert_eq!(events(&drain(&mut visitor))[0], ContentEvent::BlobReady { host: key(H), blob: names[1] });
+    visitor.downloaded(key(H), &names[0].hash, Some(one.clone()), T + 400);
+    let outputs = drain(&mut visitor);
+    assert_eq!(events(&outputs).last(), Some(&ContentEvent::SceneComplete { host: key(H) }));
+    assert_eq!((sent_to(&outputs, H), progress_of(&visitor)), (vec![], 50_010));
+    assert_eq!(visitor.blob(&names[1].hash), Some(two.as_slice()));
+    assert_eq!((wanted(&mut visitor), visitor.next_deadline_ms()), (vec![], None));
+}
+
+#[test]
+fn the_drivers_store_comes_before_a_download_and_what_was_downloaded_is_kept() {
+    let (one, two) = (blob(1, 10), blob(2, 20));
+    let (mut visitor, store) = visitor_offered(with_store(), &[&one, &two]);
+    let names = [name(&one), name(&two)];
+    let manifest = name(&encoded(&scene(&[&one, &two])));
+    assert!(store.0.contains_key(&manifest.hash));
+    assert_eq!(wanted(&mut visitor), [keep(manifest), recall(&names)]);
+    visitor.recalled(key(H), &names[0].hash, Some(one), T);
+    visitor.recalled(key(H), &names[1].hash, None, T);
+    assert_eq!(wanted(&mut visitor), [download(&names[1..])]);
+    visitor.downloaded(key(H), &names[1].hash, Some(two), T);
+    assert_eq!(wanted(&mut visitor), [keep(names[1])]);
+    assert_eq!(events(&drain(&mut visitor)).last(), Some(&ContentEvent::SceneComplete { host: key(H) }));
+}
+
+#[test]
+fn a_download_that_fails_has_the_rest_asked_of_the_host_until_it_is_offered_again() {
+    let blobs = [blob(1, 10), blob(2, 20), blob(3, 30)];
+    let names = blobs.each_ref().map(|data| name(data));
+    let mut wrong = blobs[1].clone();
+    wrong[0] ^= 1;
+    for came in [None, Some(wrong), Some(blob(2, 19))] {
+        let (mut visitor, store) = visitor_offered(ContentConfig::default(), &[&blobs[0], &blobs[1], &blobs[2]]);
+        assert_eq!(wanted(&mut visitor), [download(&names)]);
+        visitor.downloaded(key(H), &names[0].hash, Some(blobs[0].clone()), T);
+        visitor.downloading(key(H), &names[2].hash, 12, T);
+        drain(&mut visitor);
+        visitor.downloaded(key(H), &names[1].hash, came, T);
+        assert_eq!(wanted(&mut visitor), [LEAVE()]);
+        assert_eq!(progress_of(&visitor), 10, "what had come of the others is gone");
+        let outputs = drain(&mut visitor);
+        assert!(!closes(&outputs, H), "the host did nothing wrong on the link");
+        assert_eq!(sent_to(&outputs, H), [get(1, names[1]), get(2, names[2])]);
+        // An answer that was on its way is not waited for any more.
+        visitor.downloaded(key(H), &names[2].hash, Some(blobs[2].clone()), T);
+        assert_eq!(drain(&mut visitor), []);
+        give(&mut visitor, H, chunk(1, 0, &blobs[1]), T);
+        give(&mut visitor, H, chunk(2, 0, &blobs[2]), T);
+        assert_eq!(events(&drain(&mut visitor)).last(), Some(&ContentEvent::SceneComplete { host: key(H) }));
+
+        // The next scene is fetched on the link, unless the host has offered downloads once more.
+        let next = [blob(4, 40), blob(5, 50)];
+        for (data, again) in next.iter().zip([false, true]) {
+            let (_, manifest) = Store::of(&[data]);
+            if again {
+                visitor.downloads_offered(key(H));
+            }
+            visitor.scene_received(key(H), Some(manifest), T);
+            let asked = sent_to(&drain(&mut visitor), H);
+            let [PeerBlob::Get { id, .. }] = asked[..] else { panic!("{asked:?}") };
+            give(&mut visitor, H, chunk(id, 0, &encoded(&scene(&[data]))), T);
+            let link: Vec<PeerBlob> = sent_to(&drain(&mut visitor), H);
+            assert_eq!(link.is_empty(), again);
+            assert_eq!(wanted(&mut visitor), if again { vec![download(&[name(data)])] } else { vec![] });
+            if !again {
+                give(&mut visitor, H, chunk(id + 1, 0, data), T);
+                drain(&mut visitor);
+            }
+        }
+        drop(store);
+    }
+}
+
+#[test]
+fn downloads_that_bring_nothing_are_given_up_sooner_before_the_first_byte_than_after_it() {
+    let big = blob(1, 100_000);
+    for begun in [false, true] {
+        let (mut visitor, store) = visitor_offered(ContentConfig::default(), &[&big]);
+        wanted(&mut visitor);
+        if begun {
+            visitor.downloading(key(H), &name(&big).hash, 1, T + 1_000);
+        }
+        drain(&mut visitor);
+        let until = if begun { T + 1_000 + DOWNLOAD_STALLS_MS } else { T + DOWNLOAD_BEGINS_MS };
+        assert_eq!(visitor.next_deadline_ms(), Some(until));
+        visitor.tick(until - 1);
+        assert_eq!((drain(&mut visitor), wanted(&mut visitor)), (vec![], vec![]));
+        visitor.tick(until);
+        assert_eq!(wanted(&mut visitor), [LEAVE()]);
+        let outputs = store.feed(&mut visitor, until);
+        assert_eq!(events(&outputs).last(), Some(&ContentEvent::SceneComplete { host: key(H) }));
+    }
+}
+
+#[test]
+fn downloads_end_with_the_scene_the_visit_and_the_link() {
+    let (old, new) = (blob(1, 10), blob(2, 20));
+    let (_, next) = Store::of(&[&new]);
+    let ends: [fn(&mut Content, BlobRef); 4] = [
+        |visitor, next| visitor.scene_received(key(H), Some(next), T),
+        |visitor, _| visitor.scene_received(key(H), None, T),
+        |visitor, _| visitor.visit_over(key(H), T),
+        |visitor, _| visitor.peer_left(key(H), T),
+    ];
+    for end in ends {
+        let (mut visitor, _) = visitor_offered(ContentConfig::default(), &[&old]);
+        assert_eq!(wanted(&mut visitor), [download(&[name(&old)])]);
+        end(&mut visitor, next);
+        assert_eq!(wanted(&mut visitor), [LEAVE()]);
+        drain(&mut visitor);
+        visitor.downloading(key(H), &name(&old).hash, 5, T);
+        visitor.downloaded(key(H), &name(&old).hash, Some(old.clone()), T);
+        assert_eq!((drain(&mut visitor), wanted(&mut visitor)), (vec![], vec![]));
+    }
+}
+
+#[test]
+fn a_blob_some_chunks_of_which_came_on_the_link_is_finished_there() {
+    let big = blob(1, 3 * C);
+    let (store, manifest) = Store::of(&[&big]);
+    let mut visitor = visitor_of(manifest);
+    let asked = sent_to(&drain(&mut visitor), H);
+    store.answer(&asked[0]).into_iter().for_each(|answer| give(&mut visitor, H, answer, T));
+    let asked = sent_to(&drain(&mut visitor), H);
+    store.answer(&asked[0]).into_iter().for_each(|answer| give(&mut visitor, H, answer, T));
+    give(&mut visitor, H, store.answer(&asked[1]).remove(0), T);
+    visitor.peer_left(key(H), T);
+    visitor.peer_joined(key(H), T);
+    visitor.downloads_offered(key(H));
+    visitor.scene_received(key(H), Some(manifest), T);
+    let outputs = store.feed(&mut visitor, T);
+    assert_eq!(events(&outputs).last(), Some(&ContentEvent::SceneComplete { host: key(H) }));
+    assert_eq!(wanted(&mut visitor), []);
+}
+
+#[test]
+fn a_host_gives_out_the_blobs_of_the_scene_in_force_and_no_other() {
+    let (one, two) = (blob(1, 10), blob(2, 20));
+    let (mut host, manifest) = host_with(ContentConfig::default(), &[&one]);
+    assert_eq!(host.own_blob(&name(&one).hash), Some(one.as_slice()));
+    assert_eq!(host.own_blob(&manifest.hash), None, "who comes for blobs has the manifest");
+    host.set_scene(&scene(&[&two]), owned(&[&two]), T).unwrap();
+    assert!(host.has_blob(&name(&one)), "it is still in the cache");
+    assert_eq!(host.own_blob(&name(&one).hash), None);
+    host.clear_scene(T);
+    assert_eq!(host.own_blob(&name(&two).hash), None);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Machines wired back to back
 // ---------------------------------------------------------------------------------------------
 
@@ -2396,6 +2596,8 @@ struct World {
     sent: Vec<(usize, usize, PeerBlob)>,
     /// The store of each machine's driver. Only a machine that was told of one may use it.
     disks: Vec<Disk>,
+    /// Whether every host offers its blobs elsewhere too, with each scene it names.
+    offers: bool,
 }
 
 /// A driver's store in the world: it answers late, not at all, or with bytes that are not the
@@ -2410,12 +2612,50 @@ struct Disk {
     answers: Vec<(u64, PeerKey, Hash, Option<Vec<u8>>)>,
     /// How many blobs it gave back whole, how many answers were wrong bytes, and how many never came.
     counts: [usize; 3],
+    /// The downloads under way, and when what comes of each does: at first some of its bytes, then the rest.
+    downloads: Vec<(u64, PeerKey, BlobRef, Came)>,
+    /// How many downloads were whole, how many brought nothing or the wrong bytes, and how many never ended.
+    downloaded: [usize; 3],
+}
+
+/// What comes of a download at a moment.
+#[derive(Clone, Copy)]
+enum Came {
+    /// So many bytes so far.
+    Some(u32),
+    Whole,
+    Wrong,
+    Nothing,
 }
 
 impl Disk {
     fn carry_out(&mut self, request: StoreRequest, machine: &Content, now: u64) {
-        assert!(self.told, "a driver without a store was asked for it: {request:?}");
+        let of_store = !matches!(request, StoreRequest::Download { .. } | StoreRequest::Leave { .. });
+        assert!(self.told || !of_store, "a driver without a store was asked for it: {request:?}");
         match request {
+            StoreRequest::Download { host, blobs } => {
+                assert!(!blobs.is_empty());
+                for blob in blobs {
+                    let at = now + [0, 5, 60, 900][self.rng.below(4)];
+                    self.downloads.push((at, host, blob, Came::Some(blob.len / 2)));
+                    let came = match self.rng.below(25) {
+                        0 => Came::Wrong,
+                        1 => Came::Nothing,
+                        2 => {
+                            self.downloaded[2] += 1;
+                            continue;
+                        }
+                        _ => Came::Whole,
+                    };
+                    self.downloads.push((at + [0, 5, 60, 900][self.rng.below(4)], host, blob, came));
+                }
+            }
+            StoreRequest::Leave { host } => {
+                // What is on its way may still come.
+                if self.rng.chance(2) {
+                    self.downloads.retain(|(_, from, _, _)| *from != host);
+                }
+            }
             StoreRequest::Keep { host, blob } => {
                 let data = machine.blob(&blob.hash).expect("what is to be kept is held");
                 assert_eq!(name(data), blob);
@@ -2484,8 +2724,11 @@ impl World {
                     kept: BTreeMap::new(),
                     answers: Vec::new(),
                     counts: [0; 3],
+                    downloads: Vec::new(),
+                    downloaded: [0; 3],
                 })
                 .collect(),
+            offers: false,
         }
     }
 
@@ -2600,10 +2843,11 @@ impl World {
                     busy = true;
                     if let StoreRequest::Keep { host, blob } = &request {
                         // Nothing is kept for a host that was not asked for it.
-                        assert!(self.sent.iter().any(|(by, to, message)| {
+                        let asked = self.sent.iter().any(|(by, to, message)| {
                             (*by, wkey(*to)) == (from, *host)
                                 && matches!(message, PeerBlob::Get { blob: asked, .. } if asked == blob)
-                        }));
+                        });
+                        assert!(asked || self.offers);
                     }
                     disk.carry_out(request, machine, self.now);
                 }
@@ -2617,6 +2861,29 @@ impl World {
                 for (_, host, hash, bytes) in due {
                     busy = true;
                     machine.recalled(host, &hash, bytes, self.now);
+                }
+                let mut due = Vec::new();
+                disk.downloads.retain(|download| {
+                    if download.0 <= self.now {
+                        due.push(*download);
+                    }
+                    download.0 > self.now
+                });
+                for (_, host, blob, came) in due {
+                    busy = true;
+                    // A host that has reloaded meanwhile has the blob no more.
+                    let served = self.machines[windex(host)].own_blob(&blob.hash).map(<[u8]>::to_vec);
+                    let bytes = match came {
+                        Came::Some(bytes) => {
+                            self.machines[from].downloading(host, &blob.hash, bytes, self.now);
+                            continue;
+                        }
+                        Came::Whole => served,
+                        Came::Wrong => Some(vec![7; blob.len as usize]),
+                        Came::Nothing => None,
+                    };
+                    self.disks[from].downloaded[usize::from(!matches!(came, Came::Whole) || bytes.is_none())] += 1;
+                    self.machines[from].downloaded(host, &blob.hash, bytes, self.now);
                 }
             }
             let now = self.now;
@@ -2633,6 +2900,9 @@ impl World {
             });
             for (from, to, manifest) in due {
                 busy = true;
+                if self.offers && manifest.is_some() {
+                    self.machines[to].downloads_offered(wkey(from));
+                }
                 self.machines[to].scene_received(wkey(from), manifest, now);
             }
             let directions: Vec<(usize, usize)> = self.pipes.keys().copied().collect();
@@ -2758,6 +3028,12 @@ fn assert_bounds(machine: &Content) {
         for (what, blob) in &fetch.recalling {
             assert!(machine.settings.recall_wait_ms > 0 && !fetch.partials.contains_key(blob));
             assert!(!matches!(what, What::Blob(index) if queue.is_none_or(|queue| queue.contains(index))));
+        }
+        // Nor is what is being downloaded.
+        for (what, (blob, bytes)) in &fetch.downloading {
+            assert!(!fetch.partials.contains_key(blob) && !fetch.recalling.contains_key(what) && *bytes <= blob.len);
+            assert!(!matches!(what, What::Blob(index) if queue.is_none_or(|queue| queue.contains(index))));
+            assert!(matches!(what, What::Blob(_)) && !fetch_done(fetch, blob));
         }
         let progress = fetch.progress();
         assert!(progress.bytes <= progress.bytes_total && progress.blobs <= progress.blobs_total, "{progress:?}");
@@ -3091,9 +3367,10 @@ const RANDOM_RUNS: u64 = 240;
 /// settle, and every visit that stands on a link that is up must hold exactly its host's scene.
 ///
 /// Returns how often the run saw each of the things it is there to exercise: a `Missing`, a
-/// `Cancel`, a blob asked for from a later chunk, a fetch reported stalled, and a driver's store that
-/// gave a blob back, gave back bytes that are not the blob, and did not answer.
-fn random_run(seed: u64) -> [usize; 7] {
+/// `Cancel`, a blob asked for from a later chunk, a fetch reported stalled, a driver's store that
+/// gave a blob back, gave back bytes that are not the blob, and did not answer, and a download that was
+/// whole, that failed, and that never ended.
+fn random_run(seed: u64) -> [usize; 10] {
     const N: usize = 4;
     let _named_if_it_fails = FailingSeed(seed);
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -3110,6 +3387,7 @@ fn random_run(seed: u64) -> [usize; 7] {
         })
         .collect();
     let mut world = World::new(&configs);
+    world.offers = seed.is_multiple_of(3);
     // What each end of a visit believes: `visits[(a, b)]` is `a` thinking it visits `b`, and
     // `visitors[(a, b)]` is `b` thinking `a` is its visitor. The node tells the two apart.
     let mut visits = BTreeSet::new();
@@ -3204,7 +3482,7 @@ fn random_run(seed: u64) -> [usize; 7] {
             assert!(link.asked.is_empty() && link.serving.is_empty(), "seed {seed}");
         }
         for fetch in machine.fetches.values() {
-            assert!(fetch.partials.is_empty(), "seed {seed}");
+            assert!(fetch.partials.is_empty() && fetch.downloading.is_empty(), "seed {seed}");
         }
         let pinned: u64 = machine
             .cache
@@ -3223,6 +3501,7 @@ fn random_run(seed: u64) -> [usize; 7] {
     // Every byte anybody was sent was sent to a visitor: the world checks that as it carries.
     assert!(world.sent.iter().any(|(_, _, message)| matches!(message, PeerBlob::Chunk { .. })), "seed {seed}");
     let disk = |count: usize| world.disks.iter().map(|disk| disk.counts[count]).sum();
+    let downloaded = |count: usize| world.disks.iter().map(|disk| disk.downloaded[count]).sum();
     let sent = |pick: fn(&PeerBlob) -> bool| world.sent.iter().filter(|(_, _, message)| pick(message)).count();
     let stalled = world.events.iter().flatten().filter(|event| matches!(event, ContentEvent::SceneStalled { .. }));
     [
@@ -3233,6 +3512,9 @@ fn random_run(seed: u64) -> [usize; 7] {
         disk(0),
         disk(1),
         disk(2),
+        downloaded(0),
+        downloaded(1),
+        downloaded(2),
     ]
 }
 
@@ -3240,7 +3522,7 @@ fn random_run(seed: u64) -> [usize; 7] {
 fn random_runs_of_joins_leaves_visits_reloads_and_cuts_end_with_every_visitor_holding_its_hosts_scene() {
     // Each run is a world of its own, so the seeds are shared out among threads.
     let threads = std::thread::available_parallelism().map_or(1, |threads| threads.get() as u64);
-    let add = |mut seen: [usize; 7], counts: [usize; 7]| {
+    let add = |mut seen: [usize; 10], counts: [usize; 10]| {
         for (total, count) in seen.iter_mut().zip(counts) {
             *total += count;
         }
@@ -3250,12 +3532,12 @@ fn random_runs_of_joins_leaves_visits_reloads_and_cuts_end_with_every_visitor_ho
         let workers: Vec<_> = (0..threads)
             .map(|worker| {
                 let seeds = (1..=RANDOM_RUNS).filter(move |seed| seed % threads == worker);
-                scope.spawn(move || seeds.map(random_run).fold([0; 7], add))
+                scope.spawn(move || seeds.map(random_run).fold([0; 10], add))
             })
             .collect();
         let counts =
             workers.into_iter().map(|worker| worker.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
-        counts.fold([0; 7], add)
+        counts.fold([0; 10], add)
     });
     // The runs are worth what they exercise: each of these must have happened in some run.
     assert!(seen.iter().all(|count| *count > 0), "{seen:?}");

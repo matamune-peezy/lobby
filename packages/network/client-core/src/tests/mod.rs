@@ -7907,6 +7907,7 @@ fn the_same_inputs_always_give_the_same_outputs() {
 
 mod areas;
 mod crowd;
+mod files;
 mod friends;
 mod hosting;
 mod packed;

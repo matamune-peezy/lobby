@@ -27,6 +27,8 @@ import type { HostEvent, OutsideSaid, PlaceSaid } from './journal.ts';
 import type { Seeds } from './key.ts';
 import { placeSaid } from './place.ts';
 import { createFetcher } from './fetcher.ts';
+import { serveFiles } from './files.ts';
+import type { FilesOptions, FilesSaid, HostFiles } from './files.ts';
 import type { Secrets } from './secrets.ts';
 import type { HostStore } from './store.ts';
 import { createTransport } from './transport.ts';
@@ -120,6 +122,8 @@ export interface HostOptions {
    * owner named one.
    */
   rtc: { bind: string; port: number | undefined; announce?: string };
+  /** How the block's files are served over HTTPS, beside the links (`./files.ts`). Without it they are not. */
+  files?: FilesOptions;
   /** The most content the host sends, in bytes a second, or `undefined` for the engine's own limit. */
   uploadBytesPerSecond: number | undefined;
   /**
@@ -240,6 +244,12 @@ export interface HostStatus {
   serving: number;
   /** The links to peers: how many are open, and how many are being opened. */
   links: { open: number; opening: number };
+  /**
+   * The block's files over HTTPS: the address visitors are told and when its certificate runs out, or why there
+   * is none, as `files-ready` and `files-linked` say it; and how many files and bytes were sent from there since the
+   * host started, which `blobBytesSent` does not count. `null` for a host that was not told of them.
+   */
+  https: (FilesSaid & { files: number; bytes: number }) | null;
   /**
    * The host half of the block's program, as `HostPrograms` of the engine says it stands:
    *
@@ -468,6 +478,7 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
   });
 
   const reach = options.reach ?? [];
+  let stopping: Promise<void> | undefined;
   let stopDiscord: (() => void) | undefined;
   try {
     if (options.discordWebhook) {
@@ -511,6 +522,28 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
   }
   const { key, identity } = network;
   if (key === undefined || identity === undefined) throw new Error('the host world started without saying who it is');
+
+  let https: HostFiles | undefined;
+  if (options.files !== undefined) {
+    try {
+      https = await serveFiles(options.files, {
+        rtc: options.rtc,
+        limited: options.uploadBytesPerSecond !== undefined,
+        blob: (name) => (stopping === undefined ? network.servedBlob(name) : undefined),
+        said: ({ address, until, reason }) => {
+          if (stopping !== undefined) return;
+          network.setFilesAddress(address ?? undefined);
+          options.report(address === null ? { event: 'files-linked', reason: reason ?? '' } : { event: 'files-ready', address, until });
+        },
+      });
+    } catch (error) {
+      stopDiscord?.();
+      world.destroy();
+      options.store?.close();
+      await transport.close?.();
+      throw error;
+    }
+  }
 
   // A certificate is made when the host starts and lasts thirty days. A host that runs that long says so
   // before it ends, since nodes and visitors refuse it from then on: starting it again makes another. One
@@ -558,7 +591,6 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
     report: (line) => options.warn(cut(printable(line))),
   });
 
-  let stopping: Promise<void> | undefined;
   return {
     status(): HostStatus {
       const now = hosting.status();
@@ -594,6 +626,7 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
         visitors: now.visitors,
         serving: network.serving(),
         links: { open: links, opening },
+        https: https?.status() ?? null,
         program: programSaid(hostPrograms.status()),
         counters: { sceneLoads: now.sceneLoads, sceneLoadFailures: now.sceneLoadFailures, ...network.counters() },
       };
@@ -605,6 +638,8 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
         following?.stop();
         clearInterval(certificate);
         clearInterval(looking);
+        // Nothing is read out of the world once it ends (`blob` above), and the port is free when the host is gone.
+        const closed = https?.stop();
         // The hosting gives the block up and says goodbye, and the network stops the transport once the
         // goodbye has gone out. What the transport holds beyond that is closed last, and is closed also
         // when the world could not be ended as it should, which a host that broke may not be.
@@ -626,7 +661,7 @@ export async function startHost(options: HostOptions, makeTransport: MakeTranspo
         } finally {
           // The half has ended by now, so what it wrote last is in the store, and is written as it closes.
           options.store?.close();
-          await transport.close?.();
+          await Promise.all([transport.close?.(), closed]);
         }
       })();
       return stopping;

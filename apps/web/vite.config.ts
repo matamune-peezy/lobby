@@ -140,22 +140,35 @@ const list: Plugin = {
  * opened (deploy/page-policy.mjs); the dev server does not, and has this one alone. Being a file, the frame does not
  * take over the page's policy, which can then forbid what a program needs (`eval`).
  */
-const FRAME_SCRIPT = fileURLToPath(new URL('../../packages/engine/sandbox/inside/frame.js', import.meta.url));
-function frameDocument(): string {
-  const script = readFileSync(FRAME_SCRIPT, 'utf8');
+function sandboxDocument(): string {
+  return frameDocument('../../packages/engine/sandbox/inside/frame.js', (hash) => `script-src ${hash} 'unsafe-eval' blob:; worker-src blob:`);
+}
+/**
+ * The document of the frame that fetches blocks' files over HTTPS (mv-engine/extras/transport/FileDownloads.ts,
+ * FILES_FRAME_PATH), made in the same way: it may connect to any address over HTTPS, which the page may not.
+ */
+function filesDocument(): string {
+  return frameDocument('../../packages/engine/extras/transport/filesFrame.js', (hash) => `script-src ${hash}; connect-src https:`);
+}
+/** A document of the script in this file and nothing else, with the policy `allow` makes of the script's hash. */
+function frameDocument(file: string, allow: (hash: string) => string): string {
+  const script = readFileSync(new URL(file, import.meta.url), 'utf8');
   const hash = createHash('sha256').update(script).digest('base64');
-  const policy = `default-src 'none'; script-src 'sha256-${hash}' 'unsafe-eval' blob:; worker-src blob:`;
+  const policy = `default-src 'none'; ${allow(`'sha256-${hash}'`)}`;
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><script>${script}</script>`;
 }
-const frame: Plugin = {
-  name: 'mv-frame',
+const FRAMES = { 'sandbox.html': sandboxDocument, 'files.html': filesDocument };
+const frames: Plugin = {
+  name: 'mv-frames',
   generateBundle() {
-    this.emitFile({ type: 'asset', fileName: 'sandbox.html', source: frameDocument() });
+    for (const [fileName, make] of Object.entries(FRAMES)) this.emitFile({ type: 'asset', fileName, source: make() });
   },
   configureServer(server) {
-    server.middlewares.use('/sandbox.html', (_request, response) => {
-      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(frameDocument());
-    });
+    for (const [name, make] of Object.entries(FRAMES)) {
+      server.middlewares.use(`/${name}`, (_request, response) => {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).end(make());
+      });
+    }
   },
 };
 
@@ -164,7 +177,7 @@ const frame: Plugin = {
 export default defineConfig({
   // What scripts/dev.sh says of itself in the environment, for src/main.ts.
   envPrefix: ['VITE_', 'MV_DEV_WORLD', 'MV_DEV_RELAYS'],
-  plugins: [later, list, agent, frame],
+  plugins: [later, list, agent, frames],
   server: {
     host: '127.0.0.1',
     port: Number(process.env.MV_DEV_WEB_PORT ?? 7701),

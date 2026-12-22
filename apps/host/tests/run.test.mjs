@@ -76,6 +76,9 @@ async function status(t, place) {
   return JSON.parse(asked.out);
 }
 
+/** Why a host of these tests serves no files over HTTPS. */
+const LOOPBACK_ONLY = "this machine's address, 127.0.0.1, is not a public one of IPv4, as at home behind a router. On a rented server whose provider leads a public address to it, name that one with --rtc-public";
+
 test('the command runs a host as the bot\'s tests start it: its events, its status, its control socket and its end', { skip: NOT_BUILT }, async (t) => {
   const node = await startNode(t);
   const place = await world(t);
@@ -93,7 +96,7 @@ test('the command runs a host as the bot\'s tests start it: its events, its stat
   assert.ok(socket.isSocket());
   assert.equal((socket.mode & 0o777).toString(8), '600');
   const first = await status(t, place);
-  assert.deepEqual(Object.keys(first), ['release', 'key', 'identity', 'nodes', 'block', 'scene', 'files', 'outside', 'folderErrors', 'notes', 'visitors', 'serving', 'links', 'program', 'counters']);
+  assert.deepEqual(Object.keys(first), ['release', 'key', 'identity', 'nodes', 'block', 'scene', 'files', 'outside', 'folderErrors', 'notes', 'visitors', 'serving', 'links', 'https', 'program', 'counters']);
   assert.deepEqual([first.key, first.identity], [started.key, started.identity]);
 
   // It signs in, its block goes live, and the folder is in force once its outside was run and passed.
@@ -136,6 +139,7 @@ test('the command runs a host as the bot\'s tests start it: its events, its stat
     visitors: [visitor],
     serving: 1,
     links: { open: 1, opening: 0 },
+    https: { address: null, until: null, reason: LOOPBACK_ONLY, files: 0, bytes: 0 },
     // The sample folder's program has no inside, so there is nothing for a host half to run.
     program: {
       state: 'none', epoch: 0, lastEnd: null, retryMs: null, welcomed: 0, inside: 0,
@@ -153,6 +157,8 @@ test('the command runs a host as the bot\'s tests start it: its events, its stat
   assert.equal(text.status, 0, text.err);
   assert.ok(text.out.split('\n').includes('visitors   1, serving 1'));
   assert.ok(text.out.split('\n').includes(`visitor    ${visitor}`));
+  assert.ok(text.out.split('\n').includes(`https      off, files go over the links: ${LOOPBACK_ONLY}`), text.out);
+  assert.equal((await event(host, 'files-linked')).reason, LOOPBACK_ONLY);
   assert.ok(text.out.split('\n').includes('program    none: nothing in force has an inside to run, epoch 0, 0 welcomed, 0 inside'), text.out);
 
   // reload: unchanged, then a file that throws as it loads, which leaves the scene in force, then a mended folder.

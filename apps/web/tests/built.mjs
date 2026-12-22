@@ -16,6 +16,9 @@
 //             walks over the plate, and the lamp lights the wall the other looks at.
 //   hosts     Somebody draws a block on the ground, and the page hosts it: the worker it is driven by and the code that
 //             is loaded for it are let through by the headers. Somebody else sees its outside and walks in.
+//   files     The host serves the block's files over HTTPS too: a visitor gets them there, through the frame that may
+//             connect to any address, and walks in. Another host tells of an address where nothing is, and its visitor
+//             gets the same files over the link and walks in too.
 //   headers   A page of another origin cannot show this one in a frame. The page is loaded a second time,
 //             and the server is asked for nothing but whether `/` has changed, and answers that it has not. A script
 //             on it can open no WebSocket and fetch nothing at an address the world file beside it does not name,
@@ -51,7 +54,7 @@
 //
 // Exits 0 if every case passes, 1 otherwise.
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -62,7 +65,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { FRAME_PATH, framePolicy, pagePolicy } from '../../../deploy/page-policy.mjs';
+import { FILES_FRAME_PATH, FRAME_PATH, filesFramePolicy, framePolicy, pagePolicy } from '../../../deploy/page-policy.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -103,8 +106,8 @@ function pageHeaders({ dir, before }, pathname) {
   if (before === dir) return { 'Cache-Control': 'no-cache, no-transform' };
   const listed = join(dir, 'world.json');
   const world = existsSync(listed) ? JSON.parse(readFileSync(listed, 'utf8')) : {};
-  // The frame a block's program runs in has a policy of its own, and not the page's.
-  const policy = pathname === FRAME_PATH ? framePolicy() : pagePolicy(world);
+  // The frame a block's program runs in and the one that fetches files have policies of their own, and not the page's.
+  const policy = pathname === FRAME_PATH ? framePolicy() : pathname === FILES_FRAME_PATH ? filesFramePolicy() : pagePolicy(world);
   return { 'Content-Security-Policy': policy.join('; '), 'Cache-Control': 'no-cache, no-transform' };
 }
 
@@ -235,16 +238,25 @@ async function startOther(routes) {
 /** What the case that is running has started besides pages: each is a function that ends one of them. */
 const started = [];
 
-/** Starts `mv-host` on a copy of the plate, with keys of its own. */
-function startHost() {
+/**
+ * Starts `mv-host` on a copy of the plate, with keys of its own and `words` after its own. With `filesPort` it serves the
+ * files over HTTPS at that port of 127.0.0.1, with a certificate it signed itself. What it gives asks the host for its status.
+ */
+function startHost({ filesPort, words = [] } = {}) {
   const dir = mkdtempSync(join(own, 'host-'));
   const block = join(dir, 'plate');
   cpSync(resolve(root, 'packages/engine/tests/blocks/plate'), block, { recursive: true });
+  const command = resolve(root, 'apps/host/bin/mv-host.mjs');
+  const control = join(dir, 'control.sock');
   const child = spawn(process.execPath, [
-    resolve(root, 'apps/host/bin/mv-host.mjs'), 'run', block, '--node', web.node, '--corner', CORNER, '--max-visitors', '8',
-    '--key', join(dir, 'host.key'), '--rtc-bind', '127.0.0.1', '--control', join(dir, 'control.sock'),
+    ...(filesPort === undefined ? [command] : [resolve(root, 'apps/host/tests/fixtures/files-host.mjs'), String(filesPort), join(dir, 'https')]), 'run', block, '--node', web.node, '--corner', CORNER, '--max-visitors', '8',
+    '--key', join(dir, 'host.key'), '--rtc-bind', '127.0.0.1', '--control', control, ...words,
   ], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
   started.push(() => child.kill());
+  return {
+    stop: () => new Promise((done) => (child.once('exit', done), child.kill())),
+    status: () => JSON.parse(execFileSync(process.execPath, [command, 'status', '--control', control, '--json'], { encoding: 'utf8' })),
+  };
 }
 
 // ---- a page, and what it shows ----
@@ -426,6 +438,35 @@ async function hosts() {
     .catch(async () => { throw new Error(`the tablet does not count bob: ${await state()}`); });
   quiet(ann, bob);
   return said.split(' | ')[1];
+}
+
+async function files() {
+  const at = `node=${web.node}&at=32,22,180`;
+  // The certificate is the test's own, which no browser takes by itself.
+  const trusting = () => browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce', ignoreHTTPSErrors: true });
+  const host = startHost({ filesPort: await freePort() });
+  const ann = await open(at, { context: await trusting() });
+  await reads(ann.page, 'ann', /^blocks +1 near$/m);
+  await walkIn(ann.page, 'ann');
+  const { https, counters } = host.status();
+  check(/^https:\/\/127\.0\.0\.1:\d+$/.test(https.address) && https.files > 0, `the files did not come over HTTPS: ${JSON.stringify(https)}`);
+  check(web.asked.includes(`200 ${FILES_FRAME_PATH}`), 'the page did not load the frame that fetches files');
+  quiet(ann);
+  await ann.context.close();
+  await host.stop();
+
+  // Nothing listens at the address this one tells of.
+  const [nothing, behind] = [await freePort(), await freePort()];
+  const alone = startHost({ words: ['--files', `${behind}@https://127.0.0.1:${nothing}/plate`] });
+  const bob = await open(at, { context: await trusting() });
+  await reads(bob.page, 'bob', /^blocks +1 near$/m);
+  await walkIn(bob.page, 'bob');
+  const { https: unused, counters: linked } = alone.status();
+  check(unused.files === 0 && linked.blobBytesSent > counters.blobBytesSent, `the files did not come over the link: ${JSON.stringify({ unused, linked })}`);
+  const other = bob.said.filter((line) => !line.includes('ERR_CONNECTION_REFUSED'));
+  check(bob.said.length > other.length && other.length === 0, `bob's console says:\n${bob.said.join('\n')}`);
+  await bob.context.close();
+  return `${https.files} files of ${https.bytes} bytes over HTTPS, and ${linked.blobBytesSent} bytes over the link where that did not work`;
 }
 
 async function headers() {
@@ -752,7 +793,7 @@ async function agent() {
   return 'the skill and both guides match this release';
 }
 
-const cases = { agent, visit, hosts, headers, deploy, list, worker, nobody, first };
+const cases = { agent, visit, hosts, files, headers, deploy, list, worker, nobody, first };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {

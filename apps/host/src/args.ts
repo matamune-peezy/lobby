@@ -25,7 +25,8 @@ USAGE:
                 [--world <file> | --node <id>@<ws url> ...] [--reach <id>=<ws url> ...]
                 [--direct] [--rtc-bind auto | <address>[:<port>]] [--rtc-public <address>]
                 [--max-visitors <n>] [--key <file>] [--store <file>] [--secrets <file>]
-                [--upload <KiB/s>] [--no-host-half] [--json] [--control <path>]
+                [--files auto | off | <port>@<https url>] [--upload <KiB/s>] [--no-host-half]
+                [--json] [--control <path>]
     mv-host validate <folder>
     mv-host --api
     mv-host reload <folder> [--control <path>]
@@ -124,7 +125,18 @@ OPTIONS:
     --rtc-public <address>   The address this machine has from outside, where it is fixed and leads to the
                              port of --rtc-bind under the same number, as on many rented servers. Visitors
                              are told it at once. Without it the host asks a node how it is seen
-    --upload <KiB/s>         The most the host sends of its content, in KiB a second
+    --files auto | off | <port>@<https url>
+                             Whether visitors get the block's files over HTTPS, which is much faster
+                             far away. The links are used wherever it does not work. auto: on a machine
+                             with a public IPv4 address of its own (that of --rtc-public, or of
+                             --rtc-bind) the host serves them at TCP port 443 of it, with a certificate
+                             it gets from Let's Encrypt and renews itself, which accepts Let's Encrypt's
+                             terms (letsencrypt.org/repository) and puts the address in the public list
+                             of certificates. <port>@<https url>: a web server of yours passes requests
+                             for that URL on to this port of 127.0.0.1, by plain HTTP. off: the links
+                             alone. mv-host status says how it stands and why [default: auto]
+    --upload <KiB/s>         The most the host sends of its content, in KiB a second. With it, --files
+                             auto is off
     --no-host-half           Run no host half of the program: the block is served and its
                              outside checked as ever, and the program runs at its visitors
                              alone, whose copies wait for a host half that never answers
@@ -152,6 +164,12 @@ export interface Bind {
   address: string;
   port: number | undefined;
 }
+
+/**
+ * `--files`: whether the block's files are served over HTTPS too (./files.ts). `auto` where the machine can, `off` not at
+ * all, and with a port and a URL behind a web server of the owner's.
+ */
+export type FilesCall = 'auto' | 'off' | { port: number; url: string };
 
 /** `mv-host run`: every flag as it was given, or its default. */
 export interface RunCall {
@@ -184,6 +202,8 @@ export interface RunCall {
   rtcBind: Bind | 'auto';
   /** The address that leads to the port of `rtcBind` from outside, if the owner named one. */
   announce?: string;
+  /** Whether the files are served over HTTPS too, and by whom. */
+  files: FilesCall;
   /** `--upload` in bytes a second, or `undefined` if it was not given. */
   uploadBytesPerSecond: number | undefined;
   /** Whether the host runs the host half of its block's program: true unless `--no-host-half` was given. */
@@ -490,6 +510,23 @@ export function parseBind(text: string, machine: Machine): Bind {
   return { address: spelled, port: port === 0 ? undefined : port };
 }
 
+/** The longest URL of `--files`, in bytes: what fits the message visitors are told it in (`MAX_FILES_ADDRESS_LEN` of `mv_proto`). */
+const MAX_FILES_URL_LEN = 255;
+
+/** Reads `--files`. The URL is given back as a file's name is put after it: without a slash at its end. */
+function parseFiles(text: string): FilesCall {
+  if (text === 'auto' || text === 'off') return text;
+  const [, portText, urlText] = /^(\d{1,5})@(.+)$/.exec(text) ?? [];
+  const port = Number(portText);
+  const url = urlText === undefined ? undefined : parseUrl(urlText);
+  if (url === undefined || port < 1 || port > 65535 || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Refusal(`--files: write auto, off or <port>@<https url>, such as 8101@https://example.com/lamp, and not ${text}`);
+  }
+  const address = (url.origin + url.pathname).replace(/\/+$/, '');
+  if (address.length > MAX_FILES_URL_LEN) throw new Refusal(`--files: the URL is longer than ${MAX_FILES_URL_LEN} characters`);
+  return { port, url: address };
+}
+
 /** Reads the words after `run`. */
 function parseRun(sorted: Sorted, machine: Machine): RunCall {
   const folder = folderOf(sorted);
@@ -544,6 +581,8 @@ function parseRun(sorted: Sorted, machine: Machine): RunCall {
     uploadBytesPerSecond = Math.max(1, Math.round(rate * 1024));
   }
 
+  const files = parseFiles(value(sorted, '--files') ?? 'auto');
+
   return {
     command: 'run',
     folder,
@@ -559,6 +598,7 @@ function parseRun(sorted: Sorted, machine: Machine): RunCall {
     secrets: pathOf(sorted, '--secrets'),
     ...(announce !== undefined ? { announce } : {}),
     rtcBind,
+    files,
     uploadBytesPerSecond,
     hostHalf: !sorted.values.has('--no-host-half'),
     json: sorted.values.has('--json'),
@@ -597,7 +637,7 @@ export function parseArgs(words: string[], machine?: Machine): Call {
     case 'run': {
       const sorted = sort(rest, {
         '--node': 'repeat', '--world': 'value', '--reach': 'repeat', '--near': 'value', '--corner': 'value', '--at': 'value', '--max-visitors': 'value', '--key': 'value', '--store': 'value', '--secrets': 'value',
-        '--direct': 'switch', '--rtc-bind': 'value', '--rtc-public': 'value', '--upload': 'value', '--no-host-half': 'switch', '--json': 'switch', '--control': 'value',
+        '--direct': 'switch', '--rtc-bind': 'value', '--rtc-public': 'value', '--files': 'value', '--upload': 'value', '--no-host-half': 'switch', '--json': 'switch', '--control': 'value',
       });
       return sorted.help ? { command: 'help' } : parseRun(sorted, machine ?? thisMachine());
     }

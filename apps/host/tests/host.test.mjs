@@ -5,7 +5,8 @@
 // prints it, is in `run.test.mjs`.
 
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { get } from 'node:https';
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -14,13 +15,15 @@ import { test } from 'node:test';
 import { PROGRAM_API } from '../../../packages/engine/extras/host/HostFolder.ts';
 import { listOf, servePage } from '../../../packages/engine/tests/list.mjs';
 import { NO_NODE, freePort, nodeId, startNode } from '../../../packages/engine/tests/node.mjs';
-import { WebClient, district_nodes, release } from '../../../packages/engine/wasm/mv_client_web.js';
+import { WebClient, district_nodes, packProgram, release } from '../../../packages/engine/wasm/mv_client_web.js';
+import { certificateFor } from '../src/acme.ts';
 import { createCheck } from '../src/check.ts';
 import { engineImports } from '../src/engine.ts';
 import { Refusal } from '../src/errors.ts';
 import { createFolderSource } from '../src/folder.ts';
 import { identify, startHost } from '../src/host.ts';
-import { tempDir, until } from './helpers.mjs';
+import { newKey } from './fixtures/authority.mjs';
+import { SAMPLE, tempDir, until } from './helpers.mjs';
 
 // The engine's files are loaded only once the hook is there for what they import in turn.
 engineImports();
@@ -168,6 +171,8 @@ test('a host that has signed in nowhere yet says who it is, answers status and r
     visitors: [],
     serving: 0,
     links: { open: 0, opening: 0 },
+    // Nor how its files are served beside the links.
+    https: null,
     // This host was not told to run a host half.
     program: {
       state: 'off', epoch: 0, lastEnd: null, retryMs: null, welcomed: 0, inside: 0,
@@ -177,7 +182,7 @@ test('a host that has signed in nowhere yet says who it is, answers status and r
     counters: { sceneLoads: 0, sceneLoadFailures: first.counters.sceneLoadFailures, scenesSent: 0, blobBytesSent: 0, blobBytesReceived: 0, blobSendsRefused: 0 },
   });
   assert.ok(first.counters.sceneLoadFailures >= 1);
-  assert.deepEqual(Object.keys(first), ['release', 'key', 'identity', 'nodes', 'block', 'scene', 'files', 'outside', 'folderErrors', 'notes', 'visitors', 'serving', 'links', 'program', 'counters']);
+  assert.deepEqual(Object.keys(first), ['release', 'key', 'identity', 'nodes', 'block', 'scene', 'files', 'outside', 'folderErrors', 'notes', 'visitors', 'serving', 'links', 'https', 'program', 'counters']);
   assert.deepEqual(Object.keys(first.block), ['box', 'maxVisitors', 'live', 'firstMissing', 'secondMissing', 'refused', 'place']);
   assert.deepEqual(Object.keys(first.nodes[0]), ['id', 'url', 'ready', 'state', 'lastLost']);
   // As a line of JSON, a host with no scene has the members, and they say so.
@@ -294,6 +299,39 @@ test('a host with its check serves a folder once its outside was run, says what 
   assert.deepEqual(reported.filter((event) => event.event === 'scene-loaded').at(-1), { event: 'scene-loaded', manifest: mended.manifest, files: 2, outside: { drawn: false } });
   assert.deepEqual(host.status().outside, { drawn: false });
   noSeed(JSON.stringify([reported, served, still, failed, refused, resized, mended]), 'what the host reported or answered');
+});
+
+test('a host serves the files of the scene in force over HTTPS, and tells where they are and what it sent', async (t) => {
+  const [port, certificates] = [await freePort(), await tempDir(t)];
+  const key = newKey();
+  await mkdir(join(certificates, '127.0.0.1'));
+  const [from, end] = [Date.now() - 3_600_000, Date.now() + 90 * 3_600_000];
+  await writeFile(join(certificates, '127.0.0.1', 'certificate.pem'), key.export({ type: 'pkcs8', format: 'pem' }) + certificateFor('127.0.0.1', key, key, from, end));
+  const { folder, options, reported } = await handed(t, [await nobody()], { box: [28, 28, 6, 6, 3], files: { how: 'auto', folder: certificates, port, isPublic: () => true } });
+  await cp(SAMPLE, folder, { recursive: true });
+  const host = await startHost(options);
+  t.after(() => host.stop());
+  await until(() => reported.some(({ event }) => event === 'scene-loaded') && reported.some(({ event }) => event === 'files-ready'));
+  const ready = reported.find(({ event }) => event === 'files-ready');
+  assert.deepEqual({ ...ready, until: Math.floor(end / 1000) }, { event: 'files-ready', address: `https://127.0.0.1:${port}`, until: Math.floor(end / 1000) });
+
+  const ask = (name) => new Promise((done, failed) => {
+    get(`${ready.address}/${name}`, { rejectUnauthorized: false, agent: false }, async (response) => {
+      const parts = [];
+      for await (const part of response) parts.push(part);
+      done([response.statusCode, Buffer.concat(parts)]);
+    }).on('error', failed);
+  });
+  // The name of a file is in the manifest, which a visitor has from the host's link.
+  const main = await readFile(join(SAMPLE, 'main.js'));
+  const [name] = packProgram([6, 3, 6], 'main.js', ['main.js'], [main]).blobs;
+  const [status, body] = await ask(name);
+  assert.deepEqual([status, body.equals(main)], [200, true]);
+  assert.equal((await ask('ab'.repeat(32)))[0], 404);
+  const { https } = host.status();
+  assert.deepEqual([https.address, https.reason, https.files, https.bytes], [ready.address, null, 1, main.length]);
+  await host.stop();
+  await assert.rejects(ask(name));
 });
 
 test('a host whose check could not be made serves nothing, says why, and makes the check again by itself a little later', async (t) => {

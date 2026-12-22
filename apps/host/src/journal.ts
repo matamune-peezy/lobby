@@ -72,7 +72,7 @@ export function cut(text: string): string {
 }
 
 /**
- * Something that happened at a host. Every name is one of the eighteen below and has exactly the members
+ * Something that happened at a host. Every name is one of the twenty below and has exactly the members
  * written here. A peer, a node, a key, an identity and a manifest are named by 64 lower-case hex digits.
  *
  * * `started`: the host runs. `folder` is the folder it serves as an absolute path, `key` its device
@@ -112,6 +112,11 @@ export function cut(text: string): string {
  *   `outside: FAILED while running (<kind>): <where and why>` or `outside: REFUSED after building
  *   (<code>): <why>` for a program that does not pass the check (`./check.ts`), and `the check could not
  *   be made: <why>` for a check that gave no verdict and is made again later.
+ * * `files-ready`: visitors who enter from now on take the block's files over HTTPS from `address`, and over
+ *   their links only if that fails. `until` is when the certificate runs out, in milliseconds since 1970, or
+ *   `null` where the owner's web server has it. It is said again after each renewal.
+ * * `files-linked`: the block's files go over the links to visitors alone, which is slow for one far away.
+ *   `reason` says why, and what to do about it if there is something.
  * * `visitor-joined`, `visitor-left`: the peer `peer` was admitted to the block, or is no longer in it.
  *   These are kept apart from the other events (`VISITS_KEPT`).
  * * `program-started`: the host half of the block's program runs: the program was started in its child
@@ -150,6 +155,8 @@ export type HostEvent =
   | { event: 'block-suspended' }
   | { event: 'scene-loaded'; manifest: string; files: number; outside: OutsideSaid }
   | { event: 'folder-failed'; lines: string[]; inForce: string | null }
+  | { event: 'files-ready'; address: string; until: number | null }
+  | { event: 'files-linked'; reason: string }
   | { event: 'visitor-joined'; peer: string }
   | { event: 'visitor-left'; peer: string }
   | { event: 'program-started'; epoch: number; manifest: string; ms: number }
@@ -173,6 +180,8 @@ const MEMBERS: Record<HostEvent['event'], string[]> = {
   'block-suspended': [],
   'scene-loaded': ['manifest', 'files', 'outside'],
   'folder-failed': ['lines', 'inForce'],
+  'files-ready': ['address', 'until'],
+  'files-linked': ['reason'],
   'visitor-joined': ['peer'],
   'visitor-left': ['peer'],
   'program-started': ['epoch', 'manifest', 'ms'],

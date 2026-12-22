@@ -29,6 +29,7 @@
 //! | `VisitStarted`, `VisitOver` | [`Content::visit_started`], [`Content::visit_over`] |
 //! | `VisitorJoined`, `VisitorLeft` | [`Content::visitor_joined`], [`Content::visitor_left`] |
 //! | `PeerScene` | [`Content::scene_received`] |
+//! | `PeerFiles`, for a driver that can download | [`Content::downloads_offered`] |
 //!
 //! What arrives on a link's `blob` channel goes to [`Content::blob_received`] as the bytes it
 //! is, and how much of what this machine sent on that channel is still queued goes to
@@ -194,6 +195,23 @@
 //!   cache held is not to be kept for the host that named it, which may never have had it: what an
 //!   owner's host did send was named in a `Keep` when it came.
 //!
+//! # Blobs that are had elsewhere too
+//!
+//! A host far away delivers slowly on the `blob` channel, and may name an address that delivers the same blobs
+//! faster ([`PeerReliable::Files`](mv_proto::PeerReliable::Files)). A driver that can download says that there
+//! is one with [`Content::downloads_offered`], and keeps the address to itself.
+//!
+//! * **What is downloaded.** The blobs of a scene that the cache and the driver's store lack, all of them in one
+//!   or more [`StoreRequest::Download`]. The driver decides how many it downloads at once. The manifest and a
+//!   blob some chunks of which have arrived are asked of the host on the link.
+//! * **What the driver says.** How much of a blob has come ([`Content::downloading`]), which counts as progress
+//!   of the scene, and what came of it in the end ([`Content::downloaded`]). Whole blobs go through the same
+//!   length and the same hash as any other, and count as sent by the host, which named the address.
+//! * **When it does not work.** A blob that does not come or is not the blob, no first byte within
+//!   [`DOWNLOAD_BEGINS_MS`], or no more bytes for [`DOWNLOAD_STALLS_MS`] ends all downloads from that host: the
+//!   driver is told to let go of them ([`StoreRequest::Leave`]) and what they lacked is asked for on the link. No
+//!   link is closed over it. Nothing is downloaded from the host again before it is offered again.
+//!
 //! # What bounds each store
 //!
 //! | Store | Bound |
@@ -206,6 +224,7 @@
 //! | a fetch's manifest | [`MAX_MANIFEST_LEN`] encoded, with the counts [`Manifest::validate`] allows |
 //! | a fetch's unfinished blobs | [`MAX_BLOB_REQUESTS`] blobs of its scene and one manifest: at most [`ContentConfig::scene_budget_bytes`] and [`MAX_MANIFEST_LEN`] of chunks, and [`MAX_BLOB_CHUNKS`](mv_proto::MAX_BLOB_CHUNKS) values each |
 //! | blobs asked of the driver's store, per fetch | those of its scene, or its manifest |
+//! | blobs being downloaded, per fetch | those of its scene |
 //! | the cache | [`ContentConfig::cache_budget_bytes`], plus the scenes in force: the host's own, and at most `scene_budget_bytes` and one manifest for each block visited |
 //! | chunk values kept with a cached blob | 32 bytes for each [`BLOB_CHUNK_LEN`] of it, not counted against the budget |
 //! | outputs and store requests | drained by the driver; one call adds at most one burst of the upload rate, or one event and one request for each blob of a manifest |
@@ -254,6 +273,14 @@ pub const UPLOAD_BURST_MS: u64 = 100;
 /// How many times [`ContentConfig::recall_wait_ms`] the driver's store has for what it was asked for at
 /// once, however often it answers meanwhile.
 pub const RECALL_WAITS: u64 = 2;
+
+/// How long downloads from a host may take to bring their first byte, in milliseconds. It is time lost for who
+/// cannot reach the address, and enough for the three round trips of a new connection over the longest way.
+pub const DOWNLOAD_BEGINS_MS: u64 = 4_000;
+
+/// How long downloads that have begun may bring nothing, in milliseconds. It is less than the page waits for
+/// something new before it calls an entry failed, so that the link has its turn first.
+pub const DOWNLOAD_STALLS_MS: u64 = 6_000;
 
 /// A blob's name.
 type Hash = [u8; 32];
@@ -374,6 +401,19 @@ pub enum StoreRequest {
         /// The blob.
         blob: BlobRef,
     },
+    /// Download these blobs from the address this host named: [`Content::downloading`] as they come and one
+    /// [`Content::downloaded`] for each. Only after a [`Content::downloads_offered`] for the host.
+    Download {
+        /// The block's host.
+        host: PeerKey,
+        /// The blobs, in the order they are wanted. There is at least one.
+        blobs: Vec<BlobRef>,
+    },
+    /// Let go of every download from this host that has not ended: nobody waits for it any more.
+    Leave {
+        /// The block's host, which may have left.
+        host: PeerKey,
+    },
 }
 
 /// Something the application should know. Every event is about the block of one host this
@@ -451,7 +491,8 @@ pub struct Progress {
     /// How many blobs the manifest lists.
     pub blobs_total: u32,
     /// How many bytes of the manifest's blobs are held and checked, counting the chunks of
-    /// blobs that are not whole yet.
+    /// blobs that are not whole yet, and how many have come of those being downloaded, which are
+    /// checked once they are whole.
     pub bytes: u64,
     /// [`Manifest::blobs_len`].
     pub bytes_total: u64,
@@ -635,6 +676,8 @@ struct Link {
     last_request: Option<u32>,
     /// The requests of the peer that are still open, oldest first.
     serving: VecDeque<Serving>,
+    /// The driver can download the peer's blobs, and no download from it has failed since it said so.
+    downloads: bool,
 }
 
 /// A request this machine sent.
@@ -706,6 +749,11 @@ struct Fetch {
     recall_until_ms: u64,
     /// When the store is given up whatever it has answered.
     recall_end_ms: u64,
+    /// The blobs of the known scene that the driver is downloading, which are in no queue meanwhile, and
+    /// how many bytes of each have come.
+    downloading: BTreeMap<What, (BlobRef, u32)>,
+    /// When the downloads are given up, while there are any. Whatever comes moves it on.
+    download_until_ms: u64,
     /// When to ask again after requests that delivered nothing.
     retry_at_ms: Option<u64>,
     /// When the fetch last got something that passed its check, or began to wait for it.
@@ -737,7 +785,7 @@ struct Known {
     /// For each blob the manifest lists, whether the application was told it is ready.
     done: Vec<bool>,
     /// The blobs to ask for, as places in the manifest's list: those that are not done, have no
-    /// request open and are not being recalled, in the order they are asked for.
+    /// request open and are not being recalled or downloaded, in the order they are asked for.
     queue: VecDeque<u16>,
     /// How many blobs are done.
     blobs_done: u32,
@@ -788,6 +836,8 @@ impl Fetch {
             recalling: BTreeMap::new(),
             recall_until_ms: 0,
             recall_end_ms: 0,
+            downloading: BTreeMap::new(),
+            download_until_ms: 0,
             retry_at_ms: None,
             quiet_since_ms: now_ms,
             stalled: false,
@@ -810,8 +860,8 @@ impl Fetch {
         self.stalled = false;
     }
 
-    /// The driver's store does not have this, so the host is asked for it.
-    fn unkept(&mut self, what: What) {
+    /// This is had nowhere else, so the host is asked for it on the link.
+    fn queue(&mut self, what: What) {
         if let (What::Blob(index), Some(known)) = (what, &mut self.known) {
             known.queue.push_back(index);
         }
@@ -834,10 +884,11 @@ impl Fetch {
     fn progress(&self) -> Progress {
         let (Stage::Blobs, Some(known)) = (self.stage, &self.known) else { return Progress::default() };
         let partial: u64 = self.partials.values().map(|partial| partial.data.len() as u64).sum();
+        let downloaded: u64 = self.downloading.values().map(|(_, bytes)| u64::from(*bytes)).sum();
         Progress {
             blobs: known.blobs_done,
             blobs_total: known.done.len() as u32,
-            bytes: known.bytes_done + partial,
+            bytes: known.bytes_done + partial + downloaded,
             bytes_total: known.manifest.blobs_len(),
         }
     }
@@ -989,6 +1040,15 @@ impl Bucket {
     }
 }
 
+/// The values of the chunks of `data` if it is this blob, by its length and its name.
+fn values_of(data: &[u8], blob: &BlobRef) -> Option<Vec<Hash>> {
+    if data.len() != blob.len as usize {
+        return None;
+    }
+    let values = chunk_values(data);
+    (root_from_values(&values, blob.len) == Some(blob.hash)).then_some(values)
+}
+
 /// How many bytes postcard writes a `u32` in.
 fn varint_len(value: u32) -> usize {
     match value {
@@ -1082,6 +1142,7 @@ impl Content {
                 asked: VecDeque::new(),
                 last_request: None,
                 serving: VecDeque::new(),
+                downloads: false,
             },
         );
         if self.visitors.contains(&peer) {
@@ -1153,6 +1214,15 @@ impl Content {
         link.scenes_seen += 1;
         link.await_scene = false;
         self.follow(peer, true, now_ms);
+    }
+
+    /// A joined peer named an address the driver can download its blobs from (`ClientEvent::PeerFiles`; see the
+    /// crate docs under *Blobs that are had elsewhere too*). It counts from the next scene the peer names on
+    /// this link. A driver that cannot download leaves this out, and is then never asked to.
+    pub fn downloads_offered(&mut self, peer: PeerKey) {
+        if let Some(link) = self.links.get_mut(&peer) {
+            link.downloads = true;
+        }
     }
 
     /// One message arrived from `peer` on the link's `blob` channel. From a peer that is not
@@ -1326,8 +1396,7 @@ impl Content {
 
         let mut from = Source::Cache;
         if let Some(data) = bytes {
-            let values = chunk_values(&data);
-            if data.len() == blob.len as usize && root_from_values(&values, blob.len) == Some(blob.hash) {
+            if let Some(values) = values_of(&data, &blob) {
                 self.cache.store(blob.hash, data, values);
                 from = Source::Store;
             } else {
@@ -1343,9 +1412,46 @@ impl Content {
                 self.cache.evict();
                 self.blob_ready(host, what, blob, from);
             }
-            (None, _) => fetch.unkept(what),
+            (None, _) => self.unkept(host, vec![what], now_ms),
         }
         self.ask(host, now_ms);
+    }
+
+    /// The driver has `bytes` bytes of a blob it was asked for with [`StoreRequest::Download`], and has not said
+    /// so of as many before. Of one nobody waits for it is ignored.
+    pub fn downloading(&mut self, host: PeerKey, hash: &[u8; 32], bytes: u32, now_ms: u64) {
+        self.ran(now_ms);
+        let Some(fetch) = self.fetches.get_mut(&host) else { return };
+        let Some((blob, held)) = fetch.downloading.values_mut().find(|(blob, _)| blob.hash == *hash) else { return };
+        // More than the blob has is no progress, and shows once the bytes are checked.
+        if bytes.min(blob.len) <= *held {
+            return;
+        }
+        *held = bytes.min(blob.len);
+        fetch.download_until_ms = now_ms.saturating_add(DOWNLOAD_STALLS_MS);
+        fetch.heard(now_ms);
+        let progress = fetch.progress();
+        self.outputs.push_back(ContentOutput::Event(ContentEvent::SceneProgress { host, progress }));
+    }
+
+    /// What came of a blob the driver was asked for with [`StoreRequest::Download`]: its bytes, or `None`. Bytes
+    /// are checked as a peer's are, and any that are not the blob count as `None`, which ends every download
+    /// from the host. An answer nobody waits for is dropped.
+    pub fn downloaded(&mut self, host: PeerKey, hash: &[u8; 32], bytes: Option<Vec<u8>>, now_ms: u64) {
+        self.ran(now_ms);
+        let Some(fetch) = self.fetches.get_mut(&host) else { return };
+        let Some((&what, &(blob, _))) = fetch.downloading.iter().find(|(_, (blob, _))| blob.hash == *hash) else {
+            return;
+        };
+        let Some((data, values)) = bytes.and_then(|data| values_of(&data, &blob).map(|values| (data, values))) else {
+            return self.end_downloads(host, now_ms);
+        };
+        fetch.downloading.remove(&what);
+        fetch.download_until_ms = now_ms.saturating_add(DOWNLOAD_STALLS_MS);
+        fetch.heard(now_ms);
+        self.cache.store(blob.hash, data, values);
+        self.cache.evict();
+        self.blob_ready(host, what, blob, Source::Host);
     }
 
     // --- the cache ---
@@ -1355,6 +1461,14 @@ impl Content {
     /// be gone at the next call.
     pub fn blob(&self, hash: &[u8; 32]) -> Option<&[u8]> {
         self.cache.blobs.get(hash).map(|held| held.data.as_slice())
+    }
+
+    /// The bytes of the blob with this name if the scene in force for the block this client hosts lists it: what
+    /// a driver may serve to who comes for it another way than on a link. The manifest is not among them.
+    pub fn own_blob(&self, hash: &[u8; 32]) -> Option<&[u8]> {
+        let own = self.own.as_ref().filter(|own| own.name.hash != *hash)?;
+        let len = *own.served.get(hash)?;
+        self.cache.get(&BlobRef { hash: *hash, len }).map(|held| held.data.as_slice())
     }
 
     /// Whether the cache holds this blob whole, at this length.
@@ -1371,7 +1485,7 @@ impl Content {
 
     /// Runs everything due at `now_ms`. Safe to call early or late.
     ///
-    /// Asks the host for what the driver's store has not answered in time, gives up requests that
+    /// Asks the host for what the driver's store has not answered or its downloads have not brought in time, gives up requests that
     /// delivered nothing for [`ContentConfig::request_timeout_ms`], reports fetches that got nowhere
     /// for that long, asks again where [`ContentConfig::retry_ms`] has passed, and sends what the
     /// upload rate has earned.
@@ -1384,10 +1498,16 @@ impl Content {
                 && now_ms >= fetch.recall_until_ms
             {
                 self.store_silent = true;
-                for what in std::mem::take(&mut fetch.recalling).into_keys() {
-                    fetch.unkept(what);
-                }
+                let unanswered = std::mem::take(&mut fetch.recalling).into_keys().collect();
+                self.unkept(host, unanswered, now_ms);
                 self.ask(host, now_ms);
+            }
+            if self
+                .fetches
+                .get(&host)
+                .is_some_and(|fetch| !fetch.downloading.is_empty() && now_ms >= fetch.download_until_ms)
+            {
+                self.end_downloads(host, now_ms);
             }
             let asked = self.links.get(&host).is_some_and(|link| !link.asked.is_empty());
             let Some(fetch) = self.fetches.get_mut(&host) else { continue };
@@ -1417,7 +1537,7 @@ impl Content {
 
     /// The next time `tick` has work to do, if any.
     ///
-    /// The earliest of: for each fetch, when the driver's store is given up, when its requests have
+    /// The earliest of: for each fetch, when the driver's store or its downloads are given up, when its requests have
     /// delivered nothing for too long or it is due to be reported stalled, and when it asks again;
     /// and when the upload rate has earned the message whose turn is next. A time that is not in
     /// the future means `tick` has work now.
@@ -1427,7 +1547,8 @@ impl Content {
             let quiet = (fetch.working() && (asked || !fetch.stalled))
                 .then(|| fetch.quiet_since_ms.saturating_add(self.settings.request_timeout_ms));
             let recall = (!fetch.recalling.is_empty()).then_some(fetch.recall_until_ms);
-            [recall, quiet, fetch.retry_at_ms].into_iter().flatten()
+            let download = (!fetch.downloading.is_empty()).then_some(fetch.download_until_ms);
+            [recall, download, quiet, fetch.retry_at_ms].into_iter().flatten()
         });
         let upload = self.next_turn().map(|(_, cost)| self.bucket.ready_at_ms(self.settings.upload_bytes_per_s, cost));
         fetches.chain(upload).min()
@@ -1438,8 +1559,8 @@ impl Content {
         self.outputs.pop_front()
     }
 
-    /// Takes the next thing wanted of the driver's store, oldest first. A driver that has none
-    /// ([`ContentConfig::recall_wait_ms`] is 0) need not call it.
+    /// Takes the next thing wanted of the driver's store or its downloads, oldest first. A driver that has no
+    /// store ([`ContentConfig::recall_wait_ms`] is 0) and does not download need not call it.
     pub fn poll_store(&mut self) -> Option<StoreRequest> {
         self.store_requests.pop_front()
     }
@@ -1456,7 +1577,12 @@ impl Content {
         }
         self.bucket.at_ms = self.bucket.at_ms.min(now_ms);
         for fetch in self.fetches.values_mut() {
-            let times = [&mut fetch.recall_until_ms, &mut fetch.recall_end_ms, &mut fetch.quiet_since_ms];
+            let times = [
+                &mut fetch.recall_until_ms,
+                &mut fetch.recall_end_ms,
+                &mut fetch.download_until_ms,
+                &mut fetch.quiet_since_ms,
+            ];
             for at_ms in times.into_iter().chain(&mut fetch.retry_at_ms) {
                 *at_ms = at_ms.saturating_sub(back_ms);
             }
@@ -1619,6 +1745,9 @@ impl Content {
                 fetch.target = target;
                 fetch.stage = Stage::Manifest;
                 fetch.recalling.clear();
+                if !std::mem::take(&mut fetch.downloading).is_empty() {
+                    self.store_requests.push_back(StoreRequest::Leave { host });
+                }
                 // Of a manifest that was never whole nothing is of use now, nor of a blob that
                 // was asked for and nothing came of.
                 let known = fetch.known.as_ref();
@@ -1661,6 +1790,9 @@ impl Content {
     /// is gone if it was told of it. The requests are the caller's to give up.
     fn end_fetch(&mut self, host: PeerKey) {
         let Some(fetch) = self.fetches.remove(&host) else { return };
+        if !fetch.downloading.is_empty() {
+            self.store_requests.push_back(StoreRequest::Leave { host });
+        }
         if let Some(known) = &fetch.known {
             self.cache.unpin(known.names());
             self.cache.evict();
@@ -1689,12 +1821,11 @@ impl Content {
         self.ask(host, now_ms);
     }
 
-    /// Asks the driver's store for these, unless there is none or it does not answer: then they are
-    /// the host's to be asked for.
+    /// Asks the driver's store for these, unless there is none or it does not answer: then they are not kept.
     fn recall(&mut self, host: PeerKey, wanted: Vec<(What, BlobRef)>, now_ms: u64) {
         let Some(fetch) = self.fetches.get_mut(&host) else { return };
         if self.settings.recall_wait_ms == 0 || self.store_silent {
-            wanted.into_iter().for_each(|(what, _)| fetch.unkept(what));
+            self.unkept(host, wanted.into_iter().map(|(what, _)| what).collect(), now_ms);
         } else if !wanted.is_empty() {
             let blobs = wanted.iter().map(|(_, blob)| *blob).collect();
             self.store_requests.push_back(StoreRequest::Recall { host, blobs });
@@ -1703,6 +1834,40 @@ impl Content {
             fetch.recall_until_ms = now_ms.saturating_add(wait);
             fetch.recall_end_ms = now_ms.saturating_add(RECALL_WAITS * wait);
         }
+    }
+
+    /// The driver's store does not have these. The driver downloads those that are blobs if it can, and the rest
+    /// is the host's to be asked for, which is the caller's to do.
+    fn unkept(&mut self, host: PeerKey, wanted: Vec<What>, now_ms: u64) {
+        let (Some(fetch), Some(link)) = (self.fetches.get_mut(&host), self.links.get(&host)) else { return };
+        let mut blobs = Vec::new();
+        for what in wanted {
+            match (what, &fetch.known) {
+                (What::Blob(index), Some(known)) if link.downloads => {
+                    let blob = known.manifest.blobs[usize::from(index)];
+                    if fetch.downloading.is_empty() {
+                        fetch.download_until_ms = now_ms.saturating_add(DOWNLOAD_BEGINS_MS);
+                    }
+                    fetch.downloading.insert(what, (blob, 0));
+                    blobs.push(blob);
+                }
+                _ => fetch.queue(what),
+            }
+        }
+        if !blobs.is_empty() {
+            self.store_requests.push_back(StoreRequest::Download { host, blobs });
+        }
+    }
+
+    /// Gives up every download from `host`, and asks for what they lacked on the link.
+    fn end_downloads(&mut self, host: PeerKey, now_ms: u64) {
+        let (Some(fetch), Some(link)) = (self.fetches.get_mut(&host), self.links.get_mut(&host)) else { return };
+        link.downloads = false;
+        self.store_requests.push_back(StoreRequest::Leave { host });
+        for what in std::mem::take(&mut fetch.downloading).into_keys() {
+            fetch.queue(what);
+        }
+        self.ask(host, now_ms);
     }
 
     /// Tells the driver's store, if there is one, of a blob of the known scene of `host` that is held now.

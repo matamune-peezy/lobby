@@ -211,7 +211,7 @@ What is often wanted, how it is done, and where the contract says more.
 
 Run `mv-host` on the owner’s computer or on a Linux VPS. Use the top of a dedicated Git checkout for the commands below. Mac and Windows hosting is experimental. A desktop host goes offline when the computer sleeps, the user signs out or the process stops.
 
-**Tell the owner before starting.** Visitors connect directly to `mv-host` over WebRTC. Both sides can learn each other's IP address, even before a visitor enters. Hosting at home can expose the home's public address. If UDP cannot get through, visitors may see the exterior but cannot load the block. There is no relay fallback.
+**Tell the owner before starting.** Visitors connect directly to `mv-host` over WebRTC. Both sides can learn each other's IP address, even before a visitor enters. Hosting at home can expose the home's public address. If UDP cannot get through, visitors may see the exterior but cannot load the block. There is no relay fallback. On a machine with a public address, such as a rented server, the host also gets itself a certificate from Let's Encrypt (step 6), which accepts [their terms](https://letsencrypt.org/repository/) and puts the server's address in the public list of certificates. `--files off` leaves that out.
 
 ### Get ready
 
@@ -228,6 +228,7 @@ Run `mv-host` on the owner’s computer or on a Linux VPS. Use the top of a dedi
    This installs the host and its engine. The checkout includes the compiled WASM. Keep block files in `blocks/`, which Git ignores. Give any custom world file its own path outside the checkout.
 4. **The world.** `world.json` names the world at https://lobby.ws, and there is nothing to do. For another world, add `--world <its world.json>` wherever the host is started. Standalone hosting needs nodes and visitors that speak node protocol 3 or later.
 5. **UDP.** The host binds one socket on the interface it uses to reach a node and asks a node for its public address. To use a fixed port, add e.g. `--rtc-bind 192.168.1.20:47700` to each `run` command, using the host's actual interface address. Allow that UDP port through the firewall and forward the same port on the router if needed. With a fixed public IP that reaches this port, add `--rtc-public <public-IP>`. Give each host its own port.
+6. **HTTPS for the files.** A visitor far away loads a large block many times faster over HTTPS than over the link: 13 MB took 3 to 4 seconds instead of 13 to 33 on a simulated line with 135 ms of delay. On a machine with a public IPv4 address the host does this by itself, with no domain and no flag. It needs TCP port 443, open from outside: see [On a rented server](#keep-it-running). At home behind a router there is nothing to do, and the files go over the link as before. The `https` line of `mv-host.mjs status` says which it is and, if something is in the way, what to do.
 
 ### Take the ground
 
@@ -313,8 +314,15 @@ What the program keeps in its `store` is in a file beside the host's other data 
 
 1. An SSH key, if this computer has none: `ssh-keygen -t ed25519`. They paste the public half, `~/.ssh/id_ed25519.pub`, where the provider asks for one, and tell you the server's address.
 2. A user for the block, so that it never runs as root: `ssh root@ADDRESS 'adduser --disabled-password --gecos "" block && mkdir -p ~block/.ssh && cp ~/.ssh/authorized_keys ~block/.ssh/ && chown -R block: ~block/.ssh && apt-get install -y git'`.
+   Then let that user open port 443, and have the server send at full speed to visitors far away: `ssh root@ADDRESS 'printf "net.ipv4.ip_unprivileged_port_start = 443\nnet.core.default_qdisc = fq\nnet.ipv4.tcp_congestion_control = bbr\n" > /etc/sysctl.d/60-lobby.conf && sysctl --system'`.
+   Open TCP port 443 and the host's UDP port in the provider's firewall if it has one ("firewall" or "security group" on its website, where only the person can log in), and in the server's own if one is on (`sudo ufw status`).
 3. Use `ssh block@ADDRESS` and follow **Get ready**, **Take the ground** and **Keep it running** there.
 4. Keep building here, and copy the folder after each change: `rsync -a blocks/garden/ block@ADDRESS:lobby/blocks/garden/`. The host there reads it again by itself.
+5. After the first start wait half a minute and look at the `https` line of `status`. `https://ADDRESS` with a certificate is what it should say. The host renews the certificate by itself. Otherwise the line says what is in the way.
+
+Some providers (AWS, Google Cloud, Oracle) give the server a private address and lead the public one to it. There, start the host with `--rtc-bind <private address>:47700 --rtc-public <public address>`, and open UDP port 47700 and TCP port 443.
+
+A second host on the same server uses the same certificate and serves its files at the port of its links. Give it `--rtc-bind <address>:<port>` and open that port for both UDP and TCP. If a web server already has port 443, it can pass the files on. Give each host a port of its own, `--files 8101@https://example.com/garden`, and send requests for that address there. In Caddy that is `handle /garden/* { reverse_proxy 127.0.0.1:8101 }`. The host limits what one visitor may take by the `X-Forwarded-For` header, which Caddy sets; another web server has to be told to.
 
 ### The key
 
@@ -353,6 +361,7 @@ Check `docs/versions.md` for required program changes. Once validation passes, r
 | `OffscreenCanvas is not defined` | The program also runs at the host, which draws nothing. Begin `init` and `frame` with `if (world.isHost) return;`. |
 | `its size is now ...` | The size was changed under a running host. Stop it and start it again. |
 | `The block has moved ...` | Somebody took the ground while the host was off. Tell the person the new location and check which side now faces the world start. |
+| `files-linked ...`, `https      off` | Visitors get the files over their links alone, which works and is slow for whoever is far away. The line says why. At home behind a router that is how it is. On a rented server do what it says. |
 | `the guides ... cannot be written into it` | The host may not write in the folder. The block is served all the same, without `AGENTS.md` and the contract beside it. |
 | `a host already runs for this folder` | Stop the first one, or the service. |
 | `stopping reason=retired` | A second host with the same key was started, for another folder or on another computer. One key has one block. |

@@ -44,6 +44,9 @@ const EVERY = [
     `{"t":1000,"event":"folder-failed","lines":["outside: FAILED while running (threw): parts/lamp.js:3:13: first\\nsecond"],"inForce":"${HEX('33')}"}`,
     `1970-01-01T00:00:01.000Z folder-failed lines=["outside: FAILED while running (threw): parts/lamp.js:3:13: first\\nsecond"] inForce=${HEX('33')}`],
   [{ event: 'folder-failed', lines: [], inForce: null }, '{"t":1000,"event":"folder-failed","lines":[],"inForce":null}', '1970-01-01T00:00:01.000Z folder-failed lines=[] inForce=null'],
+  [{ until: 1798431149000, address: 'https://1.2.3.4', event: 'files-ready' }, '{"t":1000,"event":"files-ready","address":"https://1.2.3.4","until":1798431149000}', '1970-01-01T00:00:01.000Z files-ready address=https://1.2.3.4 until=1798431149000'],
+  [{ until: null, address: 'https://example.com/lamp', event: 'files-ready' }, '{"t":1000,"event":"files-ready","address":"https://example.com/lamp","until":null}', '1970-01-01T00:00:01.000Z files-ready address=https://example.com/lamp until=null'],
+  [{ reason: '--files off', event: 'files-linked' }, '{"t":1000,"event":"files-linked","reason":"--files off"}', '1970-01-01T00:00:01.000Z files-linked reason="--files off"'],
   [{ peer: HEX('cd'), event: 'visitor-joined' }, `{"t":1000,"event":"visitor-joined","peer":"${HEX('cd')}"}`, `1970-01-01T00:00:01.000Z visitor-joined peer=${HEX('cd')}`],
   [{ peer: HEX('cd'), event: 'visitor-left' }, `{"t":1000,"event":"visitor-left","peer":"${HEX('cd')}"}`, `1970-01-01T00:00:01.000Z visitor-left peer=${HEX('cd')}`],
   [{ ms: 41, manifest: HEX('33'), epoch: 1, event: 'program-started' }, `{"t":1000,"event":"program-started","epoch":1,"manifest":"${HEX('33')}","ms":41}`, `1970-01-01T00:00:01.000Z program-started epoch=1 manifest=${HEX('33')} ms=41`],
@@ -64,7 +67,7 @@ test('the journal knows exactly the events of the plan', () => {
   const names = [...new Set(EVERY.map(([event]) => event.event))];
   assert.deepEqual(names, [
     'started', 'node-ready', 'node-lost', 'world-changed', 'block-live', 'block-first-node', 'block-second-node', 'block-placed', 'block-refused', 'block-suspended', 'scene-loaded',
-    'folder-failed', 'visitor-joined', 'visitor-left', 'program-started', 'program-ended', 'program-log', 'stopping',
+    'folder-failed', 'files-ready', 'files-linked', 'visitor-joined', 'visitor-left', 'program-started', 'program-ended', 'program-log', 'stopping',
   ]);
   assert.throws(() => new Journal().add({ event: 'retired' }), TypeError);
 });

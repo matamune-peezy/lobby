@@ -1,0 +1,495 @@
+// The block's files over HTTPS, beside the links to visitors: `GET <address>/<name of the file>`.
+//
+// A browser takes files over HTTPS many times as fast as over a link when it is far away, so a host serves them there
+// whenever it can, and tells each visitor the address with the scene. A visitor who cannot use it, or whom
+// it fails, takes the same files over the link. Nothing depends on it, and nothing has to be asked for:
+//
+// * On a machine with a public address of its own, the host listens at TCP port 443 of it and gets itself a
+//   certificate for the address (./acme.ts), which lasts under a week and is renewed when half of it is over. It is
+//   kept in a folder that the hosts of one machine share. One of them has port 443 and renews; the others
+//   serve at the port of their links under the same certificate.
+// * With `--files <port>@<https url>` the owner's web server has the certificate and the port, and passes on what it
+//   is asked for at that URL to this port on the loopback.
+// * Anywhere else, as at home behind a router, the files go over the links alone, and `mv-host status` says why.
+//
+// A file is asked for by its digest, which only the manifest of the scene in force gives. They are the block's own
+// files, which every visitor gets, so nobody is asked who they are; what one address may take is bounded.
+
+import { X509Certificate, createPrivateKey } from 'node:crypto';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createSecureServer } from 'node:http2';
+import type { Http2ServerRequest, Http2ServerResponse } from 'node:http2';
+import type { Server, Socket } from 'node:net';
+import { isIP } from 'node:net';
+import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+import { createSecureContext } from 'node:tls';
+
+import { AcmeError, LETS_ENCRYPT, PROOF_PROTOCOL, askCertificate, newAccount, proofName } from './acme.ts';
+import type { Certificate, Proof } from './acme.ts';
+import type { FilesCall } from './args.ts';
+import { printable } from './check.ts';
+import { Refusal, codeOf, messageOf } from './errors.ts';
+import { isPublicAddress } from './fetcher.ts';
+import { cut } from './journal.ts';
+
+/** The port a certificate is proven on, and browsers go to by themselves. */
+const HTTPS_PORT = 443;
+/** How often the host looks at its certificate, its port and what waits to be tried again, in milliseconds. */
+const LOOK_EVERY_MS = 60_000;
+/** How long after port 443 could not be had it is tried again, in milliseconds. */
+const PORT_AGAIN_MS = 10 * 60_000;
+/** How long after a certificate was not given it is asked for again, in milliseconds: twice as long each time, up to the last. */
+const ASK_AGAIN_MS = 15 * 60_000;
+const ASK_AGAIN_MOST_MS = 6 * 60 * 60_000;
+/** The least time between two askings, in milliseconds, also of a host that is started over and over. */
+const ASK_APART_MS = 2 * 60_000;
+/** What one address may take at once, and in a second in the long run, in bytes: the largest block four times over, and more than a link gives. */
+const TAKES_AT_ONCE = 64 * 1024 * 1024;
+const TAKES_A_SECOND = 1024 * 1024;
+/** How many connections there may be, and how long one may stand still, in milliseconds. */
+const MAX_CONNECTIONS = 512;
+const STILL_MS = 30_000;
+const HANDSHAKE_MS = 10_000;
+/** How many files one connection may ask for at once. */
+const MAX_STREAMS = 100;
+/** How much of a file is handed to a connection in one go, in bytes: small enough that a piece of each of `MAX_STREAMS` fits what a session may hold. */
+const PIECE = 64 * 1024;
+
+/** How a host's files stand, for `mv-host status` and the journal. */
+export interface FilesSaid {
+  /** Where visitors are told to take the files from, or `null` while they go over the links alone. */
+  address: string | null;
+  /** When the certificate runs out, in Unix milliseconds, or `null` without one of the host's own. */
+  until: number | null;
+  /** Why the files go over the links alone, or `null`. */
+  reason: string | null;
+}
+
+/** What `mv-host run` decides about the files: how they are served, and where certificates are kept. */
+export interface FilesOptions {
+  how: FilesCall;
+  /** The folder of the certificates, one folder in it for each address: `defaultCertificates`. */
+  folder: string;
+  /** For a test: the authority's directory, the port the proof is looked for on, and which addresses are public. */
+  directory?: string;
+  port?: number;
+  isPublic?(address: string): boolean;
+}
+
+/** What the running host gives and hears. */
+export interface FilesHost {
+  /** Where the links are bound, the port they have if the owner chose it, and the address from outside if named. */
+  rtc: { bind: string; port: number | undefined; announce?: string };
+  /** Whether the owner limits what the host sends of its content. */
+  limited: boolean;
+  /** The bytes of a file of the scene in force, by its name. */
+  blob(name: string): Uint8Array | undefined;
+  /** Hears each time how the files stand is another. */
+  said(now: FilesSaid): void;
+}
+
+/** The files of a host, served or not. */
+export interface HostFiles {
+  status(): FilesSaid & { files: number; bytes: number };
+  stop(): Promise<void>;
+}
+
+/** Where certificates are kept: `metaverse/https` in `$XDG_DATA_HOME`, or in `~/.local/share` if that is not set or is not an absolute path. */
+export function defaultCertificates(env: Record<string, string | undefined>): string {
+  const data = env.XDG_DATA_HOME;
+  return join(data !== undefined && isAbsolute(data) ? data : join(env.HOME ?? homedir(), '.local', 'share'), 'metaverse', 'https');
+}
+
+type Asks = IncomingMessage | Http2ServerRequest;
+type Answers = ServerResponse | Http2ServerResponse;
+
+/** Answers requests for files, and counts them. `from` says whom a request is from, whom it holds to what one address may take, or `undefined` for nobody it can tell. */
+function answers(blob: FilesHost['blob'], from: (request: Asks) => string | undefined) {
+  const count = { files: 0, bytes: 0 };
+  /** The bytes of the files that are being sent, so that a file many take at once is held once. */
+  const held = new Map<string, WeakRef<Uint8Array>>();
+  /** What each address may still take, and as of when. */
+  const left = new Map<string, { bytes: number; at: number }>();
+
+  function bytesOf(name: string): Uint8Array | undefined {
+    const known = held.get(name)?.deref();
+    if (known !== undefined) return known;
+    const bytes = blob(name);
+    if (bytes !== undefined) held.set(name, new WeakRef(bytes));
+    return bytes;
+  }
+
+  /** Whether `address` may take `bytes` more now, which it then has taken. */
+  function takes(address: string, bytes: number): boolean {
+    const now = Date.now();
+    const has = left.get(address) ?? { bytes: TAKES_AT_ONCE, at: now };
+    has.bytes = Math.min(TAKES_AT_ONCE, has.bytes + (Math.max(0, now - has.at) * TAKES_A_SECOND) / 1000);
+    has.at = now;
+    left.set(address, has);
+    if (has.bytes < bytes) return false;
+    has.bytes -= bytes;
+    return true;
+  }
+
+  async function send(response: Answers, bytes: Uint8Array): Promise<void> {
+    let gone = false;
+    let go: () => void = () => {};
+    response.on('close', () => {
+      gone = true;
+      go();
+    });
+    response.on('drain', () => go());
+    for (let at = 0; at < bytes.length && !gone; at += PIECE) {
+      const piece = bytes.subarray(at, at + PIECE);
+      // The two kinds of response take a piece the same way, and their types say so differently.
+      const more = (response as ServerResponse).write(piece);
+      count.bytes += piece.length;
+      if (!more && !gone) await new Promise<void>((settle) => void (go = settle));
+    }
+    if (!gone) response.end();
+  }
+
+  function answer(request: Asks, response: Answers): void {
+    // A visitor who leaves in the middle of a file is no fault.
+    request.on('error', () => {});
+    response.on('error', () => {});
+    const say = (status: number, headers: Record<string, string | number> = {}): void => {
+      (response as ServerResponse).writeHead(status, { 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff', ...headers });
+    };
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      say(405, { allow: 'GET, HEAD' });
+      return void response.end();
+    }
+    // Whatever comes before the name is the owner's web server's.
+    const name = /(?:^|\/)([0-9a-f]{64})$/.exec(request.url ?? '')?.[1];
+    const bytes = name === undefined ? undefined : bytesOf(name);
+    if (bytes === undefined) {
+      say(404, { 'cache-control': 'no-store' });
+      return void response.end();
+    }
+    const taker = request.method === 'GET' ? from(request) : undefined;
+    if (taker !== undefined && !takes(taker, bytes.length)) {
+      say(429, { 'cache-control': 'no-store', 'retry-after': 60 });
+      return void response.end();
+    }
+    // A name is the digest of the bytes, so what it names is never another.
+    say(200, { 'content-type': 'application/octet-stream', 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable' });
+    if (request.method === 'HEAD') return void response.end();
+    count.files += 1;
+    send(response, bytes).catch(() => response.destroy());
+  }
+
+  /** A request of a stranger that throws ends itself and not the host. */
+  const guarded = (request: Asks, response: Answers): void => {
+    try {
+      answer(request, response);
+    } catch {
+      response.destroy();
+    }
+  };
+
+  /** Forgets files nobody is being sent and addresses that may take all again. */
+  function tidy(): void {
+    for (const [name, bytes] of held) if (bytes.deref() === undefined) held.delete(name);
+    const full = Date.now() - (TAKES_AT_ONCE / TAKES_A_SECOND) * 1000;
+    for (const [address, { at }] of left) if (at < full) left.delete(address);
+  }
+
+  return { count, answer: guarded, tidy };
+}
+
+/** A server that listens, and what ends it with every connection it has. */
+interface Listening {
+  server: Server;
+  port: number;
+  close(): Promise<void>;
+}
+
+/** Has `server` listen at one address. It rejects with the system's error if it cannot. */
+async function listen(server: Server, bind: string, port: number): Promise<Listening> {
+  const sockets = new Set<Socket>();
+  server.maxConnections = MAX_CONNECTIONS;
+  server.on('connection', (socket: Socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    // What breaks a connection is its visitor's to notice.
+    socket.on('error', () => {});
+  });
+  await new Promise<void>((settle, failed) => {
+    server.once('error', failed);
+    server.listen({ host: bind, port, exclusive: true }, () => {
+      server.off('error', failed);
+      settle();
+    });
+  });
+  server.on('error', () => {});
+  const at = server.address();
+  return {
+    server,
+    port: typeof at === 'object' && at !== null ? at.port : port,
+    close: () =>
+      new Promise<void>((settle) => {
+        server.close(() => settle());
+        for (const socket of sockets) socket.destroy();
+      }),
+  };
+}
+
+/** A certificate that is kept, and what it says of itself. */
+interface Kept extends Certificate {
+  from: number;
+  until: number;
+}
+
+/** Reads a kept certificate: the key and the chain in one file, so that they are never of two kinds. `undefined` for one that is not for `address`. */
+function readKept(pem: string, address: string): Kept | undefined {
+  const at = pem.indexOf('-----BEGIN CERTIFICATE-----');
+  if (at < 0) return undefined;
+  try {
+    const [key, chain] = [pem.slice(0, at), pem.slice(at)];
+    const certificate = new X509Certificate(chain);
+    if (certificate.checkIP(address) === undefined || !certificate.checkPrivateKey(createPrivateKey(key))) return undefined;
+    return { key, chain, from: Date.parse(certificate.validFrom), until: Date.parse(certificate.validTo) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Writes a file whole or not at all, for its owner alone. */
+async function keep(path: string, text: string): Promise<void> {
+  const beside = `${path}.${process.pid}.new`;
+  await writeFile(beside, text, { mode: 0o600 });
+  await rename(beside, path);
+}
+
+/** How the files go when the host serves none. */
+const linksAlone = (reason: string): HostFiles => ({
+  status: () => ({ address: null, until: null, reason, files: 0, bytes: 0 }),
+  stop: async () => {},
+});
+
+/**
+ * Serves the files of a host as `options` say, for as long as the host runs. It resolves at once, before a certificate was
+ * asked for, and throws a `Refusal` only for a port the owner named that cannot be had.
+ */
+export async function serveFiles(options: FilesOptions, host: FilesHost): Promise<HostFiles> {
+  const { how } = options;
+  const none = (reason: string): HostFiles => {
+    host.said({ address: null, until: null, reason });
+    return linksAlone(reason);
+  };
+  if (how === 'off') return none('--files off');
+  if (how !== 'auto') return behind(how, host);
+  if (host.limited) return none('--upload limits what this host sends, and holds for the links alone');
+  const address = host.rtc.announce ?? host.rtc.bind;
+  if (isIP(address) !== 4 || !(options.isPublic ?? isPublicAddress)(address)) {
+    return none(`this machine's address, ${address}, is not a public one of IPv4, as at home behind a router. On a rented server whose provider leads a public address to it, name that one with --rtc-public`);
+  }
+  return bySelf(options, host, address);
+}
+
+/** The files for a web server of the owner's on this machine, which passes requests for `how.url` on to `how.port`. */
+async function behind(how: { port: number; url: string }, host: FilesHost): Promise<HostFiles> {
+  const { count, answer, tidy } = answers(host.blob, (request) => {
+    // The web server's own word is the last one: what comes before it is whatever the visitor wrote there.
+    const told = [request.headers['x-forwarded-for'] ?? []].flat().at(-1)?.split(',').at(-1)?.trim();
+    return told === undefined || isIP(told) === 0 ? undefined : told;
+  });
+  let listening: Listening;
+  try {
+    listening = await listen(createServer({ keepAliveTimeout: STILL_MS }, answer), '127.0.0.1', how.port);
+  } catch (error) {
+    throw new Refusal(`--files: port ${how.port} of 127.0.0.1 cannot be had (${codeOf(error)})`);
+  }
+  const now: FilesSaid = { address: how.url, until: null, reason: null };
+  host.said(now);
+  const tidying = setInterval(tidy, LOOK_EVERY_MS);
+  tidying.unref();
+  return {
+    status: () => ({ ...now, ...count }),
+    stop: () => {
+      clearInterval(tidying);
+      return listening.close();
+    },
+  };
+}
+
+/** The files at this machine's own public `address`, with a certificate the host gets itself. */
+function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFiles {
+  const mainPort = options.port ?? HTTPS_PORT;
+  const directory = options.directory ?? LETS_ENCRYPT;
+  const authority = directory === LETS_ENCRYPT ? "Let's Encrypt" : new URL(directory).host;
+  const folder = join(options.folder, address);
+  const file = join(folder, 'certificate.pem');
+  const { count, answer, tidy } = answers(host.blob, (request) => request.socket.remoteAddress ?? '');
+  const ending = new AbortController();
+
+  let now: FilesSaid = { address: null, until: null, reason: `a certificate for ${address} is being asked for` };
+  let proof: Proof | undefined;
+  let kept: Kept | undefined;
+  /** When the file was written that `kept` was read from. */
+  let keptAt: number | undefined;
+  /** The server on the main port, and the one on the links' port of a host that found the main one taken. */
+  let main: Listening | undefined;
+  let beside: Listening | undefined;
+  /** Why the main port could not be had, when it is tried again, and the same of the certificate. */
+  let noPort: string | undefined;
+  let portAt = 0;
+  let noCertificate: string | undefined;
+  let askAt = 0;
+  let failures = 0;
+
+  function make(): Server {
+    const server = createSecureServer(
+      {
+        allowHTTP1: true,
+        handshakeTimeout: HANDSHAKE_MS,
+        settings: { maxConcurrentStreams: MAX_STREAMS },
+        ...(kept === undefined ? {} : { key: kept.key, cert: kept.chain }),
+        ALPNCallback: ({ protocols }) => {
+          if (proof !== undefined && protocols.includes(PROOF_PROTOCOL)) return PROOF_PROTOCOL;
+          return ['h2', 'http/1.1'].find((one) => protocols.includes(one));
+        },
+        // A browser that goes to an address names none. The authority names the address backwards.
+        SNICallback: (name, done) =>
+          done(null, proof !== undefined && name === proofName(address) ? createSecureContext(proof) : undefined),
+      },
+      answer,
+    );
+    server.setTimeout(STILL_MS);
+    // The authority has seen what it came for once the handshake is over.
+    server.on('unknownProtocol', (socket: Socket) => socket.destroy());
+    for (const event of ['tlsClientError', 'sessionError', 'clientError']) server.on(event, (_, socket?: Socket) => void socket?.destroy?.());
+    return server as unknown as Server;
+  }
+
+  /** Reads the certificate that is kept, if it is another than the last time: this host's, or one another host of this machine got. */
+  async function read(): Promise<void> {
+    try {
+      const { mtimeMs } = await stat(file);
+      if (mtimeMs === keptAt) return;
+      const found = readKept(await readFile(file, 'utf8'), address);
+      keptAt = mtimeMs;
+      if (found === undefined || found.until <= (kept?.until ?? 0)) return;
+      kept = found;
+      for (const each of [main, beside]) (each?.server as unknown as { setSecureContext(context: object): void } | undefined)?.setSecureContext({ key: found.key, cert: found.chain });
+    } catch (error) {
+      if (codeOf(error) !== 'ENOENT') noCertificate = `the certificate in ${folder} cannot be read (${codeOf(error)})`;
+    }
+  }
+
+  /** Listens on the main port, or says why not. */
+  async function takePort(): Promise<void> {
+    portAt = Date.now() + PORT_AGAIN_MS;
+    try {
+      main = await listen(make(), host.rtc.bind, mainPort);
+      noPort = undefined;
+    } catch (error) {
+      const code = codeOf(error);
+      noPort =
+        code === 'EACCES'
+          ? `this user may not open port ${mainPort}. Once, as root: sysctl -w net.ipv4.ip_unprivileged_port_start=${mainPort} (docs/build.md, On a rented server)`
+          : code === 'EADDRINUSE'
+            ? `port ${mainPort} is another program's. If it is a web server, have it pass the files on: --files <port>@<https url>. If it is another mv-host, give this one a port of its own: --rtc-bind <address>:<port>`
+            : `port ${mainPort} of ${host.rtc.bind} cannot be opened (${code})`;
+    }
+  }
+
+  /** Asks for a certificate and keeps it. */
+  async function ask(): Promise<void> {
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const asked = join(folder, 'asked');
+    const last = await stat(asked).then(({ mtimeMs }) => mtimeMs, () => 0);
+    if (Date.now() - last < ASK_APART_MS && failures === 0) {
+      askAt = last + ASK_APART_MS;
+      noCertificate = `${authority} was asked for a certificate a moment ago, and is asked again in two minutes`;
+      return;
+    }
+    await keep(asked, '');
+    const accountFile = join(folder, 'account.pem');
+    let account = await readFile(accountFile, 'utf8').catch(() => undefined);
+    if (account === undefined) await keep(accountFile, (account = newAccount()));
+    const show = (shown: Proof | undefined): void => void (proof = shown);
+    const { key, chain } = await askCertificate({ directory, account, address, show, signal: ending.signal });
+    if (readKept(key + chain, address) === undefined) throw new AcmeError('the certificate that came is not the one that was asked for');
+    await keep(file, key + chain);
+  }
+
+  function failed(error: unknown): void {
+    const { kind, retryMs } = error instanceof AcmeError ? error : { kind: '', retryMs: 0 };
+    const wait = Math.max(retryMs ?? 0, Math.min(ASK_AGAIN_MOST_MS, ASK_AGAIN_MS * 2 ** failures));
+    failures += 1;
+    askAt = Date.now() + wait;
+    // What the authority says may quote what it found at the address.
+    const why = cut(printable(messageOf(error)));
+    noCertificate =
+      kind === 'connection' || kind === 'tls' || kind === 'unauthorized'
+        ? `${authority} does not reach this host at TCP port ${mainPort} of ${address}: open that port in the server's firewall and its provider's, and start the host again (${why})`
+        : `${authority} gave no certificate for ${address}: ${why}`;
+  }
+
+  /** Says how the files stand, if it is another than was said before. */
+  function say(): void {
+    const at = kept !== undefined && kept.until > Date.now() ? (main ?? beside) : undefined;
+    const next: FilesSaid =
+      at === undefined
+        ? { address: null, until: null, reason: (main === undefined ? noPort : undefined) ?? noCertificate ?? now.reason }
+        : { address: `https://${address}${at.port === HTTPS_PORT ? '' : `:${at.port}`}`, until: kept!.until, reason: null };
+    if (next.address === now.address && next.until === now.until && next.reason === now.reason) return;
+    now = next;
+    host.said(now);
+  }
+
+  async function look(): Promise<void> {
+    tidy();
+    await read();
+    if (main === undefined && Date.now() >= portAt) await takePort();
+    // The certificate of another host of this machine is good for this one too, at any port.
+    if (main === undefined && beside === undefined && kept !== undefined && host.rtc.port !== undefined) {
+      beside = await listen(make(), host.rtc.bind, host.rtc.port).catch(() => undefined);
+    }
+    // What is there already is served while more is asked for.
+    if (kept !== undefined) say();
+    const half = kept === undefined ? 0 : (kept.from + kept.until) / 2;
+    if (main !== undefined && Date.now() >= Math.max(half, askAt)) {
+      try {
+        await ask();
+        await read();
+        if (kept !== undefined && kept.until > Date.now()) [failures, noCertificate] = [0, undefined];
+      } catch (error) {
+        if (ending.signal.aborted) return;
+        failed(error);
+      }
+    }
+    say();
+  }
+
+  let looking: Promise<void> | undefined;
+  const again = (): void => {
+    if (ending.signal.aborted) return;
+    looking ??= look()
+      // What the disk refuses is tried again like anything else.
+      .catch((error: unknown) => {
+        failed(error);
+        say();
+      })
+      .finally(() => void (looking = undefined));
+  };
+  const timer = setInterval(again, LOOK_EVERY_MS);
+  // The look alone is no reason for the process to go on.
+  timer.unref();
+  again();
+
+  return {
+    status: () => ({ ...now, ...count }),
+    async stop() {
+      clearInterval(timer);
+      ending.abort();
+      await looking;
+      await Promise.all([main?.close(), beside?.close()]);
+    },
+  };
+}

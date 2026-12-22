@@ -535,12 +535,13 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use mv_proto::mv_identity::{DeviceIdentity, IdentityId};
 use mv_proto::{
     BLOCK_MAX_HEIGHT_M, BlobRef, Block, BlockBounds, ByeReason, ClaimRefusal, ClientToNode, DATAGRAM_BURST_MS,
-    DATAGRAMS_PER_S, DOMAIN_NODE_AUTH, DOMAIN_SIGNAL, District, DistrictNodes, Friend, MAX_PROGRAM_PAYLOAD_LEN,
-    MAX_SECTION_LEN, MAX_SIGNAL_PAYLOAD_LEN, MAX_VISITS, NODE_SILENT_MS, NODE_VERSION, NODE_VERSION_OLDEST, NodeId,
-    NodeToClient, PEER_VERSION, PEER_VERSION_OLDEST, POSE_INTERVAL_SLOWEST_MS, PROGRAM_BURST_MS, PROGRAM_BYTES_PER_S,
-    PROGRAM_MESSAGES_PER_S, PROGRAM_SLACK_MS, PeerDatagram, PeerKey, PeerReliable, PeerUpdate, PeerVersion, Pose,
-    Posed, RejectReason, Rooms, SessionParams, Signal, SkylineTile, Transform, Vec3, VisitRefusal, World, auth_message,
-    distance, is_initiator, pose_interval_ms, sequence_newer, signal_message,
+    DATAGRAMS_PER_S, DOMAIN_NODE_AUTH, DOMAIN_SIGNAL, District, DistrictNodes, FILES_VERSION, Friend,
+    MAX_FILES_ADDRESS_LEN, MAX_PROGRAM_PAYLOAD_LEN, MAX_SECTION_LEN, MAX_SIGNAL_PAYLOAD_LEN, MAX_VISITS,
+    NODE_SILENT_MS, NODE_VERSION, NODE_VERSION_OLDEST, NodeId, NodeToClient, PEER_VERSION, PEER_VERSION_OLDEST,
+    POSE_INTERVAL_SLOWEST_MS, PROGRAM_BURST_MS, PROGRAM_BYTES_PER_S, PROGRAM_MESSAGES_PER_S, PROGRAM_SLACK_MS,
+    PeerDatagram, PeerKey, PeerReliable, PeerUpdate, PeerVersion, Pose, Posed, RejectReason, Rooms, SessionParams,
+    Signal, SkylineTile, Transform, Vec3, VisitRefusal, World, auth_message, distance, is_initiator, pose_interval_ms,
+    sequence_newer, signal_message,
 };
 
 mod crowd;
@@ -846,6 +847,15 @@ pub enum ClientEvent {
         /// block has none. Nothing about it is checked.
         manifest: Option<BlobRef>,
     },
+    /// A joined peer whose link is direct for good sent [`PeerReliable::Files`]: where the blobs of its block can be
+    /// had over HTTPS too. From a peer that may be relayed it is dropped and not reported. Nothing about the
+    /// address is checked but its length.
+    PeerFiles {
+        /// The peer.
+        peer: PeerKey,
+        /// The address the blobs' names are put behind.
+        address: String,
+    },
     /// A joined peer that is the other end of a visit sent [`PeerReliable::Program`]: bytes of
     /// a block's program, which the client passes on unread (see the crate docs under
     /// *Programs*). Emitted only between `PeerJoined` and `PeerLeft` for the same peer, and only
@@ -1087,6 +1097,8 @@ pub struct Client {
     /// Durations from [`ClientConfig`], with zeros raised to one millisecond.
     timing: Timing,
     direct_host: bool,
+    /// Where the blobs of the block it hosts can be had over HTTPS: see [`Client::set_files_address`].
+    files_address: Option<String>,
     /// This device's key and certificate.
     identity: DeviceIdentity,
     /// This device's public key: the client's own [`PeerKey`].
@@ -1535,6 +1547,8 @@ enum Waiting {
     /// A [`PeerReliable::Scene`] naming this manifest. It costs nothing and goes as soon as
     /// nothing is ahead of it.
     Scene(Option<BlobRef>),
+    /// A [`PeerReliable::Files`] with this address, which goes as the `Scene` behind it does.
+    Files(String),
 }
 
 /// The two buckets [`PeerReliable::Program`] defines, for one direction between the client and
@@ -1640,6 +1654,7 @@ impl Programs {
                     PeerReliable::Program { payload }
                 }
                 Some(Waiting::Scene(manifest)) => PeerReliable::Scene { manifest },
+                Some(Waiting::Files(address)) => PeerReliable::Files { address },
                 None => return,
             };
             out.push_back(ClientOutput::SendReliable { peer: key, message });
@@ -1651,18 +1666,20 @@ impl Programs {
     fn due_ms(&self, sending: &Buckets) -> Option<u64> {
         match self.queue.front()? {
             Waiting::Program(payload) => Some(sending.ready_at_ms(payload.len())),
-            Waiting::Scene(_) => Some(sending.at_ms),
+            Waiting::Scene(_) | Waiting::Files(_) => Some(sending.at_ms),
         }
     }
 
     /// The peer is no longer the other end of a visit: every `Program` that waits is dropped.
-    /// A `Scene` that waited behind one is sent now.
+    /// A `Scene` that waited behind one is sent now, and a `Files` with it.
     fn end_visit(&mut self, key: PeerKey, out: &mut VecDeque<ClientOutput>) {
         for waiting in std::mem::take(&mut self.queue) {
-            if let Waiting::Scene(manifest) = waiting {
-                let message = PeerReliable::Scene { manifest };
-                out.push_back(ClientOutput::SendReliable { peer: key, message });
-            }
+            let message = match waiting {
+                Waiting::Scene(manifest) => PeerReliable::Scene { manifest },
+                Waiting::Files(address) => PeerReliable::Files { address },
+                Waiting::Program(_) => continue,
+            };
+            out.push_back(ClientOutput::SendReliable { peer: key, message });
         }
         self.waiting = 0;
         self.waiting_bytes = 0;
@@ -1675,6 +1692,7 @@ impl Client {
         let key = identity.key.public();
         Self {
             direct_host: config.direct_host,
+            files_address: None,
             timing: Timing {
                 link_timeout_ms: u64::from(config.link_timeout_ms).max(1),
                 link_retry_ms: u64::from(config.link_retry_ms).max(1),
@@ -2053,6 +2071,17 @@ impl Client {
                 }
             }
             PeerReliable::About { .. } | PeerReliable::Say { .. } => self.hear(peer, message, now_ms),
+            PeerReliable::Files { address } => {
+                let Some(entry) = self.peers.get_mut(&peer) else { return };
+                if !matches!(entry.link, Link::Joined(_)) {
+                    return;
+                }
+                if address.len() > MAX_FILES_ADDRESS_LEN {
+                    entry.fail(peer, true, &self.timing, now_ms, &mut self.outputs);
+                } else if entry.direct_only {
+                    self.outputs.push_back(ClientOutput::Event(ClientEvent::PeerFiles { peer, address }));
+                }
+            }
         }
     }
 
@@ -2306,12 +2335,29 @@ impl Client {
     /// them has, or at once if they are dropped because the visit ends, so that a `Scene`
     /// keeps its order among `Program`s as [`PeerReliable::Program`] says it does. It counts
     /// as sent here either way. Like them it is lost if the link closes first.
+    ///
+    /// A `Scene` that names a manifest has a [`PeerReliable::Files`] right before it if there is an address to
+    /// tell ([`Client::set_files_address`]) and the peer speaks a version that has the message.
     pub fn send_scene(&mut self, peer: PeerKey, manifest: Option<BlobRef>, now_ms: u64) -> bool {
         self.ran(now_ms);
+        let knows = self.agreed_version(&peer).is_some_and(|version| version >= FILES_VERSION);
+        let address = self.files_address.clone().filter(|_| manifest.is_some() && knows);
         let Some(entry) = self.peers.get_mut(&peer) else { return false };
         let Link::Joined(joined) = &mut entry.link else { return false };
+        joined.programs.queue.extend(address.map(Waiting::Files));
         joined.programs.queue.push_back(Waiting::Scene(manifest));
         joined.programs.release(&mut entry.allowance.sending, peer, now_ms, &mut self.outputs);
+        true
+    }
+
+    /// The blobs of the block this client hosts can be had over HTTPS at this address, or nowhere but on its
+    /// links. Visitors are told with the next [`Client::send_scene`] ([`PeerReliable::Files`]). Returns whether it
+    /// was taken: one longer than [`MAX_FILES_ADDRESS_LEN`] is not, and only a standalone host has one.
+    pub fn set_files_address(&mut self, address: Option<String>) -> bool {
+        if address.as_ref().is_some_and(|address| !self.direct_host || address.len() > MAX_FILES_ADDRESS_LEN) {
+            return false;
+        }
+        self.files_address = address;
         true
     }
 

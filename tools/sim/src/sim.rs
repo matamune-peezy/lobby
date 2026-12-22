@@ -2715,6 +2715,8 @@ impl Sim {
                     self.tell_content(c, |content, unix| content.scene_received(peer, manifest, unix));
                 }
             }
+            // No host of the simulator serves its files over HTTPS.
+            ClientEvent::PeerFiles { .. } => {}
             ClientEvent::PeerProgram { peer, payload } => {
                 let Some(p) = self.index_of(&peer) else {
                     self.truth.report.programs_from_strangers += 1;

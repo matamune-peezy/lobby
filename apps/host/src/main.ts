@@ -23,6 +23,7 @@ import type { HostCheck } from './check.ts';
 import { ask, controlPlace, realFolder, serveControl } from './control.ts';
 import type { ControlPlace, ControlServer } from './control.ts';
 import { Refusal, messageOf } from './errors.ts';
+import { defaultCertificates } from './files.ts';
 import { createFolderSource } from './folder.ts';
 import { sizeOf } from './format.ts';
 import { writeGuides } from './guides.ts';
@@ -323,6 +324,7 @@ async function run(call: RunCall, surroundings: Surroundings): Promise<number> {
       maxVisitors: call.maxVisitors,
       identity: keyFile.seeds,
       rtc: { bind: rtcBind.address, port: rtcBind.port, ...(call.announce !== undefined ? { announce: call.announce } : {}) },
+      files: { how: call.files, folder: defaultCertificates(surroundings.env) },
       uploadBytesPerSecond: call.uploadBytesPerSecond,
       hostHalf: call.hostHalf,
       ...(store === undefined ? {} : { store }),
@@ -563,6 +565,15 @@ function holderLines({ block: { firstMissing, secondMissing }, nodes }: HostStat
   return [];
 }
 
+/** The block's files over HTTPS as a line of text. A host that says nothing of them gets none. */
+function httpsLines(https: HostStatus['https'] | undefined): string[] {
+  if (https == null) return [];
+  const { address, until, reason, files, bytes } = https;
+  const sent = `${files} ${files === 1 ? 'file' : 'files'}, ${(bytes / 1024 / 1024).toFixed(1)} MiB sent`;
+  if (address === null) return [`https      off, files go over the links: ${printable(reason ?? '')}`];
+  return [`https      ${printable(address)}, ${sent}${until === null ? '' : `, certificate until ${new Date(until).toISOString()}, renewed before`}`];
+}
+
 /** A status as lines of text for a person. */
 function statusLines(now: HostStatus): string[] {
   const { box, maxVisitors, live, refused, place } = now.block;
@@ -585,6 +596,7 @@ function statusLines(now: HostStatus): string[] {
     `visitors   ${now.visitors.length}, serving ${now.serving}`,
     ...now.visitors.map((peer) => `visitor    ${peer}`),
     `links      ${now.links.open} open, ${now.links.opening} opening`,
+    ...httpsLines(now.https),
     ...programLines(now.program),
     `counters   ${Object.entries(now.counters).map(([name, value]) => `${name} ${value}`).join(', ')}`,
   ];

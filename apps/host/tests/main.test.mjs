@@ -81,6 +81,8 @@ test('run hands startHost everything the command line decided', async (t) => {
     at: [17, 17],
     maxVisitors: 16,
     rtc: { bind: '127.0.0.1' },
+    // The certificates of the machine's address are beside the store.
+    files: { how: 'auto', folder: join(top, '.local', 'share', 'metaverse', 'https') },
     hostHalf: true,
     // The host half's store is named by the identity, in the data folder of HOME, as XDG_DATA_HOME is not set.
     store: join(top, '.local', 'share', 'metaverse', `${IDENTITY.slice(0, 16)}.store`),
@@ -98,7 +100,7 @@ test('run hands startHost everything the command line decided', async (t) => {
   const full = start(
     t,
     FAKE_HOST,
-    words('--node', other, '--at', '13.5,14', '--max-visitors', '2', '--rtc-bind', '127.0.0.1:47711', '--upload', '512', '--no-host-half', '--control', join(top, 'c.sock')),
+    words('--node', other, '--at', '13.5,14', '--max-visitors', '2', '--rtc-bind', '127.0.0.1:47711', '--upload', '512', '--files', 'off', '--no-host-half', '--control', join(top, 'c.sock')),
     { HOME: top },
   );
   await full.line((line) => line.includes('started'));
@@ -110,6 +112,7 @@ test('run hands startHost everything the command line decided', async (t) => {
     at: [13.5, 14],
     maxVisitors: 2,
     rtc: { bind: '127.0.0.1', port: 47711 },
+    files: { how: 'off', folder: join(top, '.local', 'share', 'metaverse', 'https') },
     uploadBytesPerSecond: 524288,
     hostHalf: false,
     label: folder,

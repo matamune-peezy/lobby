@@ -45,6 +45,11 @@ export class ClientOptions {
      */
     set cert_lifetime_ms(value: number);
     /**
+     * Says whether the page fetches blobs over HTTPS where a host offers them (see *Content* in the crate
+     * docs). A tab and a host begin with no: everything is then asked for on the links.
+     */
+    set downloads(value: boolean);
+    /**
      * The most blocks the client visits at once, the nearest ones
      * (`ClientConfig::max_visits`). With 0 it visits none, and with more than
      * `mv_proto::MAX_VISITS` it visits that many.
@@ -121,6 +126,8 @@ export class ClientOptions {
  * | `keep-blob` | `peer`, `text`, `blobs` | keep this one blob, which the owner `text`'s host has sent: [`WebClient::blob`] gives its bytes |
  * | `used-blob` | `peer`, `text`, `blobs` | note that this one blob was used if it is kept for the owner `text`, and not keep it if it is not |
  * | `drop-blob` | `peer`, `text`, `blobs` | drop what it keeps under this one name for the owner `text`: it was not the blob |
+ * | `download-blobs` | `peer`, `text`, `blobs`, `lengths` | fetch each of these blobs from the address `text`, a `/` and its name: [`WebClient::downloading`] as it comes and one [`WebClient::downloaded`] each, with `peer` |
+ * | `leave-downloads` | `peer` | end every such fetch for `peer` that has not ended: nobody waits for it any more |
  *
  * The `text` of `node-lost` says why the connection ended:
  *
@@ -191,8 +198,8 @@ export class Output {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * The names in hex of the blobs, for `recall-blobs`, `keep-blob`, `used-blob` and `drop-blob`. All
-     * but the first have one.
+     * The names in hex of the blobs, for `recall-blobs`, `keep-blob`, `used-blob`, `drop-blob` and
+     * `download-blobs`. All but the first and the last have one.
      */
     readonly blobs: string[];
     /**
@@ -239,6 +246,10 @@ export class Output {
      * Which output this is. See the table on [`Output`].
      */
     readonly kind: string;
+    /**
+     * How many bytes each of the `blobs` has, for `download-blobs`.
+     */
+    readonly lengths: Uint32Array;
     /**
      * Which node connection, for the kinds about a node.
      */
@@ -404,6 +415,17 @@ export class WebClient {
      * A standalone host and its visitor must link directly, even on retries.
      */
     direct_only(peer: string): boolean;
+    /**
+     * What came of a blob that a `download-blobs` output named: its bytes, or nothing if it could not be fetched,
+     * which ends the other downloads from that host too. The bytes are checked like those a peer sends, so the
+     * page need not check them. Poll the outputs afterwards.
+     */
+    downloaded(peer: string, blob: string, bytes: Uint8Array | number[] | null | undefined, now_ms: number): void;
+    /**
+     * The page has `bytes` bytes so far of a blob that a `download-blobs` output named, with its `peer` and the
+     * blob's name in hex. Poll the outputs afterwards.
+     */
+    downloading(peer: string, blob: string, bytes: number, now_ms: number): void;
     /**
      * The block the client hosts or is asking for, as nine whole numbers: the six of
      * [`Output::bounds`] (the lowest corner's x and z, the size along x and along z, the
@@ -626,6 +648,11 @@ export class WebClient {
      */
     send_program(peer: string, payload: Uint8Array | number[], now_ms: number): string;
     /**
+     * The bytes of a blob the scene in force for the block the client hosts lists, by its name in hex: what a
+     * standalone host may serve over HTTPS too. Nothing for any other name, also one an earlier scene listed.
+     */
+    served_blob(hash: string): Uint8Array | undefined;
+    /**
      * Who the person says they are, from now on: bytes for the page at the other end of every link, which
      * the client does not read, or none to take it back. Returns whether they were taken: they are not if
      * there are more than `mv_proto::MAX_ABOUT_LEN` of them, 2,048. Poll the outputs afterwards.
@@ -639,6 +666,13 @@ export class WebClient {
      * Cache a checked host preview and publish it on the live claim.
      */
     set_facade(parts: Uint8Array | number[], now_ms: number): void;
+    /**
+     * The blobs of the block this standalone host serves can be had over HTTPS at `address` too, a `/` and the
+     * blob's name in hex behind it, or no longer if it is left out. Visitors are told with the next scene they
+     * are named (`mv_proto::PeerReliable::Files`). Whether it was taken: a tab's client and an address
+     * longer than `mv_proto::MAX_FILES_ADDRESS_LEN` are refused.
+     */
+    set_files_address(address?: string | null): boolean;
     /**
      * Whom the person follows from now on, by their identities in hex, which is also who may find them:
      * `friend-seen` tells where somebody is when both follow each other. A string that is no identity is
@@ -902,6 +936,7 @@ export interface InitOutput {
     readonly clientoptions_new: () => number;
     readonly clientoptions_set_cache_budget_bytes: (a: number, b: number) => void;
     readonly clientoptions_set_cert_lifetime_ms: (a: number, b: number) => void;
+    readonly clientoptions_set_downloads: (a: number, b: number) => void;
     readonly clientoptions_set_max_visits: (a: number, b: number) => void;
     readonly clientoptions_set_recall_wait_ms: (a: number, b: number) => void;
     readonly clientoptions_set_scene_budget_bytes: (a: number, b: number) => void;
@@ -918,6 +953,7 @@ export interface InitOutput {
     readonly output_initiator: (a: number) => number;
     readonly output_interval: (a: number) => number;
     readonly output_kind: (a: number) => [number, number];
+    readonly output_lengths: (a: number) => [number, number];
     readonly output_node: (a: number) => number;
     readonly output_peer: (a: number) => [number, number];
     readonly output_people: (a: number) => number;
@@ -945,6 +981,8 @@ export interface InitOutput {
     readonly webclient_claim: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly webclient_clear_scene: (a: number, b: number) => void;
     readonly webclient_direct_only: (a: number, b: number, c: number) => number;
+    readonly webclient_downloaded: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly webclient_downloading: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly webclient_hosting: (a: number) => [number, number];
     readonly webclient_id: (a: number) => [number, number];
     readonly webclient_key: (a: number) => [number, number];
@@ -983,9 +1021,11 @@ export interface InitOutput {
     readonly webclient_scene: (a: number, b: number, c: number) => number;
     readonly webclient_scenes_sent: (a: number) => number;
     readonly webclient_send_program: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly webclient_served_blob: (a: number, b: number, c: number) => any;
     readonly webclient_set_about: (a: number, b: number, c: number, d: number) => number;
     readonly webclient_set_exterior: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly webclient_set_facade: (a: number, b: number, c: number, d: number) => void;
+    readonly webclient_set_files_address: (a: number, b: number, c: number) => number;
     readonly webclient_set_following: (a: number, b: number, c: number, d: number) => void;
     readonly webclient_set_inside: (a: number, b: number, c: number, d: number) => void;
     readonly webclient_set_pose: (a: number, b: number, c: number, d: number) => [number, number];
