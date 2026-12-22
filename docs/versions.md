@@ -33,6 +33,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-21 | 1.492 | 4 | 1 | 2 | Entering a block now times out after ten seconds without new bytes from that host. Slow downloads show a cyan progress ring and percentage, or text with reduced motion. No block, node or host update is needed. |
 | 2026-12-21 | 1.493 | 4 | 1 | 2 | The street has a new look: the ground mirrors the sky and nearby buildings, lamps line the avenues, and the glow around blocks dims from a distance. Phones and WebGL 2 mirror the sky alone. Humanoid avatars plant their feet as they walk, turn and jump. Standalone hosts send a block's files faster to visitors far away. Nodes and blocks need no update; hosts get the faster downloads when they update. |
 | 2026-12-22 | 1.494 | 4 | 1 | 2 | The tablet folds open like a phone, with a skyline home screen and five apps. On the street people walk, and F gets them on a motorbike made from mount.json and ride.js in their avatar's folder; flying is for inside blocks. A hidden tab keeps the world going without drawing, so a visitor who looks away keeps their place and what they hold. Older pages show a rider without the bike. No block, node or host update is needed. |
+| 2026-12-22 | 1.495 | 4 | 1 | 2 | Fixed a shader warning in panels. The tablet's skyline picture is taken by the graphics. No block, node or host update is needed. |
 
 ### Visitors in a hidden tab (API 2)
 
