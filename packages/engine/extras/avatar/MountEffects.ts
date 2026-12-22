@@ -30,6 +30,9 @@ const { clamp: limit, smoothstep: rise } = THREE.MathUtils;
 type Rgb = readonly [number, number, number];
 const WARM: Rgb = [1, 0.5, 0.16], CHARGED: Rgb = [0.35, 0.8, 1], SMOKE: Rgb = [0.42, 0.47, 0.56];
 
+/** So many ranges that wait to be uploaded are one of everything. */
+const RANGES = 32;
+
 /** Records on the graphics card, some of them written in every picture and the others round and round. */
 class Ring {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
@@ -82,9 +85,13 @@ class Ring {
   show(now: number, was: number): number {
     const lit = this.#lit;
     this.#records.fill(0, lit * STRIDE, Math.max(lit, was) * STRIDE);
-    this.#buffer.clearUpdateRanges();
     if (Math.max(lit, was)) this.#written.push([0, Math.max(lit, was)]);
+    // The renderer takes the ranges off as it uploads them. Of a page that draws nothing for a while they wait here.
     for (const [at, count] of this.#written) this.#buffer.addUpdateRange(at * STRIDE, count * STRIDE);
+    if (this.#buffer.updateRanges.length > RANGES) {
+      this.#buffer.clearUpdateRanges();
+      this.#buffer.addUpdateRange(0, this.#records.length);
+    }
     if (this.#written.length) this.#buffer.needsUpdate = true;
     this.#written = [];
     this.#lit = 0;
