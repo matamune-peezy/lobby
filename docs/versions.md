@@ -35,6 +35,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-22 | 1.494 | 4 | 1 | 2 | The tablet folds open like a phone, with a skyline home screen and five apps. On the street people walk, and F gets them on a motorbike made from mount.json and ride.js in their avatar's folder; flying is for inside blocks. A hidden tab keeps the world going without drawing, so a visitor who looks away keeps their place and what they hold. Older pages show a rider without the bike. No block, node or host update is needed. |
 | 2026-12-22 | 1.495 | 4 | 1 | 2 | Fixed a shader warning in panels. The tablet's skyline picture is taken by the graphics. No block, node or host update is needed. |
 | 2026-12-22 | 1.496 | 4 | 1 | 2 | Blocks stop whoever rides a mount: get off to go in. People who walk into a block come out on foot. The Avatar app is now User, and the folding menu opens without a wait. No block, node or host update is needed. |
+| 2026-12-22 | 1.5 | 4 | 3 | 2 | Blocks hosted with mv-host on a server with a public address serve their files and their visitors' live link over HTTPS, with WebRTC as the fallback; a visitor whose network blocks both is told so. The page hosts no blocks any more: the Block page lists the ones a browser saved and downloads their files and saved data. Insides may be as large as visitors can hold, and a block's files may be 64 MiB together. Nodes need no update; hosts that stay on an older release keep working over WebRTC. |
 
 ### Blocks are hosted by mv-host alone (API 2)
 
