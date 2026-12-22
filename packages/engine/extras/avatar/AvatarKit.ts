@@ -169,8 +169,9 @@ The preset's "legs" value "none" makes a legless gliding humanoid.
 ${positions}
 `;
 
-export const avatarWorkflow = `Edit avatar.json directly or generate it with a local script. Lobby reads only
-avatar.json. New folders include an optional build.mjs example for Node.js with
+export const avatarWorkflow = `Edit avatar.json directly or generate it with a local script. Lobby draws
+the avatar from avatar.json alone. What the player rides is in the same folder,
+in mount.json and ride.js, and MOUNT.md says how to make that. New folders include an optional build.mjs example for Node.js with
 no dependencies. Inspect the files first. If you use the example, replace its
 demo geometry with the intended design. Older builders may enforce the previous
 500-triangle limit or lack oval support. In that case update the cost checks to

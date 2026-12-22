@@ -1,5 +1,6 @@
-// The mount everybody begins with, a motorbike: how it looks (./MountDesign) and how it goes (./MountRides), as anybody
-// would write their own. Every page has it, so it can be told of by name (`STOCK`) where a statement has no room.
+// The mounts everybody has, which is a motorbike: how each looks (./MountDesign) and how it goes (./MountRides), as anybody
+// would write their own, which begins with one of these. Every page has them, so one can be told of by its name in `KIT`
+// where a statement has no room.
 import { motorbike as ride } from './MountRides';
 
 type Source = Record<string, unknown>;
@@ -38,10 +39,17 @@ const look: Source = {
   rider: { seat: [0, 860, 240], hands: ['front', 300, 130, 230], feet: ['body', 190, 430, 300] },
 };
 
-export const motorbike = { look, ride };
+export interface Kind { name: string; look: Source; ride: string; help: string }
 
-/** What a statement says in place of a look, for the one that every page has. */
-export const STOCK = 'motorbike';
+export const motorbike: Kind = {
+  name: 'Motorbike', look, ride,
+  help: 'Shift is full throttle. Space does the tricks: hold it in a turn to drift, and let go for a kick; hold it straight on to pull the front wheel up; hold it on the brake to stand on the front wheel. Pulling back (S) with W down lifts the front too, also into a turn.',
+};
+
+/** Every one of them by the name that a statement says in place of a look. Those names are on the wire. */
+export const KIT = { motorbike };
+export type KindName = keyof typeof KIT;
+export const isKind = (name: unknown): name is KindName => typeof name === 'string' && Object.hasOwn(KIT, name);
 
 /** How a mount looks, as its owner reads it: a part, a move or a joint on each line. */
 export function mountText(source: Source): string {

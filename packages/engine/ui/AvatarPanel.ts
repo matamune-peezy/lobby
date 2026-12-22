@@ -8,6 +8,21 @@ const prompt = 'Read AGENTS.md and build my Lobby avatar in avatar.json. ' +
   'Ask me what I want to look like if I haven’t described it yet. ' +
   'Use the format below if the folder guide is older. Any style suggestions in an older guide are optional.';
 
+/** Copies a prompt for the person's coding agent, or has them copy it from the panel's own `message`. */
+export async function copyPrompt(text: string, get: (id: string) => HTMLElement): Promise<void> {
+  const field = get('message') as HTMLTextAreaElement;
+  field.value = text;
+  field.hidden = true;
+  try {
+    await navigator.clipboard.writeText(text);
+    get('said').textContent = 'Prompt copied. Paste it into your coding agent with your description.';
+  } catch {
+    field.hidden = false;
+    field.select();
+    get('said').textContent = 'Copy the selected prompt for your coding agent.';
+  }
+}
+
 export class AvatarPanel {
   readonly #off: () => void;
   readonly #live = 'showDirectoryPicker' in globalThis;
@@ -66,17 +81,7 @@ export class AvatarPanel {
     const folder = this.world.avatars.folder;
     const text = folder ? 'Work in my Lobby avatar folder ' + JSON.stringify(folder) + '. ' + prompt + '\n\n' + avatarWorkflow + '\n\n' + avatarFormat
       : 'Create avatar.json for me to import into Lobby. Use my description or ask for one.\n\n' + avatarFormat;
-    const field = get('message') as HTMLTextAreaElement;
-    field.value = text;
-    field.hidden = true;
-    try {
-      await navigator.clipboard.writeText(text);
-      get('said').textContent = 'Prompt copied. Paste it into your coding agent with your description.';
-    } catch {
-      field.hidden = false;
-      field.select();
-      get('said').textContent = 'Copy the selected prompt for your coding agent.';
-    }
+    await copyPrompt(text, get);
   }
 
   #draw(): void {

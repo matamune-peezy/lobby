@@ -34,7 +34,7 @@ const { ClientPhysics } = await import('../systems/ClientPhysics.ts');
 const { Program } = await import('../entities/Program.ts');
 const { ClientMounts } = await import('../systems/ClientMounts.ts');
 const { openRide } = await import('./ride-link.mjs');
-const { motorbike } = await import('../extras/avatar/MountKit.ts');
+const { motorbike, mountText } = await import('../extras/avatar/MountKit.ts');
 const { rearedEye, riderEye } = await import('../extras/avatar/Mount.ts');
 const { ClientStage } = await import('../systems/ClientStage.ts');
 
@@ -104,7 +104,7 @@ async function page(blocks = [], ride = FLIES) {
   world.mounts = new ClientMounts(world);
   world.mounts.open = openRide;
   // It has loaded.
-  world.mounts.writeCode(ride, 0);
+  world.mounts.write({ look: mountText(motorbike.look), code: ride });
   await new Promise((done) => setTimeout(done, 2));
   const { controls, entities: { player }, interiors } = world;
   player.identify('ab'.repeat(32));

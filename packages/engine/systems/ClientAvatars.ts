@@ -2,7 +2,7 @@
 import { System } from './System';
 import { compileAvatar, DESIGN_BYTES, TRIANGLES, unpackAvatar, type Design } from '../extras/avatar/AvatarDesign';
 import { AVATAR_FILE_LIMIT, avatarBuilder, avatarGuide, starterAvatar } from '../extras/avatar/AvatarKit';
-import { portrait } from '../extras/avatar/AvatarPortrait';
+import { png, portrait } from '../extras/avatar/AvatarPortrait';
 import { OpenedFolder } from '../extras/tab/TabFolder';
 
 const KEY = 'lobby.avatar';
@@ -10,12 +10,6 @@ const FILE = 'avatar.json';
 const STATUS = 'avatar-status.txt';
 const views = ['front', 'side', 'back'];
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-
-async function png(canvas: HTMLCanvasElement): Promise<Uint8Array> {
-  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve));
-  if (!blob) throw new Error('Could not save avatar preview.');
-  return new Uint8Array(await blob.arrayBuffer());
-}
 
 export class ClientAvatars extends System<{ changed: [] }> {
   #folder?: OpenedFolder;
@@ -27,6 +21,8 @@ export class ClientAvatars extends System<{ changed: [] }> {
   warning = '';
 
   get folder(): string | undefined { return this.#folder?.label; }
+  /** The folder itself, which ./ClientMounts has its own files in. */
+  get opened(): OpenedFolder | undefined { return this.#folder; }
   get worn(): Design | undefined { return this.#worn; }
 
   start(): void {

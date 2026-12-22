@@ -5,22 +5,32 @@ import { JOINT, measure } from './AvatarSkeleton';
 import type { Design } from './AvatarDesign';
 
 export const PORTRAIT_METRES = 2.4;
+const PORTRAIT_TOP = 2.25;
 const rest = measure().joints;
 
-export function portrait(design: Design, yaw = 0, size = 256): HTMLCanvasElement {
+type Drawn = Pick<Design, 'geometry' | 'scale' | 'body'>;
+
+/** `metres` is how much of it is in the picture, and `top` how high its upper edge is. */
+export function portrait(design: Drawn, yaw = 0, size = 256, metres = PORTRAIT_METRES, top = PORTRAIT_TOP): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const image = ctx.createImageData(size, size);
-  paintPortrait(design, yaw, size, image.data);
+  paintPortrait(design, yaw, size, image.data, 0, size, metres, top);
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
 
+export async function png(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve));
+  if (!blob) throw new Error('Could not save the preview.');
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 // The sprite atlas writes into an existing tile, bottom row first. This avoids
 // a canvas allocation and a canvas-to-canvas transfer for every new drawing.
-export function paintPortrait(design: Design, yaw: number, size: number, pixels: Uint8ClampedArray,
-  start = 0, stride = size): void {
+export function paintPortrait(design: Drawn, yaw: number, size: number, pixels: Uint8ClampedArray,
+  start = 0, stride = size, metres = PORTRAIT_METRES, top = PORTRAIT_TOP): void {
   const depth = new Float32Array(size * size).fill(Infinity);
   const { attributes: { position, skinIndex, dye }, index } = design.geometry;
   const turn = new THREE.Matrix4().makeRotationY(yaw);
@@ -31,13 +41,13 @@ export function paintPortrait(design: Design, yaw: number, size: number, pixels:
       .multiply(new THREE.Matrix4().makeRotationZ(i ? -1.36 : 1.36))
       .multiply(new THREE.Matrix4().makeTranslation(pivot.clone().negate()));
   });
-  const scale = size / PORTRAIT_METRES;
+  const scale = size / metres;
   const points = Array.from({ length: position.count }, (_, i) => {
     const joint = skinIndex.getX(i);
     const arm = design.body !== 'quadruped' && joint >= JOINT.leftUpperArm && joint <= JOINT.rightHand;
     const p = new THREE.Vector3().fromBufferAttribute(position, i)
       .applyMatrix4(arm ? arms[Number(joint >= JOINT.rightUpperArm)] : turn);
-    return p.set(size / 2 - p.x * scale, (2.25 - p.y) * scale, p.z * scale);
+    return p.set(size / 2 - p.x * scale, (top - p.y) * scale, p.z * scale);
   });
   const normal = new THREE.Vector3(), edge = new THREE.Vector3(), color = new THREE.Color();
   for (let i = 0; i < index!.count; i += 3) {

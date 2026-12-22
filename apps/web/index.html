@@ -100,9 +100,9 @@
       #own #own-files { border-top: 1px solid var(--edge); padding-top: 18px; margin-top: 22px; }
       #own-wrong { font: 12px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
         color: #ffce87; background: #ffffff08; border: 1px solid var(--edge); border-radius: 12px; padding: 12px; margin: 14px 0 0; }
-      #avatar-message, #own-message { display: block; width: 100%; resize: none; font: 12px/1.5 monospace; color: var(--muted);
+      #avatar-message, #mount-message, #own-message { display: block; width: 100%; resize: none; font: 12px/1.5 monospace; color: var(--muted);
         background: #ffffff08; border: 1px solid var(--edge); border-radius: 12px; padding: 12px; margin-bottom: 14px; }
-      #avatar-message[hidden], #own-message[hidden], #own-online-message[hidden] { display: none; }
+      #avatar-message[hidden], #mount-message[hidden], #own-message[hidden], #own-online-message[hidden] { display: none; }
       #own-online-part { border-top: 1px solid var(--edge); padding-top: 16px; margin-top: 12px; }
       #own-online-part h3 { font-size: 1.08em; margin: 0; }
       #own-online-message { display: block; width: 100%; resize: none; font: 12px/1.5 monospace; color: var(--muted);
@@ -131,9 +131,12 @@
       #face #mount label { display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin: 14px 0; }
       #face #mount label input { flex: none; width: auto; margin: 0; }
       #mount h3 { font-size: 1.08em; margin: 22px 0 0; }
-      #mount :is(#mount-file, #mount-code) { display: block; width: 100%; resize: vertical; font: 12px/1.5 monospace; white-space: pre; overflow: auto; margin: 10px 0; }
-      #mount small { display: block; }
-      #mount [role=alert] { color: #ffae9f; }
+      #mount-preview { width: min(54%, 184px); margin: 0 auto 6px; }
+      #mount-preview canvas { display: block; width: 100%; height: auto; }
+      #mount p { overflow-wrap: anywhere; }
+      #mount small { display: block; margin-top: 12px; }
+      #mount [role=alert] { color: #ffae9f; white-space: pre-line; }
+      #mount-said { color: var(--ice); font-size: 14px; }
       #mic-input { display: flex; align-items: center; gap: 14px; margin: 20px 0; padding: 18px;
         background: #ffffff08; border: 1px solid var(--edge); border-radius: 14px; }
       #mic-input svg { color: var(--muted); flex: none; }
@@ -901,27 +904,22 @@
               <small>Wear saves your avatar in this browser. Nearby players see the drawing. Your folder stays private.</small>
             </section>
             <section id="mount" aria-label="Mount" hidden>
-              <p>F gets you on and off your motorbike outside. Shift is full throttle. Space does the tricks: hold it in a turn to drift, and let go for a kick; hold it straight on to pull the front wheel up; hold it on the brake to stand on the front wheel. Pulling back (S) with W down lifts the front too, also into a turn.</p>
+              <div id="mount-preview" role="img" aria-label="Your mount"></div>
+              <p>F gets you on and off outside.</p>
+              <div class="pair" id="mount-kinds" role="group" aria-label="What you ride"></div>
+              <p id="mount-help"></p>
               <label><input type="checkbox" id="mount-sounds"> Engine sounds</label>
-              <p>Both files are yours to change, and are used as you type.</p>
-              <div class="pair"><button id="mount-reset">Start over</button></div>
-              <h3>How it goes · ride.js</h3>
-              <textarea id="mount-code" aria-label="How your mount goes, as JavaScript" rows="22" spellcheck="false"></textarea>
-              <p id="mount-code-error" role="alert" hidden></p>
-              <small id="mount-code-state"></small>
-              <details>
-                <summary>What the code can use</summary>
-                <p><code>ride(me, keys, dt)</code> is called 50 times a second. Only you run it: others see where it takes you. <code>mount(me)</code>, if you write it, is called when you get on. Whatever you keep outside them stays.</p>
-                <p><b>Write</b> <code>me.velocity</code> x y z · <code>me.heading</code> · <code>me.pitch</code> (how far its front is up, which others see) · <code>me.look.yaw</code>, <code>me.look.pitch</code> (the camera) · <code>me.fly</code> (no gravity) · <code>me.ahead</code>, <code>me.side</code> (speed along its front, and to its right)</p>
-                <p><b>Read</b> <code>me.position</code> · <code>me.grounded</code> · <code>me.speed</code> · <code>me.front</code> · <code>me.wall</code> (the way out of a wall you just hit, or null) · <code>me.time</code></p>
-                <p><b>Keys</b> <code>keys.x</code>, <code>keys.y</code> from -1 to 1 · <code>keys.boost</code> · <code>keys.up</code>, <code>keys.down</code> · <code>keys.held('KeyE')</code> · <code>keys.pressed('KeyE')</code></p>
-                <p><b>Helpers</b> <code>steer(most)</code> · <code>drift(angle, side)</code> · <code>drive({ speed, boost, push, coast, brake, back, gas })</code> · <code>grip(hold)</code> · <code>clamp lerp damp smooth rad wrap</code></p>
-                <p>Metres, seconds and radians. The page keeps the walls, the blocks' doors and a top speed of 21.6.</p>
-              </details>
-              <h3>How it looks · mount.json</h3>
-              <textarea id="mount-file" aria-label="How your mount looks, as JSON" rows="12" spellcheck="false"></textarea>
+              <h3>Make your own</h3>
+              <p id="mount-note"></p>
+              <div class="pair">
+                <button id="mount-folder"></button>
+                <button id="mount-copy" hidden>Copy for your agent</button>
+                <input type="file" id="mount-file" accept=".json,.js" multiple hidden />
+              </div>
+              <textarea id="mount-message" aria-label="Prompt for your coding agent" rows="4" readonly hidden></textarea>
               <p id="mount-error" role="alert" hidden></p>
-              <small id="mount-state"></small>
+              <small id="mount-state" hidden></small>
+              <p id="mount-said" role="status"></p>
             </section>
             <section id="people" aria-label="People" hidden>
               <div id="signed-out">

@@ -276,6 +276,7 @@ export class Tablet {
     get('home').hidden = home;
     get('title').textContent = icon?.textContent?.trim() ?? 'Home';
     for (const section of this.dialog.querySelectorAll('section')) section.hidden = section.id !== page;
+    this.#mount?.show();
     get(page).scrollTop = 0;
     this.#chat?.embed(page === 'social-chat');
     if (this.dialog.open && (home || fromLauncher)) {

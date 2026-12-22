@@ -6,6 +6,9 @@
 // Cases:
 //   avatar    A guest edits a private folder, wears the result and is seen by a second page at both levels of detail.
 //   avatarImport  A browser without live folders can import an avatar once.
+//   mount     The same folder has the files of a mount: each save is ridden at once and seen by a second page, a bad one is
+//             explained in the folder and on the tablet, and the mount is there again when the page is.
+//   mountImport   A browser without live folders can import the two files.
 //   draw      Somebody opens the tablet's page, draws a box on the ground with the mouse, makes it higher with the
 //             wheel and takes it with Enter. It stands where it was drawn, as large as it was drawn, with its door
 //             towards them. They are let into it, and so is somebody else, who sees nobody stand in its middle.
@@ -356,6 +359,104 @@ async function avatarImport() {
   await until(page, 'bad import explained', () => document.querySelector('#avatar-said').textContent.includes('shape'));
   check(await page.evaluate(() => mv.player.avatar?.design?.triangles === 8), 'bad import replaced worn avatar');
   await shot(page, 'avatar-import');
+}
+
+const BOARD = { parts: [['body', '#33ddaa', 'hull', 0, 500, -900, 100, 100, 0, 500, 900, 900, 200]], rider: { seat: [0, 700, 0] } };
+const HOVER = 'function ride(me, keys, dt) { me.fly = true; me.velocity.y = damp(me.velocity.y, 3 - me.position.y, 4, dt); }';
+
+async function mount() {
+  const ann = await open(await person(), '32,43');
+  const bob = await open(await person(), '32,48');
+  await ann.click('#tablet');
+  await ann.click('#avatar-tab');
+  check(await ann.locator('#mount-preview canvas').count() === 0, 'the mount is drawn before anybody looks at it');
+  await ann.click('.pages [aria-controls=mount]');
+  check(await ann.locator('#mount-preview canvas').count() === 1, 'there is no picture of the mount');
+  check(await ann.isHidden('#mount-kinds button:nth-child(2)'), 'a mount of their own is offered before there is one');
+  await ann.click('#mount-folder');
+  await until(ann, 'the prompt was copied', () => document.querySelector('#mount-said').textContent.includes('copied'));
+  const prompt = await ann.evaluate(() => navigator.clipboard.readText());
+  check(prompt.includes('"garden"') && prompt.includes('MOUNT.md') && prompt.includes('me.velocity'), 'missing prompt');
+  const read = (path) => ann.evaluate(async (path) => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('garden');
+    return (await (await folder.getFileHandle(path)).getFile()).text();
+  }, path).catch(() => '');
+  const edit = (path, text) => ann.evaluate(async ([path, text]) => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('garden');
+    const out = await (await folder.getFileHandle(path)).createWritable();
+    await out.write(text);
+    await out.close();
+  }, [path, text]);
+  /** What the folder says of the files, once that has these words in it. */
+  const told = async (...words) => {
+    let text = '';
+    for (let tries = 0; tries < 60; tries += 1) {
+      text = await read('mount-status.txt');
+      if (words.every((word) => text.includes(word))) return text;
+      await ann.waitForTimeout(250);
+    }
+    throw new Error(`the folder does not say ${words.join(' and ')}: ${text}`);
+  };
+  for (let tries = 0; tries < 40 && !(await read('MOUNT.md')); tries += 1) await ann.waitForTimeout(250);
+  check((await read('avatar.json')).includes('parts') && (await read('mount.json')).includes('wheel') && (await read('ride.js')).includes('function ride') && (await read('MOUNT.md')).includes('mount-status.txt'), 'the folder lacks a file');
+  await ann.waitForTimeout(1500);
+  check(await ann.evaluate(() => mv.engine.mounts.kind === 'motorbike' && !mv.engine.mounts.own), 'opening a folder changed what they ride');
+
+  await edit('mount.json', JSON.stringify(BOARD));
+  await edit('ride.js', HOVER);
+  await until(ann, 'the save is what they ride', () => mv.engine.mounts.kind === 'own' && mv.engine.mounts.design.triangles < 100 && mv.engine.mounts.ready);
+  await told('OK', ' 28 /', 'ride.js: runs');
+  for (const view of ['front', 'side', 'back']) check((await read(`mount-${view}.png`)).includes('PNG'), `no picture of the ${view}`);
+  check(await ann.getAttribute('#mount-kinds button:nth-child(2)', 'aria-pressed') === 'true', 'the tablet does not say that it is theirs');
+  await shot(ann, 'mount');
+  await ann.click('#close');
+  await ann.keyboard.press('f');
+  await until(ann, 'they hover', () => mv.player.body.position.y > 2);
+  await until(bob, 'somebody else sees it', () => [...mv.entities.people.values()].some(({ avatar }) => avatar?.mount && avatar.mount.design.triangles < 100));
+
+  // A change while they are on it, a ride that throws, a look that is no good, and the repair of both.
+  await edit('ride.js', HOVER.replace('3 - me', '6 - me'));
+  await until(ann, 'the new ride goes on', () => mv.player.body.position.y > 5);
+  await edit('ride.js', 'function ride(me) {\n  me.nothing.there = 1;\n}');
+  await told('REJECTED', 'ride.js: TypeError', 'line 2');
+  await until(ann, 'they are off it', () => !mv.engine.mounts.riding);
+  await edit('mount.json', '{"parts":[["body","#33ddaa","wing"]]}');
+  await told('REJECTED', 'mount.json: Part 1: choose a shape');
+  await ann.click('#tablet');
+  await ann.click('#avatar-tab');
+  await ann.click('.pages [aria-controls=mount]');
+  await until(ann, 'the tablet says why', () => /mount\.json: Part 1/.test(document.querySelector('#mount-error').textContent));
+  check(await ann.evaluate(() => mv.engine.mounts.design.triangles < 100), 'the last good look is gone');
+  await edit('mount.json', JSON.stringify({ ...BOARD, parts: [['body', '#ff5511', 'box', 0, 500, 0, 800, 200, 1200]] }));
+  await edit('ride.js', HOVER);
+  await told('OK', ' 12 /', 'ride.js: runs');
+  check(await ann.isHidden('#mount-error'), 'the error stays');
+  check((await read('avatar-status.txt')).startsWith('OK'), 'the avatar in the folder is no longer looked at');
+
+  // Everybody's is there too, and theirs is kept without the folder.
+  await ann.click('#mount-kinds button:nth-child(1)');
+  check(await ann.evaluate(() => mv.engine.mounts.kind === 'motorbike'), 'the motorbike is not chosen');
+  await ann.click('#mount-kinds button:nth-child(2)');
+  await ann.reload();
+  await ready(ann);
+  check(await ann.evaluate(() => mv.engine.mounts.kind === 'own' && mv.engine.mounts.design.triangles === 12), 'their mount is not kept');
+}
+
+async function mountImport() {
+  const context = await person({ phone: true });
+  await context.addInitScript(() => { delete window.showDirectoryPicker; });
+  const page = await open(context, '32,43');
+  await page.click('#tablet');
+  await page.click('#avatar-tab');
+  await page.click('.pages [aria-controls=mount]');
+  check(await page.textContent('#mount-folder') === 'Import files', 'no import option');
+  const file = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+  await page.setInputFiles('#mount-file', [file('mount.json', JSON.stringify(BOARD)), file('ride.js', HOVER)]);
+  await until(page, 'the import is what they ride', () => mv.engine.mounts.kind === 'own' && mv.engine.mounts.design.triangles < 100 && mv.engine.mounts.ready);
+  await page.setInputFiles('#mount-file', [file('mount.json', '{}')]);
+  await until(page, 'a bad import is explained', () => /parts/.test(document.querySelector('#mount-said').textContent));
+  check(await page.evaluate(() => mv.engine.mounts.design.triangles < 100 && !mv.engine.mounts.lookError), 'a bad import changed the mount');
+  await shot(page, 'mount-import');
 }
 
 async function avatar() {
@@ -956,7 +1057,7 @@ async function previews(hidden = false) {
   check(await ann.evaluate(() => !document.getElementById('own-guides') && !document.getElementById('own-guides-update')), 'the tablet still offers new guides');
 }
 
-const cases = { avatar, avatarImport, draw, touch, cancel, again, folder, library, recovery, migration, shared, tabs, online, previews: () => previews(), hidden: () => previews(true) };
+const cases = { avatar, avatarImport, mount, mountImport, draw, touch, cancel, again, folder, library, recovery, migration, shared, tabs, online, previews: () => previews(), hidden: () => previews(true) };
 const asked = process.argv.slice(2);
 for (const name of asked) check(cases[name], `no case is called ${name}`);
 check(existsSync(nodeBin), `node not found at ${nodeBin}; run: cargo build -p mv-node`);

@@ -1,34 +1,59 @@
 // What people ride on the street. Everybody walks there, and rides when they ask to (F, or two taps on the jump
-// button): on their own mount, which is two files, or on the motorbike that everybody begins with. One file is how it looks
-// (../extras/avatar/MountDesign), and is data. The other is how it goes (../extras/avatar/MountRides), and is code,
-// which this page alone runs, behind a wall (../extras/world/Riding). Whoever comes into a block is on their feet, and
-// back on their mount as they come out.
+// button): on the motorbike that everybody has, or on a mount of their own, which is two files in the folder of their
+// avatar (./ClientAvatars). One is how it looks (../extras/avatar/MountDesign), and is data. The other is how it goes
+// (../extras/avatar/MountRides), and is code, which this page alone runs, behind a wall (../extras/world/Riding). A save
+// of either is ridden at once. Whoever comes into a block is on their feet, and back on their mount as they come out.
 //
 // Others are told by the statement that also carries the avatar (./ClientAccount): it has the look in it while its
 // person rides. Nothing else of it is sent: what all the mounts around leave behind and sound like is worked out here from
 // how they move (../extras/avatar/MountEffects, ../extras/avatar/MountSound).
+import * as THREE from 'three';
 import { System } from './System';
 import type { Avatar } from '../extras/avatar/Avatar';
 import { Mount } from '../extras/avatar/Mount';
-import { compileMount, unpackMount, type MountDesign } from '../extras/avatar/MountDesign';
+import { MOUNT_BYTES, MOUNT_TRIANGLES, compileMount, unpackMount, type MountDesign } from '../extras/avatar/MountDesign';
+import { png, portrait } from '../extras/avatar/AvatarPortrait';
 import { MountEffects } from '../extras/avatar/MountEffects';
-import { STOCK, motorbike, mountText } from '../extras/avatar/MountKit';
+import { MOUNT_FILE_LIMIT, mountGuide } from '../extras/avatar/MountGuide';
+import { KIT, isKind, mountText, type Kind, type KindName } from '../extras/avatar/MountKit';
 import { MountSound } from '../extras/avatar/MountSound';
 import { startMountDemo } from '../extras/avatar/MountDemo';
+import type { OpenedFolder } from '../extras/tab/TabFolder';
 import { Riding, type OpenRide } from '../extras/world/Riding';
 
 const KEY = 'lobby.mount';
-/** How long after the last change to its code a ride is started again, in milliseconds. */
-const TYPED_MS = 500;
+const LOOK = 'mount.json';
+const CODE = 'ride.js';
+const GUIDE = 'MOUNT.md';
+const STATUS = 'mount-status.txt';
+/** How often the files in the folder are looked at, in milliseconds. */
+const LOOK_MS = 1200;
+
+/** The two files of a mount, as text. */
+interface Files { look: string; code: string }
+const begin = ({ look, ride }: Kind): Files => ({ look: mountText(look), code: ride });
+const same = (a: Files, b?: Files) => a.look === b?.look && a.code === b.code;
+
+/** A picture of a mount from the front, or turned by `yaw`, without anybody on it. */
+export function mountPortrait({ geometry }: MountDesign, yaw: number, size: number): HTMLCanvasElement {
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox!;
+  const metres = 2.15 * Math.max(max.x, -min.x, max.z, -min.z, (max.y - min.y) / 2);
+  return portrait({ geometry, scale: new THREE.Vector3(1, 1, 1), body: 'quadruped' }, yaw, size, metres, (max.y + min.y + metres) / 2);
+}
 
 export class ClientMounts extends System<{ changed: [] }> {
-  /** The look of the person's own mount, as they wrote it, and what it comes to: the last that was good. */
-  look = mountText(motorbike.look);
-  design: MountDesign = compileMount(motorbike.look);
+  /** Which of the mounts they ride: one that everybody has, or their own. */
+  kind: KindName | 'own' = 'motorbike';
+  /** Their own, if they made one: its look as it was last good, and its code as it is. */
+  own?: Files;
+  /** What the look of the one they ride comes to, and how it goes. */
+  design: MountDesign = compileMount(KIT.motorbike.look);
+  code = KIT.motorbike.ride;
+  /** Why the look of their own is not taken, why a ride does not run, and why the folder is not followed. */
   lookError = '';
-  /** Its code, and why that does not run. */
-  code = motorbike.ride;
   codeError = '';
+  warning = '';
   riding = false;
   /** What runs a ride. A test puts its own here. */
   open?: OpenRide;
@@ -41,7 +66,12 @@ export class ClientMounts extends System<{ changed: [] }> {
   readonly #ridden = new Set<Mount>();
   /** The code that runs, or is about to. */
   #running?: string;
-  #typed?: ReturnType<typeof setTimeout>;
+  /** The folder that is followed, when it is looked at next, and what its two files were. */
+  #folder?: OpenedFolder;
+  #timer?: ReturnType<typeof setTimeout>;
+  #last?: string;
+  /** Reports are written one after the other. */
+  #reported: Promise<void> = Promise.resolve();
   /** Whether a block had them get off, which has them back on as they leave it. */
   #resume = false;
   /** Whether they get on because they came out of a block. */
@@ -49,35 +79,40 @@ export class ClientMounts extends System<{ changed: [] }> {
   #demo?: (delta: number) => void;
 
   init(): void {
-    this.#ride.onready = () => this.emit('changed');
+    this.#ride.onready = () => {
+      this.#report();
+      this.emit('changed');
+    };
     this.#ride.onfail = (text) => {
       this.codeError = text;
       this.#running = undefined;
       this.ride(false);
+      this.#report();
       this.emit('changed');
     };
     // The renderer builds what a mount is drawn with before the first one comes by.
-    this.world.stage.keep(new Mount(compileMount(motorbike.look)).object);
+    this.world.stage.keep(new Mount(compileMount(KIT.motorbike.look)).object);
     this.#effects = new MountEffects();
     this.world.stage.add(this.#effects.object);
     this.world.stage.keep(...this.#effects.spares());
     try {
-      const { look, code, sounds } = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-      // It runs when they first get on, so code that stops the page does not do so at every start.
-      if (typeof code === 'string') this.code = code;
+      const { sounds, kind, own } = JSON.parse(localStorage.getItem(KEY) ?? '{}');
       if (sounds === false) this.sounds = false;
-      if (typeof look === 'string') this.writeLook(look);
+      if (typeof own?.look === 'string' && typeof own.code === 'string') this.own = { look: own.look, code: own.code };
+      // It runs when they first get on, so code that stops the page does not do so at every start.
+      if (isKind(kind) || (kind === 'own' && this.own)) this.#take(kind);
     } catch { /* This visit only. */ }
   }
 
   start(): void {
-    const { network, entities } = this.world;
+    const { network, entities, avatars } = this.world;
+    avatars.on('changed', () => this.#follow(avatars.opened));
     network.on('peerAbout', (peer, statement) => {
       const avatar = entities.people.get(peer)?.avatar;
       if (!avatar) return;
       let code: unknown;
       try { code = JSON.parse(new TextDecoder().decode(statement))?.mount; } catch { /* Taken back. */ }
-      if (code === STOCK) code = stock();
+      if (isKind(code)) code = stock(code);
       if (code === avatar.mount?.design.code) return;
       this.put(avatar, unpackMount(code));
     });
@@ -89,10 +124,39 @@ export class ClientMounts extends System<{ changed: [] }> {
     return this.#ride.ready;
   }
 
-  /** Keeps what they changed, and that alone: whoever has the motorbike as it is gets a newer one with a newer page. */
   #keep(): void {
-    const changed = { look: this.look === mountText(motorbike.look) ? undefined : this.look, code: this.code === motorbike.ride ? undefined : this.code, sounds: this.sounds };
-    try { localStorage.setItem(KEY, JSON.stringify(changed)); } catch { /* This visit only. */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ sounds: this.sounds, kind: this.kind, own: this.own })); } catch { /* This visit only. */ }
+  }
+
+  /** Has this one be the one in use. */
+  #take(kind: KindName | 'own'): void {
+    const { look, code } = kind === 'own' ? this.own! : begin(KIT[kind]);
+    this.lookError = this.codeError = '';
+    try {
+      this.design = compileMount(JSON.parse(look));
+      this.kind = kind;
+      this.code = code;
+    } catch (error) {
+      // A look that an older page took and this one does not.
+      this.lookError = said(error);
+    }
+  }
+
+  /** Has them ride this one from now on, at once if they are on another. */
+  choose(kind: KindName | 'own'): void {
+    if (kind === this.kind || (kind === 'own' && !this.own)) return;
+    this.#take(kind);
+    this.#keep();
+    this.#change();
+  }
+
+  /** What they ride is another, or goes another way. */
+  #change(): void {
+    if (this.riding) {
+      this.world.account.setMount(this.design.code);
+      void this.#run();
+    }
+    this.emit('changed');
   }
 
   /** Has mounts be heard, or not. */
@@ -101,26 +165,111 @@ export class ClientMounts extends System<{ changed: [] }> {
     this.#keep();
   }
 
-  /** Takes a new look for the person's mount. A bad one says why in `lookError`, and they keep the one they have. */
-  writeLook(text: string): void {
-    this.look = text;
-    this.lookError = '';
+  /**
+   * Takes the two files of their own mount, and has them ride it. Of a look that is no good it says why in `lookError`, and
+   * the last good one stays. The code is started, to say in `codeError` if it does not run.
+   */
+  write({ look, code }: Files): void {
+    let error = '';
     try {
-      this.design = compileMount(JSON.parse(text));
-      this.#keep();
-      if (this.riding) this.world.account.setMount(this.design.code);
-    } catch (error) {
-      this.lookError = error instanceof Error ? error.message : String(error);
+      compileMount(JSON.parse(look)).geometry.dispose();
+    } catch (wrong) {
+      error = said(wrong);
+      look = this.own?.look ?? mountText(KIT.motorbike.look);
     }
+    this.own = { look, code };
+    this.#take('own');
+    this.lookError = error;
+    this.#keep();
+    this.#change();
+    void this.#run().then(() => this.ready && this.#report());
+  }
+
+  /** The same from files that they picked, one or both, where a page cannot follow a folder. */
+  async take(files: Iterable<File>): Promise<void> {
+    const taken = this.own ?? begin(KIT[this.kind === 'own' ? 'motorbike' : this.kind]);
+    const found = { ...taken };
+    for (const file of files) {
+      const which = file.name.endsWith('.json') ? 'look' : file.name.endsWith('.js') ? 'code' : undefined;
+      if (!which) throw new Error(`Choose ${LOOK}, ${CODE} or both.`);
+      if (file.size > MOUNT_FILE_LIMIT) throw new Error(`${file.name} must be at most ${MOUNT_FILE_LIMIT / 1024} KiB.`);
+      found[which] = await file.text();
+    }
+    compileMount(JSON.parse(found.look)).geometry.dispose();
+    this.write(found);
+  }
+
+  /** Follows the files of a mount in the folder of their avatar from now on, or none. */
+  #follow(folder?: OpenedFolder): void {
+    if (folder === this.#folder) return;
+    clearTimeout(this.#timer);
+    this.#folder = folder;
+    this.#last = undefined;
+    this.warning = '';
+    if (!folder) this.lookError = '';
+    else void this.#furnish(folder);
     this.emit('changed');
   }
 
-  /** Takes new code for how it goes, which runs `after` so many milliseconds, or says why not in `codeError`. */
-  writeCode(text: string, after = TYPED_MS): void {
-    this.code = text;
-    this.#keep();
-    clearTimeout(this.#typed);
-    this.#typed = setTimeout(() => void this.#run(), after);
+  /** Writes what the folder lacks, and nothing over what is there: it begins with the mount that they ride. */
+  async #furnish(folder: OpenedFolder): Promise<void> {
+    const { look, code } = this.own ?? begin(KIT[this.kind === 'own' ? 'motorbike' : this.kind]);
+    try {
+      for (const [path, text] of [[LOOK, look], [CODE, code], [GUIDE, mountGuide]]) {
+        if (!(await folder.look(path))) await folder.write(path, text);
+      }
+    } catch (error) {
+      if (folder === this.#folder) this.#lose(error);
+      return;
+    }
+    if (folder === this.#folder) await this.#check(folder);
+  }
+
+  #lose(error: unknown): void {
+    this.warning = 'Reopen the folder to have its mount followed. ' + said(error);
+    this.emit('changed');
+  }
+
+  async #check(folder: OpenedFolder): Promise<void> {
+    const [look, code] = await Promise.all([LOOK, CODE].map(async (path) => {
+      const read = await folder.read(path, MOUNT_FILE_LIMIT);
+      return 'bytes' in read ? new TextDecoder().decode(read.bytes) : undefined;
+    }));
+    if (folder !== this.#folder) return;
+    const now = JSON.stringify([look, code]), first = this.#last === undefined;
+    if (now !== this.#last) {
+      this.#last = now;
+      if (look === undefined || code === undefined) this.#lose(new Error(`Cannot read ${look === undefined ? LOOK : CODE}, which may be ${MOUNT_FILE_LIMIT / 1024} KiB long.`));
+      else {
+        this.warning = '';
+        const files = { look, code };
+        // Nobody is put on another mount for opening a folder in which nothing has been made.
+        if (!first || ![this.own, ...Object.values(KIT).map(begin)].some((one) => same(files, one))) this.write(files);
+        else this.emit('changed');
+      }
+    }
+    this.#timer = setTimeout(() => void this.#check(folder), LOOK_MS);
+  }
+
+  /** Writes into the folder what came of its files, for whoever makes them. */
+  #report(): void {
+    const folder = this.#folder;
+    if (!folder || this.kind !== 'own') return;
+    const { design, lookError, codeError } = this;
+    this.#reported = this.#reported.then(async () => {
+      if (folder !== this.#folder) return;
+      if (!lookError) for (const [i, view] of ['front', 'side', 'back'].entries()) {
+        await folder.write(`mount-${view}.png`, await png(mountPortrait(design, (i * Math.PI) / 2, 384)));
+      }
+      await folder.write(STATUS, [
+        lookError || codeError ? 'REJECTED' : 'OK',
+        `${LOOK}: ${lookError || `${design.bytes} / ${MOUNT_BYTES} packed bytes, ${design.triangles} / ${MOUNT_TRIANGLES} triangles`}`,
+        `${CODE}: ${codeError || 'runs'}`,
+        new Date().toISOString(), '',
+      ].join('\n'));
+    }).catch((error) => {
+      if (folder === this.#folder) this.#lose(error);
+    });
   }
 
   /** Has the code run that the person has written, if it does not. */
@@ -210,14 +359,16 @@ export class ClientMounts extends System<{ changed: [] }> {
   }
 
   destroy(): void {
-    clearTimeout(this.#typed);
+    clearTimeout(this.#timer);
+    this.#folder = undefined;
     this.#ride.close();
   }
 }
 
-let packed: string | undefined;
-/** The packed look of the mount that every page has. */
-const stock = (): string => (packed ??= compileMount(motorbike.look).code);
+const packed: Partial<Record<KindName, string>> = {};
+/** The packed look of a mount that every page has. */
+const stock = (kind: KindName): string => (packed[kind] ??= compileMount(KIT[kind].look).code);
+const said = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 declare module '../World' {
   interface Systems {

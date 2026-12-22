@@ -424,7 +424,8 @@ function ownRide() {
   me.velocity.y = damp(me.velocity.y, (keys.up - keys.down + Math.sin(me.look.pitch) * keys.y) * speed, 25, dt);
   me.velocity.z = damp(me.velocity.z, (-keys.x * sin - flat * cos) * speed, 25, dt);
 }`;
-  try { localStorage.setItem('lobby.mount', JSON.stringify({ code, sounds: false })); } catch { /* The frame of a sandbox keeps nothing. */ }
+  const look = JSON.stringify({ parts: [['body', '#8899aa', 'wheel', 0, 330, -700, 330, 130], ['body', '#8899aa', 'wheel', 0, 330, 620, 330, 190]], rider: { seat: [0, 860, 240] } });
+  try { localStorage.setItem('lobby.mount', JSON.stringify({ sounds: false, kind: 'own', own: { look, code } })); } catch { /* The frame of a sandbox keeps nothing. */ }
 }
 
 /** The browser contexts the case that is running has opened, which are closed when it ends. */

@@ -28,9 +28,9 @@ import { GLOW, MATTE, MeshWriter } from './AvatarWriter';
 export const MOUNT_BYTES = 320;
 export const MOUNT_TRIANGLES = 2000;
 /** Joints besides the body, wheels, and colours that one may have. */
-const MOUNT_JOINTS = 7;
-const WHEELS = 4;
-const COLORS = 15;
+export const MOUNT_JOINTS = 7;
+export const MOUNT_WHEELS = 4;
+export const MOUNT_COLORS = 15;
 /** Lengths are multiples of this many millimetres. */
 const UNIT = 10;
 /** Angles, and how far a `lift` goes, are kept in steps of this. */
@@ -228,7 +228,7 @@ export function compileMount(source: unknown): MountDesign {
     if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) throw new Error(`Part ${index + 1}: use a #rrggbb color.`);
     return color.toLowerCase();
   }))];
-  if (colors.length > COLORS) throw new Error(`Use at most ${COLORS} colors.`);
+  if (colors.length > MOUNT_COLORS) throw new Error(`Use at most ${MOUNT_COLORS} colors.`);
   bytes.push(colors.length);
   for (const color of colors) for (let at = 1; at < 7; at += 2) bytes.push(parseInt(color.slice(at, at + 2), 16));
 
@@ -257,7 +257,7 @@ export function compileMount(source: unknown): MountDesign {
       if (shape === 'wheel') {
         const [radius, width] = args.slice(3).map(size => size * 0.001);
         if (radius <= 0 || width <= 0) fail('a wheel has a radius and a width.');
-        if (wheels.length === WHEELS) fail(`use at most ${WHEELS} wheels.`);
+        if (wheels.length === MOUNT_WHEELS) fail(`use at most ${MOUNT_WHEELS} wheels.`);
         const bone = names.length + wheels.length;
         wheels.push({ joint, bone, at: middle, radius, width });
         drawWheel(writer, bone, middle.clone().add(rests[joint]), dye, radius, width, surface);

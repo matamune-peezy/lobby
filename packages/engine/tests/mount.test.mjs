@@ -6,7 +6,7 @@ import './resolve-ts.mjs';
 
 globalThis.location = { search: '' };
 const { compileMount, unpackMount, MOUNT_BYTES } = await import('../extras/avatar/MountDesign.ts');
-const { STOCK, motorbike, mountText } = await import('../extras/avatar/MountKit.ts');
+const { KIT, motorbike, mountText } = await import('../extras/avatar/MountKit.ts');
 const { Mount, rearOf, rearedEye } = await import('../extras/avatar/Mount.ts');
 const { bend } = await import('../extras/avatar/PoseInterpolation.ts');
 const { gearAt, turnsAt } = await import('../extras/avatar/MountSound.ts');
@@ -41,7 +41,7 @@ test('the largest mount fits a statement beside an avatar of 740 bytes and the l
   const mount = 'A'.repeat(Math.ceil(MOUNT_BYTES / 3) * 4);
   const device = sign(newSecret(), deviceDraft('cd'.repeat(32), '\\'.repeat(24)));
   const said = (bytes, mount) => new TextEncoder().encode(JSON.stringify({ ...device, avatar: 'A'.repeat(Math.ceil(bytes / 3) * 4), mount })).length;
-  assert.ok(said(740, mount) <= 2048 && said(DESIGN_BYTES, mount) > 2048 && said(DESIGN_BYTES, STOCK) <= 2048);
+  assert.ok(said(740, mount) <= 2048 && said(DESIGN_BYTES, mount) > 2048 && said(DESIGN_BYTES, 'motorbike') <= 2048);
 
   // What does not fit is told by its name.
   const { ClientAccount } = await import('../systems/ClientAccount.ts');
@@ -51,7 +51,7 @@ test('the largest mount fits a statement beside an avatar of 740 bytes and the l
   assert.deepEqual(last, { mount });
   room = 1500;
   account.setAvatar('A'.repeat(1200));
-  assert.equal(last.mount, STOCK);
+  assert.equal(last.mount, 'motorbike');
   account.setMount(undefined);
   assert.equal(last.mount, undefined);
 });
@@ -187,16 +187,80 @@ test('the engine goes through its gears without hunting', () => {
   assert.ok(turnsAt(21.6, 2) > turnsAt(15, 2) + 0.2, 'all it has sounds higher than its usual speed');
 });
 
-test('a browser keeps only what its person changed, so that a newer page brings a newer motorbike', async () => {
+test('their own mount is kept beside the one that everybody has, and a look that is no good leaves the last one', async () => {
   const kept = new Map();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) } });
   const { ClientMounts } = await import('../systems/ClientMounts.ts');
-  const mounts = new ClientMounts({});
+  const world = { entities: { player: { body: {} } }, stage: { keep() {}, add() {} } };
+  const make = () => {
+    const mounts = new ClientMounts(world);
+    mounts.open = () => ({ step() {}, close() {} });
+    return mounts;
+  };
+  const mounts = make(), read = () => JSON.parse([...kept.values()][0]);
+  mounts.choose('own');
+  assert.equal(mounts.kind, 'motorbike', 'there is none yet');
   mounts.hear(false);
-  const read = () => JSON.parse([...kept.values()][0]);
-  assert.deepEqual(read(), { sounds: false });
-  mounts.code = 'function ride() {}';
-  mounts.hear(true);
-  assert.deepEqual(read(), { code: 'function ride() {}', sounds: true });
+  assert.deepEqual(read(), { sounds: false, kind: 'motorbike' });
+  const code = 'function ride() {}', look = JSON.stringify({ parts: [box] });
+  mounts.write({ look, code });
+  assert.deepEqual([read(), mounts.kind, mounts.code, !mounts.design.wheels.length], [{ sounds: false, kind: 'own', own: { look, code } }, 'own', code, true]);
+  mounts.write({ look: '{', code: code + ' ' });
+  assert.ok(mounts.lookError && !mounts.design.wheels.length);
+  assert.deepEqual(mounts.own, { look, code: code + ' ' });
+  mounts.choose('motorbike');
+  assert.deepEqual([mounts.code, mounts.lookError, !mounts.design.wheels.length, mounts.own.look], [motorbike.ride, '', false, look]);
+  mounts.choose('own');
+  assert.ok(!mounts.design.wheels.length);
+  // A page that is opened later has it again.
+  const later = make();
+  later.init();
+  assert.deepEqual([later.kind, later.code, !later.design.wheels.length, later.sounds], ['own', code + ' ', true, false]);
+  // One file alone goes with the other as it is, and a bad one changes nothing.
+  const file = (name, text) => new File([text], name);
+  await later.take([file('mount.json', mountText(motorbike.look))]);
+  assert.deepEqual([later.code, !later.design.wheels.length], [code + ' ', false]);
+  await assert.rejects(later.take([file('mount.json', '{}')]));
+  await assert.rejects(later.take([file('mount.txt', '')]), /mount\.json, ride\.js/);
+  assert.deepEqual([later.lookError, !later.design.wheels.length], ['', false]);
+  later.destroy();
+  mounts.destroy();
   delete globalThis.localStorage;
+});
+
+test('the guide\'s example is a mount, and it says of every shape and driver', async () => {
+  const { mountFormat, mountGuide } = await import('../extras/avatar/MountGuide.ts');
+  const example = mountFormat.slice(mountFormat.indexOf('{"parts"'), mountFormat.indexOf('\n\nLengths'));
+  assert.ok(compileMount(JSON.parse(example)).wheels.length === 1);
+  for (const word of ['wheel', 'hull', 'box', 'gem', 'tube', 'oval', 'triangle', 'slide', 'mirror', 'mount-status.txt']) assert.ok(mountGuide.includes(word), word);
+  const bytes = (part) => compileMount({ parts: [['body', '#ffffff', 'box', 0, 0, 0, 100, 100, 100], part] }).bytes - compileMount({ parts: [['body', '#ffffff', 'box', 0, 0, 0, 100, 100, 100]] }).bytes;
+  const sizes = Object.entries({ wheel: [0, 0, 0, 300, 100], box: [0, 0, 0, 100, 100, 100], tube: [0, 0, 0, 100, 0, 0, 50, 50, 6], oval: [0, 0, 0, 100, 100, 100, 8, 4], hull: [0, 0, 0, 100, 100, 0, 0, 200, 100, 100] })
+    .map(([shape, numbers]) => [shape, bytes(['body', '#ffffff', shape, ...numbers])]);
+  assert.deepEqual(Object.fromEntries(sizes), { wheel: 7, box: 8, tube: 11, oval: 10, hull: 12 });
+});
+
+test('what a mount leaves behind while nothing is drawn is uploaded with the next picture, however long that was', async () => {
+  const { MountEffects } = await import('../extras/avatar/MountEffects.ts');
+  const effects = new MountEffects(), mount = new Mount(compileMount(motorbike.look)), eye = new THREE.Vector3(0, 2, 5);
+  const [strips] = effects.object.children, { data } = strips.geometry.attributes.strip0;
+  const uploaded = new Float32Array(data.array.length);
+  const upload = () => {
+    for (const { start, count } of data.updateRanges) uploaded.set(data.array.subarray(start, start + count), start);
+    data.clearUpdateRanges();
+  };
+  const go = (ticks) => {
+    for (let i = 0; i < ticks; i++) {
+      mount.slip = 1;
+      mount.object.position.z -= 0.5;
+      mount.object.updateMatrixWorld(true);
+      effects.update([mount], eye, 0.05);
+    }
+  };
+  for (const ticks of [3, 10, 400]) {
+    go(ticks);
+    assert.ok(data.updateRanges.length <= 33, `${data.updateRanges.length} ranges wait`);
+    upload();
+    assert.deepEqual(uploaded, data.array);
+  }
+  assert.ok(uploaded.some(Boolean));
 });

@@ -33,6 +33,17 @@ message size. Older viewers show a ghost when a drawing exceeds their triangle
 limit or uses an unfamiliar shape or body format. Each viewer makes the
 distant sprite locally. People seen only through a node's anonymous crowd stay ghosts.
 
+## Make a mount
+
+Outside, **F** gets you on and off a motorbike. A mount of your own lives in the same
+folder as your avatar: `mount.json` is how it looks and `ride.js` is how it goes. Open
+**Tab → Avatar → Mount → Choose folder**, pick that folder or an empty one, and paste the
+copied prompt into your coding agent. `MOUNT.md` in the folder has the instructions.
+
+You ride each save at once. `mount-status.txt` and three pictures beside the files say what
+came of it. Nearby players get the look, up to 320 packed bytes and 2,000 triangles. The code
+runs in a sandbox on your page alone. Browsers without live folder access can import both files.
+
 ## Build with an agent
 
 Give your agent [the Lobby skill](https://lobby.ws/agent/SKILL.md) and tell it what to build and where to host it.
