@@ -23,12 +23,13 @@
 //     one as a connection closes (see `UNHEARD`).
 //   * When it answers an offer it leaves the opening of the DTLS handshake to the side that offered (see
 //     `asOfferToAnswerSecond`).
+//   * It has links send faster than the library would by itself, for visitors far away (see `SENDING`).
 
 /// <reference types="node" />
 
 import { BlockList, isIP } from 'node:net';
 import { networkInterfaces } from 'node:os';
-import { cleanup, PeerConnection } from 'node-datachannel';
+import { cleanup, PeerConnection, setSctpSettings } from 'node-datachannel';
 import { RTCPeerConnection as LibraryConnection } from 'node-datachannel/polyfill';
 import { stunUrl } from './TransportStun';
 import type { PeerOptions } from './TransportStun';
@@ -141,6 +142,22 @@ const LINGER_MS = 250;
  */
 const UNHEARD = ['onIceStateChange', 'onGatheringStateChange', 'onSignalingStateChange', 'onLocalDescription'] as const;
 
+/**
+ * How a link sends, where the library's own values are too careful for a block's files to reach a visitor far away.
+ * They hold for every link this process opens after they are set.
+ *
+ *   * `maxBurst`: the library cuts what may be on its way back to what is on its way now and this many packets, each
+ *     time it sends. On a long way the acknowledgements come in clumps, so little is on its way when it looks,
+ *     and with its own 10 packets a link of 240 ms often stays at a tenth of what it could carry. It is
+ *     not left without a bound, since what is sent in one go can overrun a small buffer on the way.
+ *   * `initialCongestionWindow`: how many packets a link begins with, 10 by itself.
+ *   * `minRetransmitTimeout`: how long at least, in milliseconds, a packet goes unacknowledged before it counts as
+ *     lost and the link starts again from a single one. The library's own 200 ms is about what an
+ *     acknowledgement takes on a long way, so links started again although nothing more was lost. A reliable
+ *     message that is lost with nothing sent behind it waits this long to be sent again.
+ */
+const SENDING = { maxBurst: 64, initialCongestionWindow: 32, minRetransmitTimeout: 1000 };
+
 /** The transports of this process that were made and not yet closed, each with the port it holds. */
 const inUse = new Map<object, number>();
 
@@ -161,6 +178,8 @@ export function createNodeTransport(options: NodeTransportOptions): NodeTranspor
   if (options.announce !== undefined && (isIP(options.announce) === 0 || isIP(options.announce) !== isIP(bind))) {
     throw new Error(`the address to announce must be one of the same kind as ${bind}, and '${options.announce}' is not`);
   }
+
+  setSctpSettings(SENDING);
 
   /** Every connection made here that has not closed yet. `close` waits for it to empty. */
   const connections = new Set<PeerConnection>();

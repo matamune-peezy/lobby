@@ -25,11 +25,16 @@ registerHooks({
       import * as library from ${JSON.stringify(url.slice(RECORDING.length + 1))};
       export const { cleanup } = library;
       export const asked = new Set();
-      export class PeerConnection extends library.PeerConnection {}
+      export const made = [];
+      export const setSctpSettings = (settings) => { made.push(settings); library.setSctpSettings(settings); };
+      export class PeerConnection extends library.PeerConnection {
+        constructor(...given) { super(...given); made.push('connection'); }
+      }
       for (const name of Object.getOwnPropertyNames(library.PeerConnection.prototype).filter((name) => /^on[A-Z]/.test(name))) {
         Object.defineProperty(PeerConnection.prototype, name, { value(...given) { asked.add(name); return library.PeerConnection.prototype[name].apply(this, given); } });
       }
       globalThis.mvAsked = asked;
+      globalThis.mvMade = made;
     `;
     return { format: 'module', source, shortCircuit: true };
   },
@@ -44,4 +49,11 @@ test('the library is asked for the three reports that are listened to, and for n
   assert.deepEqual(transport.links(), { open: 0, opening: 1 });
   await transport.close();
   assert.deepEqual([...globalThis.mvAsked].sort(), ['onDataChannel', 'onLocalCandidate', 'onStateChange']);
+});
+
+test('the library is told how links send before the first connection is made', async () => {
+  globalThis.mvMade.length = 0;
+  const transport = createNodeTransport({ bind: '127.0.0.1' });
+  await transport.close();
+  assert.deepEqual(globalThis.mvMade.slice(0, 2), [{ maxBurst: 64, initialCongestionWindow: 32, minRetransmitTimeout: 1000 }, 'connection']);
 });
