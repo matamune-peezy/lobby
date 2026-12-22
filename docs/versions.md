@@ -36,6 +36,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-22 | 1.495 | 4 | 1 | 2 | Fixed a shader warning in panels. The tablet's skyline picture is taken by the graphics. No block, node or host update is needed. |
 | 2026-12-22 | 1.496 | 4 | 1 | 2 | Blocks stop whoever rides a mount: get off to go in. People who walk into a block come out on foot. The Avatar app is now User, and the folding menu opens without a wait. No block, node or host update is needed. |
 | 2026-12-22 | 1.5 | 4 | 3 | 2 | Blocks hosted with mv-host on a server with a public address serve their files and their visitors' live link over HTTPS, with WebRTC as the fallback; a visitor whose network blocks both is told so. The page hosts no blocks any more: the Block page lists the ones a browser saved and downloads their files and saved data. Insides may be as large as visitors can hold, and a block's files may be 64 MiB together. Nodes need no update; hosts that stay on an older release keep working over WebRTC. |
+| 2026-12-22 | 1.5001 | 4 | 3 | 2 | Ghosts float again instead of walking, and trail behind whichever way they go, on foot and on a motorbike. Custom avatars seen from a few metres away face the way they are going. No block, node or host update is needed. |
 
 ### Blocks are hosted by mv-host alone (API 2)
 
