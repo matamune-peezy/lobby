@@ -571,7 +571,11 @@ function httpsLines(https: HostStatus['https'] | undefined): string[] {
   const { address, until, reason, files, bytes } = https;
   const sent = `${files} ${files === 1 ? 'file' : 'files'}, ${(bytes / 1024 / 1024).toFixed(1)} MiB sent`;
   if (address === null) return [`https      off, files go over the links: ${printable(reason ?? '')}`];
-  return [`https      ${printable(address)}, ${sent}${until === null ? '' : `, certificate until ${new Date(until).toISOString()}, renewed before`}`];
+  if (until === null) return [`https      ${printable(address)}, ${sent}`];
+  // Nobody has looked at this port from outside, as the authority has at the other.
+  const { port } = new URL(address);
+  const open = port === '' ? '' : `, needs TCP port ${port} open from outside`;
+  return [`https      ${printable(address)}, ${sent}, certificate until ${new Date(until).toISOString()}, renewed before${open}`];
 }
 
 /** A status as lines of text for a person. */

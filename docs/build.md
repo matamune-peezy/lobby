@@ -313,7 +313,7 @@ What the program keeps in its `store` is in a file beside the host's other data 
 **On a rented server.** Any provider will do, with Ubuntu 24.04 and 2 GB of memory, near the person, for about $5 a month. Visitors then see the server's address, never theirs.
 
 1. An SSH key, if this computer has none: `ssh-keygen -t ed25519`. They paste the public half, `~/.ssh/id_ed25519.pub`, where the provider asks for one, and tell you the server's address.
-2. A user for the block, so that it never runs as root: `ssh root@ADDRESS 'adduser --disabled-password --gecos "" block && mkdir -p ~block/.ssh && cp ~/.ssh/authorized_keys ~block/.ssh/ && chown -R block: ~block/.ssh && apt-get install -y git'`.
+2. A user for the block, so that it never runs as root: `ssh root@ADDRESS 'adduser --disabled-password --gecos "" block && mkdir -p ~block/.ssh && cp ~/.ssh/authorized_keys ~block/.ssh/ && chown -R block: ~block/.ssh && apt-get update && apt-get install -y git libatomic1'`. Node needs `libatomic1`.
    Then let that user open port 443, and have the server send at full speed to visitors far away: `ssh root@ADDRESS 'printf "net.ipv4.ip_unprivileged_port_start = 443\nnet.core.default_qdisc = fq\nnet.ipv4.tcp_congestion_control = bbr\n" > /etc/sysctl.d/60-lobby.conf && sysctl --system'`.
    Open TCP port 443 and the host's UDP port in the provider's firewall if it has one ("firewall" or "security group" on its website, where only the person can log in), and in the server's own if one is on (`sudo ufw status`).
 3. Use `ssh block@ADDRESS` and follow **Get ready**, **Take the ground** and **Keep it running** there.

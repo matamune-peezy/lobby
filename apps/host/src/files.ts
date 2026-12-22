@@ -7,7 +7,8 @@
 // * On a machine with a public address of its own, the host listens at TCP port 443 of it and gets itself a
 //   certificate for the address (./acme.ts), which lasts under a week and is renewed when half of it is over. It is
 //   kept in a folder that the hosts of one machine share. One of them has port 443 and renews; the others
-//   serve at the port of their links under the same certificate.
+//   serve at the port of their links under the same certificate. Whichever had the port last has it again after a
+//   restart of the machine, since the ports that are open to the others may not be open to it.
 // * With `--files <port>@<https url>` the owner's web server has the certificate and the port, and passes on what it
 //   is asked for at that URL to this port on the loopback.
 // * Anywhere else, as at home behind a router, the files go over the links alone, and `mv-host status` says why.
@@ -41,6 +42,8 @@ const HTTPS_PORT = 443;
 const LOOK_EVERY_MS = 60_000;
 /** How long after port 443 could not be had it is tried again, in milliseconds. */
 const PORT_AGAIN_MS = 10 * 60_000;
+/** How long the port is left to the host of this machine that had it last, in milliseconds, while that one is away or starts beside this one. */
+const HOLDER_AWAY_MS = 3 * 60_000;
 /** How long after a certificate was not given it is asked for again, in milliseconds: twice as long each time, up to the last. */
 const ASK_AGAIN_MS = 15 * 60_000;
 const ASK_AGAIN_MOST_MS = 6 * 60 * 60_000;
@@ -344,6 +347,10 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
   const authority = directory === LETS_ENCRYPT ? "Let's Encrypt" : new URL(directory).host;
   const folder = join(options.folder, address);
   const file = join(folder, 'certificate.pem');
+  /** Which host of this machine has the main port, by the port of its links, written anew while it has it. */
+  const holder = join(folder, 'holder');
+  const me = String(host.rtc.port ?? '');
+  const began = Date.now();
   const { count, answer, tidy } = answers(host.blob, (request) => request.socket.remoteAddress ?? '');
   const ending = new AbortController();
 
@@ -401,8 +408,22 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
     }
   }
 
+  /** Whether the main port is for another host of this machine, which had it last and is there or may come back. */
+  async function another(): Promise<boolean> {
+    try {
+      const { mtimeMs } = await stat(holder);
+      return Date.now() - Math.max(mtimeMs, began) < HOLDER_AWAY_MS && (await readFile(holder, 'utf8')) !== me;
+    } catch {
+      return false;
+    }
+  }
+
   /** Listens on the main port, or says why not. */
   async function takePort(): Promise<void> {
+    if (await another()) {
+      noPort = `port ${mainPort} is for another mv-host of this machine. Give this one a port of its own: --rtc-bind <address>:<port>`;
+      return;
+    }
     portAt = Date.now() + PORT_AGAIN_MS;
     try {
       main = await listen(make(), host.rtc.bind, mainPort, MAX_FROM_ONE);
@@ -418,9 +439,8 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
     }
   }
 
-  /** Asks for a certificate and keeps it. */
+  /** Asks for a certificate and keeps it. Only the host that has the main port does. */
   async function ask(): Promise<void> {
-    await mkdir(folder, { recursive: true, mode: 0o700 });
     const asked = join(folder, 'asked');
     const last = await stat(asked).then(({ mtimeMs }) => mtimeMs, () => 0);
     if (Date.now() - last < ASK_APART_MS && failures === 0) {
@@ -467,6 +487,10 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
     tidy();
     await read();
     if (main === undefined && Date.now() >= portAt) await takePort();
+    if (main !== undefined) {
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      await keep(holder, me);
+    }
     // The certificate of another host of this machine is good for this one too, at any port.
     if (main === undefined && beside === undefined && kept !== undefined && host.rtc.port !== undefined) {
       beside = await listen(make(), host.rtc.bind, host.rtc.port, MAX_FROM_ONE).catch(() => undefined);

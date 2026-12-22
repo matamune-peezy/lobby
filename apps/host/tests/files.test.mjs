@@ -119,7 +119,7 @@ test('a host with a public address gets itself a certificate, keeps it, and serv
 
   // What is kept is for the host's owner alone, and there is nothing half written beside it.
   const kept = join(folder, ADDRESS);
-  assert.deepEqual((await readdir(kept)).sort(), ['account.pem', 'asked', 'certificate.pem']);
+  assert.deepEqual((await readdir(kept)).sort(), ['account.pem', 'asked', 'certificate.pem', 'holder']);
   if (process.platform !== 'win32') for (const file of await readdir(kept)) assert.equal((await stat(join(kept, file))).mode & 0o777, 0o600, file);
 
   // A host that is started again has all it needs.
@@ -190,9 +190,39 @@ test('a second host of the machine serves at the port of its links, with the cer
   assert.equal(digest((await get(`https://${ADDRESS}:${links}`, `/${names[0]}`)).body), names[0]);
   assert.equal(await shown(links), await shown(port));
 
-  // Without a port of its own, or before there is a certificate, it says what is in the way.
+  // Without a port of its own it says what is in the way, and also where the port is not another host's.
   const third = await serving(t, { folder, port, directory });
-  assert.match((await third.now()).reason, new RegExp(`^port ${port} is another program's\\. If it is a web server, .*--files <port>@<https url>\\. If it is another mv-host, .*--rtc-bind`));
+  const { reason } = await third.now();
+  await writeFile(join(folder, ADDRESS, 'holder'), '1');
+  const fourth = await serving(t, { folder, port, directory });
+  assert.match((await fourth.now()).reason, new RegExp(`^port ${port} is for another mv-host of this machine\\. .*--rtc-bind`));
+  assert.match(reason, new RegExp(`^port ${port} is another program's\\. If it is a web server, .*--files <port>@<https url>\\. If it is another mv-host, .*--rtc-bind`));
+});
+
+test('the host that had the port last has it again when the hosts of a machine start in another order, and another once it stays away', async (t) => {
+  const [folder, port, first, second] = [await tempDir(t), await freePort(), await freePort(), await freePort()];
+  await put(folder, 150 * HOUR);
+  const { names, blob } = block(100);
+  const one = await serving(t, { folder, port }, { port: first, blob });
+  assert.equal((await one.now()).address, `https://${ADDRESS}:${port}`);
+  await one.files.stop();
+
+  // The other one comes first now, and leaves the port alone.
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
+  const other = await serving(t, { folder, port }, { port: second, blob });
+  assert.equal((await other.now()).address, `https://${ADDRESS}:${second}`);
+  const again = await serving(t, { folder, port }, { port: first, blob });
+  assert.equal((await again.now()).address, `https://${ADDRESS}:${port}`);
+  assert.equal((await get(`https://${ADDRESS}:${port}`, `/${names[0]}`)).status, 200);
+
+  // It is gone for good.
+  await again.files.stop();
+  t.mock.timers.tick(2 * 60_000);
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(other.said.length, 1);
+  t.mock.timers.tick(2 * 60_000);
+  await until(() => other.said.at(-1).address === `https://${ADDRESS}:${port}`);
+  assert.equal(await readFile(join(folder, ADDRESS, 'holder'), 'utf8'), String(second));
 });
 
 test('behind a web server the files are served by plain HTTP on the loopback, under any path', async (t) => {
