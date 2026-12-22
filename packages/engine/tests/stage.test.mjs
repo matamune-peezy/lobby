@@ -44,9 +44,10 @@ test('nothing but the stage puts anything into the outside scene or takes it out
     if (removals.length) found.removed[path] = removals;
     if (path !== 'systems/ClientStage.ts') assert.doesNotMatch(code, /(?<!#)\bscene\s*\.\s*(add|remove|attach|clear|children)\b/, path);
   }
-  // It is drawn by the graphics, and people are hung by the stage, which takes them out again wherever they hang.
+  // It is drawn by the graphics, and photographed for the tablet's home screen, which draws it and changes nothing in
+  // it. People are hung by the stage, which takes them out again wherever they hang.
   assert.deepEqual(found, {
-    scene: ['systems/ClientGraphics.ts'],
+    scene: ['systems/ClientGraphics.ts', 'ui/HeldTablet.ts'],
     hang: ['systems/ClientStage.ts'],
     removed: {
       'systems/ClientStage.ts': ['object.removeFromParent();'],
