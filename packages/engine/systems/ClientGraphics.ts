@@ -3,6 +3,11 @@
 // callback, and ends in a picture of the outside world (./ClientStage has its scene) unless something
 // else has covered the canvas.
 //
+// THE HIDDEN PAGE. A browser calls for no frame of a page that nobody sees: a tab behind another, a window that is
+// minimised or covered. The person is still in the world, where others see them, so the world goes on without its
+// pictures (`hidden`), by a worker's clock (../extras/tab/TabTicks): their body falls and lands, what carries them
+// carries them on, and the program of the block they are in gets its frames.
+//
 // The renderer is three.js's WebGPU renderer: WebGPU is the graphics contract, and with WebGL 2 the street
 // draws but no inside runs. Where a browser has no WebGPU the same renderer draws with WebGL 2 instead, so
 // every material of the page is a node material written in TSL, which three.js turns into WGSL for
@@ -17,10 +22,14 @@
 
 import * as THREE from 'three/webgpu';
 import { System } from './System';
+import { tabTicks } from '../extras/tab/TabTicks';
 import { clampViewDistance } from '../extras/world/viewDistance';
 
 /** How far the camera draws at all, in metres. The insides of blocks see as far, whatever the street's view distance (../extras/world/viewDistance). */
 const FAR_PLANE = 2000;
+
+/** How long a tick of a hidden page is, in milliseconds: as a block's host ticks, and well within `World.maxDelta`, or its time would run slow. */
+const HIDDEN_TICK_MS = 50;
 
 /**
  * The dark the world fades to, as the screen shows it (#000205). The renderer converts no colours (see
@@ -110,6 +119,12 @@ export class ClientGraphics extends System<GraphicsEvents> {
    * `commit`. Whoever sets it does so in every tick, before `commit`.
    */
   covered = false;
+
+  /** Whether nobody sees the page (THE HIDDEN PAGE). Its ticks go on, and whatever draws in one leaves that out. */
+  hidden = false;
+  /** Whether the frames have begun, and what stops the clock of a hidden page while it runs. */
+  #begun = false;
+  #stopClock: (() => void) | undefined;
 
   /** Whether the boxes of blocks are drawn on the street (../entities/Block): a person may turn them on with ../ui/Tablet. */
   blockOutlines = false;
@@ -253,9 +268,9 @@ export class ClientGraphics extends System<GraphicsEvents> {
    * is a tick of the world. The other systems are started meanwhile, so the node is being found while the
    * renderer builds.
    *
-   * While the page is hidden the world stands still. A browser calls for no frame then, and if a frame
-   * comes all the same, its tick has no length. When the page is shown again the clock is taken to that
-   * moment, so the first tick after it is a short one too.
+   * While the page is hidden another clock ticks the world (THE HIDDEN PAGE), but not before the person has arrived
+   * (./ClientArrival): what they are shown first is loaded for a page that is seen. When the page is shown again the
+   * world's clock is taken to that moment, so the first tick after it is a short one too.
    *
    * If the device was lost before, nothing is compiled and no frame is asked for: on a device lost while
    * three made it, the compiling was seen never to end in Chromium. The loss is said instead, once the
@@ -268,29 +283,39 @@ export class ClientGraphics extends System<GraphicsEvents> {
       queueMicrotask(() => this.emit('lost', early));
       return;
     }
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) this.world.resync();
-    });
+    document.addEventListener('visibilitychange', this.#look);
     const { scene, spares } = this.world.stage;
     // Built for the scene they would be drawn in: its fog is part of a material's shader.
     void this.renderer.compileAsync(spares, this.camera, scene).then(() => {
-      this.world.resync();
+      this.#begun = true;
+      this.#look();
       return this.renderer.setAnimationLoop(this.#frame);
     }).catch(error => this.emit('failed', error));
   }
 
-  /**
-   * One frame, at `time` in milliseconds: a tick of the world. While the page is hidden the clock is
-   * taken to the frame's time first, so that the tick finds no time passed and moves nothing.
-   */
+  /** One frame, at `time` in milliseconds: a tick of the world. One that comes to a hidden page all the same is left out, since its own clock ticks. */
   readonly #frame = (time: number): void => {
-    if (document.hidden) this.world.resync(time);
-    this.world.tick(time);
+    if (!this.hidden) this.world.tick(time);
   };
 
-  /** Draws the outside world with `view`, unless the canvas is `covered`. */
+  /** Takes note of whether the page is seen, and has the frames or the clock of a hidden page go on from now. */
+  readonly #look = (): void => {
+    this.hidden = document.hidden;
+    this.#stopClock?.();
+    this.#stopClock = undefined;
+    this.world.resync();
+    if (this.hidden && this.#begun) this.#stopClock = tabTicks(HIDDEN_TICK_MS, this.#unseen);
+  };
+
+  /** One tick of a hidden page. The world stands still for somebody who has not arrived. */
+  readonly #unseen = (): void => {
+    if (this.world.arrival.ready) this.world.tick(performance.now());
+    else this.world.resync();
+  };
+
+  /** Draws the outside world with `view`, unless the canvas is `covered` or the page `hidden`. */
   commit(): void {
-    if (!this.covered) this.renderer.render(this.world.stage.scene, this.view);
+    if (!this.covered && !this.hidden) this.renderer.render(this.world.stage.scene, this.view);
   }
 }
 

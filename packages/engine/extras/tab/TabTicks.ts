@@ -1,4 +1,5 @@
-// A clock that goes on in a tab nobody looks at, for a host that runs in one (./TabHost).
+// A clock that goes on in a tab nobody looks at, for a host that runs in one (./TabHost) and for the page's own world
+// while the page is hidden (../../systems/ClientGraphics).
 //
 // Chromium holds the timers of a hidden page to one a second, where a block's host half is promised twenty
 // ticks, and leaves the timers of workers alone. So a worker keeps the time (./TabTicksWorker.js) and the

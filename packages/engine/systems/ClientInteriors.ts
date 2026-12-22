@@ -708,7 +708,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
   /** Once the visitor heads in, keep that block through loading and the last step.
    * Only a failure or the block going away interrupts entry. */
   #approach(near: BlockInfo[]): void {
-    const { entities: { player: { body } }, programs, physics, time } = this.world;
+    const { entities: { player: { body } }, graphics, programs, physics, time } = this.world;
     const { position, requested } = body;
     if (this.#blocked && !near.includes(this.#blocked.block)) this.#blocked = undefined;
     if (this.#entry && !near.includes(this.#entry.block)) {
@@ -744,7 +744,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
       // so the interior gets a full interval to start.
       const files = this.world.content.list().find(one => one.host === block.host);
       const { bytes = 0, bytesTotal = 0 } = files?.progress ?? {};
-      if (bytes > entry.bytes) {
+      // No program is started in a hidden page (./ClientPrograms), so the wait begins once it is seen.
+      if (bytes > entry.bytes || graphics.hidden) {
         entry.bytes = bytes;
         entry.lastProgress = time;
       }
@@ -1069,6 +1070,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
       }
       interior.update(time, delta);
       this.world.stage.gather({ block: block, people: interior.people, known: interior.known });
+      // The program goes on in a page that nobody sees, and no picture of it is drawn.
+      if (graphics.hidden) return true;
       // The program's panels on the screen go over the picture, as its last step (../systems/ClientPanels).
       interior.overlay?.(this.world.panels?.drawScreen(this.world.graphics.renderer) ?? null);
       const drawn = interior.render();

@@ -731,6 +731,47 @@ test('a program that has the page draw nobody it knows does not hide its visitor
   assert.deepEqual([one.world.graphics.covered, one.shown()], [true, true]);
 });
 
+test('in a page that nobody sees the program goes on, the visitor falls, and nothing is drawn', async () => {
+  const box = block(-4, -20);
+  const one = await page([box]);
+  const inside = await one.furnish(box);
+  let [updates, pictures] = [0, 0];
+  inside.update = () => { updates += 1; };
+  inside.render = () => { pictures += 1; };
+  one.body.reset(at(0, 0, -16));
+  one.run(0.5);
+  one.body.push([0, 10, 0]);
+  one.run(0.2, { rate: 20 });
+  assert.ok(one.body.position.y > 1);
+  one.world.graphics.hidden = true;
+  [updates, pictures] = [0, 0];
+  one.run(2, { rate: 20 });
+  assert.deepEqual([updates, pictures, one.world.graphics.covered], [40, 0, true]);
+  near(one.body.position.y, 0, 1e-5, 'landed');
+  near(one.world.pose[1], 0, 1e-5, 'landed for the others');
+  one.world.graphics.hidden = false;
+  one.run(0.1);
+  assert.ok(pictures > 0);
+});
+
+test('the wait for a block that loads does not run out while nobody sees the page', async () => {
+  const box = { ...block(-4, -12, true), loading: true };
+  const one = await page([box]);
+  one.body.reset(at(0, 0, -3.6));
+  one.down('KeyW');
+  one.run(1);
+  one.up('KeyW');
+  assert.equal(one.world.interiors.entering, box.host);
+  one.world.graphics.hidden = true;
+  one.run(30, { rate: 20 });
+  assert.equal(one.world.interiors.entering, box.host, 'given up while the page was hidden');
+  one.world.graphics.hidden = false;
+  one.run(9);
+  assert.equal(one.world.interiors.entering, box.host);
+  one.run(2);
+  assert.equal(one.world.interiors.entering, undefined);
+});
+
 test('where a block forbids flight one stops flying, falls, and jumps as ever', async () => {
   const box = { ...block(-4, -4), size: { x: 8, y: 60, z: 8 } };
   const { furnish, body, controls, down, up, run } = await page([box]);

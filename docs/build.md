@@ -186,6 +186,7 @@ The contract's LIMITS says all of them. Those that shape a block from the start:
 - **A block that takes the GPU down twice in 10 minutes is closed for 10 minutes.** A bug in WGSL or compute gets one warning.
 - **Physics** is the CPU's: some hundred moving bodies take a millisecond or two a step. Bodies that lie still sleep and cost almost nothing.
 - **When the eye jumps** (a look's views, a teleport), `f.me.velocity` is huge for one frame: logic that follows the visitor's walk, such as footsteps, should ignore speeds over about 10 m/s.
+- **A hidden tab goes on.** A visitor who looks at another tab stays in the block: their copy's `frame` runs 20 times a second and nothing is drawn. They stand still, fall, are carried and pushed as before, and keep the things they hold.
 - **Frames:** keep the worst under about 16 ms on a desktop, since phones are several times slower.
 
 ## Recipes

@@ -42,7 +42,7 @@ export interface World extends Systems {}
  */
 export class World {
   /**
-   * The longest a tick is taken to be, in seconds. After a pause (a tab that was hidden, a breakpoint) the
+   * The longest a tick is taken to be, in seconds. After a pause (a machine that slept, a breakpoint) the
    * next tick moves everything by this much and no more, and runs no more fixed steps than fit in it.
    */
   maxDelta = 0.1;

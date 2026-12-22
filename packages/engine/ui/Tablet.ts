@@ -186,7 +186,7 @@ export class Tablet {
   draw(): void {
     this.#voice?.draw();
     this.#chat?.draw();
-    if (this.dialog.open) this.held.draw();
+    if (this.dialog.open && !this.world.graphics.hidden) this.held.draw();
   }
 
   /** The owner of the master gain can attach at any time. */

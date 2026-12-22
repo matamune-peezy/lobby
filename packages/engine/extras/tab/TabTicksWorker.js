@@ -1,4 +1,4 @@
-// The clock of a host in a tab (./TabTicks). A browser holds the timers of a page nobody looks at to one a
+// The clock of a tab nobody looks at (./TabTicks). A browser holds the timers of a page nobody looks at to one a
 // second, and those of its workers to nothing. The page says how often, and then answers every tick: one
 // that has not been answered is not followed by another, so a page that was busy is not sent all it missed.
 let waiting = false;

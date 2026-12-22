@@ -135,8 +135,8 @@ export function enter() {
   placed = false;
 }
 
-// Called for each picture while the visitor is inside: what moves goes here. `f.time` is in seconds,
-// `f.me` is the visitor and `f.others` is everybody else in the block.
+// Called for each picture while the visitor is inside, and 20 times a second while their tab is hidden: what
+// moves goes here. `f.time` is in seconds, `f.me` is the visitor and `f.others` is everybody else in the block.
 export function frame(f) {
   if (world.isHost) return;
   room.pulse.value = 1 + 0.06 * Math.sin(f.time * 0.9);

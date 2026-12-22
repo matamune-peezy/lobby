@@ -33,6 +33,10 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-21 | 1.492 | 4 | 1 | 2 | Entering a block now times out after ten seconds without new bytes from that host. Slow downloads show a cyan progress ring and percentage, or text with reduced motion. No block, node or host update is needed. |
 | 2026-12-21 | 1.493 | 4 | 1 | 2 | The street has a new look: the ground mirrors the sky and nearby buildings, lamps line the avenues, and the glow around blocks dims from a distance. Phones and WebGL 2 mirror the sky alone. Humanoid avatars plant their feet as they walk, turn and jump. Standalone hosts send a block's files faster to visitors far away. Nodes and blocks need no update; hosts get the faster downloads when they update. |
 
+### Visitors in a hidden tab (API 2)
+
+Existing blocks need no changes. A visitor whose tab is hidden used to stand still in the block, and lost the things they held after a few seconds. Now their copy's `frame` goes on 20 times a second without drawing, so they fall, are carried and pushed, and keep what they hold. If one visitor can hold up others (a seat, a turn), `give()` it back in their copy once they have pressed nothing for a while.
+
 ### Typed signatures in 1.49 (API 2)
 
 Existing blocks need no changes. Check `mv.wallet?.signTypedData` before offering EIP-712 signing on older pages. Each signature needs a separate press and review. The visitor's copy receives the signature. Anyone who saves it may be able to use it after the visit.

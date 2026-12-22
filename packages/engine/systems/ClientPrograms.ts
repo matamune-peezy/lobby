@@ -21,8 +21,8 @@
 // - the page was not opened with `?safemode`, which runs nothing of anybody's and draws no block as
 //   more than its plain box: the way back in when somebody's code takes the page down.
 //
-// A record that waits for one of these is looked at again in every tick, and the world ticks again
-// when a hidden page is shown.
+// A record that waits for one of these is looked at again in every tick, also in those of a hidden page,
+// which start nothing.
 //
 // WHAT IS STARTED. Every visitor runs a block's `outside` itself, and remembers what came of it for
 // that version of the program (../extras/block/OutsideCache): the cache is asked first, by the
@@ -443,7 +443,8 @@ export class ClientPrograms extends System {
       copy.channel.setOpen(copy.built && block?.visit === 'visiting' && held.named === copy.name, now);
       copy.channel.tick(now);
     }
-    if (nearest) this.#open(nearest.held);
+    // Nor is an inside started in a page that nobody looks at (WHEN A PROGRAM IS STARTED).
+    if (nearest && !this.world.graphics.hidden) this.#open(nearest.held);
   }
 
   /** How far the visitor is from the door of this block, or undefined if they are not at it (AT THE DOOR, at the top of this file). */
@@ -790,7 +791,7 @@ export class ClientPrograms extends System {
       held.waits = 'box';
       return;
     }
-    // Nothing is started in a page that nobody looks at. The world ticks again when it is shown.
+    // Nothing is started in a page that nobody looks at. It is asked again in every tick, so also once the page is shown.
     if (typeof document !== 'undefined' && document.hidden) {
       held.waits = 'shown';
       return;

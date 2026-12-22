@@ -88,6 +88,8 @@
 //   hidden    A page that gets no frames and only slow timers, as in a tab nobody looks at, while
 //             somebody else goes on switching the lamp: its copy stays welcomed under its number and
 //             drops nothing, and shows the state as it is once the page gets frames again.
+//   away      Somebody is thrown into the air and their page is hidden before they come down. It goes on by a
+//             worker's clock and draws nothing, and a second page sees them land. Shown again, it draws.
 //   steer     A program holds its visitor (runtime/programs/steer, served by a real host). It stands them
 //             where it likes and they walk by its own rule. Escape, pointer unlock and opening the tablet
 //             leave the program in control. Typing and shortcuts never reach it. Visitors can leave by the
@@ -1834,6 +1836,14 @@ async function hidden(browser, node) {
   }
   const during = (await roomSeen(ann.page)).channel;
   const frames = await ann.page.evaluate(() => window.keptFromPage.held.length);
+  // Its program goes on too: a copy that left its frames unanswered would be silent by now.
+  const { drawn, ticks, silent } = await ann.page.evaluate(async () => {
+    const { engine, interiors } = window.mv;
+    const from = engine.frame;
+    await new Promise((done) => window.keptFromPage.timeout.call(window, done, 1000));
+    return { drawn: interiors.drawn, ticks: engine.frame - from, silent: interiors.of(interiors.drawn)?.silent() };
+  });
+  check(drawn !== undefined && ticks >= 10 && silent === false, `the hidden page ticked ${ticks} times in a second, inside ${drawn}, and its program is ${silent ? 'silent' : 'not'}`);
   check(frames >= 1, 'the page was not waiting for a frame, so nothing was held back');
   const lost = (channel) => Object.values(channel.dropped).reduce((sum, count) => sum + count, 0);
   check(during.state === 'welcomed' && during.me === before.me && during.epoch === before.epoch, `without frames the copy stands as ${JSON.stringify(during)}, and before as ${JSON.stringify(before)}`);
@@ -1859,6 +1869,52 @@ async function hidden(browser, node) {
     check(one.complaints.length === 0, `${one.name}'s console has errors: ${one.complaints.join('; ')}`);
   }
   return `${backend}: for ${HIDDEN_MS / 1000} s a page got no frames and slow timers while somebody else switched the lamp ${steps} times: its copy stayed welcomed as ${before.me}, took ${during.down - before.down} messages and dropped none, and showed the lamp on as soon as it got frames again`;
+}
+
+async function away(browser, node) {
+  const [actor, observer] = [await openPage(browser, node), await openPage(browser, node)];
+  await Promise.all([linked(actor), linked(observer)]);
+  const feet = () => [...window.mv.entities.people.values()][0].drawn()?.position.y;
+  // A headless browser hides no page, so the page is told that it is hidden, and gets no frame.
+  await actor.page.evaluate(() => {
+    const { engine, player, world } = window.mv;
+    const { renderer } = world;
+    const kept = (window.keptFromPage = { frame: window.requestAnimationFrame, held: [], drawn: 0 });
+    const render = renderer.render.bind(renderer);
+    renderer.render = (...all) => {
+      kept.drawn += 1;
+      return render(...all);
+    };
+    player.body.push([0, 14, 0]);
+    return new Promise((done) => setTimeout(() => {
+      window.requestAnimationFrame = (callback) => kept.held.push(callback);
+      Object.defineProperty(Document.prototype, 'hidden', { get: () => true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Object.assign(kept, { drawn: 0, from: engine.frame, height: player.body.at.y });
+      done();
+    }, 450));
+  });
+  await observer.page.waitForFunction(feet, null, { timeout: 5000, polling: 20 });
+  await actor.page.waitForTimeout(3000);
+  const seen = await observer.page.evaluate(feet);
+  const during = await actor.page.evaluate(() => {
+    const { engine, player } = window.mv;
+    const { drawn, from, height } = window.keptFromPage;
+    return { drawn, height, ticks: engine.frame - from, feet: player.body.at.y };
+  });
+  check(during.height > 1, `the page was hidden with the person ${during.height} m up`);
+  check(during.feet < 0.01 && seen < 0.05, `3 s later they are ${during.feet} m up, and ${seen} m to the other`);
+  check(during.ticks >= 40 && during.drawn === 0, `the hidden page ticked ${during.ticks} times and drew ${during.drawn} pictures`);
+  await actor.page.evaluate(() => {
+    const kept = window.keptFromPage;
+    window.requestAnimationFrame = kept.frame;
+    delete Document.prototype.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    for (const callback of kept.held.splice(0)) window.requestAnimationFrame(callback);
+  });
+  await actor.page.waitForFunction(() => window.keptFromPage.drawn > 2, null, { timeout: 10_000 });
+  for (const { errors } of [actor, observer]) check(errors.length === 0, `a page threw: ${errors.join('; ')}`);
+  return `hidden ${during.height.toFixed(1)} m up, they landed: ${during.ticks} ticks in 3 s and no picture, and pictures again once it was shown`;
 }
 
 async function steer(browser, node) {
@@ -3764,7 +3820,7 @@ async function recovery(browser, node) {
   return 'safe mode and clear preserved position, node and identity';
 }
 
-const cases = { avenues, auras, skyline, neighbourhood, blockLink, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, steer, endings, through, others, unknown, capybaras, wall, spawn: spawnPoint, enclosed, closed, start, address, world };
+const cases = { avenues, auras, skyline, neighbourhood, blockLink, arrival, tablet, indoors, microphone, recovery, text, player, fly, arrivals, geometry, reload, cache, returns, stores, safemode, relayed, plate, hidden, away, steer, endings, through, others, unknown, capybaras, wall, spawn: spawnPoint, enclosed, closed, start, address, world };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {

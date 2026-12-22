@@ -170,6 +170,7 @@ export class ClientEntry extends System {
       this.#filled.value = 0;
       return;
     }
+    if (graphics.hidden) return;
     const { renderer } = graphics;
     const clear = renderer.autoClear;
     try {

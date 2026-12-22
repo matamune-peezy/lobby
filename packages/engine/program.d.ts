@@ -123,8 +123,8 @@
  *    and the page says that the block is loading. Keep first entry quick. A program
  *    without `init` opens as soon as the page knows it has no inside.
  * 5. The moment the visitor passes a wall of the box, `enter()` is called. From then on
- *    `frame(f)` is called once for each picture, and what changed in the scene is drawn. When
- *    they step out, `leave()` is called and the calls to `frame` stop. They may step in again.
+ *    `frame(f)` is called once for each picture, and what changed in the scene is drawn. While
+ *    their tab is hidden it is called 20 times a second and nothing is drawn. When they step out, `leave()` is called and the calls to `frame` stop. They may step in again.
  * 6. Leaving the 1 m zone cancels unfinished startup. The page ends the visit beyond 4 m
  *    and can keep one finished inside for five more seconds. Starting another replaces it.
  *
@@ -686,7 +686,9 @@
  *   not from their own place, which comes at another moment.
  * - Who leaves the box, or is silent for 2 seconds, loses what they had to the host half: it stands where it was last
  *   seen, and the host half's `frame` moves it from there. So the host half must be able to move everything. Somebody
- *   who stands still and changes nothing is given 6 seconds.
+ *   who stands still and changes nothing is given 6 seconds. A visitor whose tab is hidden is still there: their copy
+ *   gets its frames and keeps what it has. If a seat must not wait for them, `give()` it when they have pressed
+ *   nothing for a while.
  * - `leave()` IS TOO LATE to change a thing or to give it: nobody is told, and a closed page never calls it. What must
  *   hold when nobody has a thing the host half writes: `if (world.isHost && seat.mine) seat.state.used = false;`. Do set
  *   `sits = null` in `leave()`: a copy that plays alone still has the seat when its visitor comes back.
@@ -1501,7 +1503,8 @@ declare module 'mv' {
 
   /**
    * What `frame` is called with: in a visitor's copy once for each picture while the visitor is
-   * inside, and in the host's copy 20 times a second for as long as it runs. Everything is in the
+   * inside, or 20 times a second while their tab is hidden and draws none, and in the host's copy
+   * 20 times a second for as long as it runs. Everything is in the
    * block's frame. The object and the arrays in it are used again for the next call: copy what you
    * keep.
    */
