@@ -32,6 +32,10 @@ const { ClientEntities } = await import('../systems/ClientEntities.ts');
 const { ClientInteriors } = await import('../systems/ClientInteriors.ts');
 const { ClientPhysics } = await import('../systems/ClientPhysics.ts');
 const { Program } = await import('../entities/Program.ts');
+const { ClientMounts } = await import('../systems/ClientMounts.ts');
+const { openRide } = await import('./ride-link.mjs');
+const { motorbike } = await import('../extras/avatar/MountKit.ts');
+const { rearedEye, riderEye } = await import('../extras/avatar/Mount.ts');
 const { ClientStage } = await import('../systems/ClientStage.ts');
 
 const at = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -44,8 +48,27 @@ const say = (to, type, given) => {
   return event;
 };
 
-/** A page with these blocks nearby, and the person at 0,0. */
-async function page(blocks = []) {
+/** A ride that flies, level and loose: up with Space and down with C. */
+const FLIES = `function ride(me, keys, dt) {
+  me.fly = true;
+  steer(rad(130) * Math.min(1, 9 / me.speed));
+  drive({ speed: 9, boost: 18, push: 10, coast: 3, brake: 12 });
+  grip(1.6);
+  me.velocity.y = damp(me.velocity.y, (keys.up - keys.down) * 7, 5, dt);
+}`;
+
+/** One that goes where its rider looks, up and down too. */
+const DIVES = `function ride(me, keys, dt) {
+  me.fly = true;
+  me.heading = me.look.yaw;
+  const speed = keys.y * lerp(9, 18, keys.boost), flat = Math.cos(me.look.pitch) * speed;
+  me.velocity.x = damp(me.velocity.x, -Math.sin(me.heading) * flat, 8, dt);
+  me.velocity.y = damp(me.velocity.y, Math.sin(me.look.pitch) * speed, 8, dt);
+  me.velocity.z = damp(me.velocity.z, -Math.cos(me.heading) * flat, 8, dt);
+}`;
+
+/** A page with these blocks nearby, and the person at 0,0, whose mount goes by `ride`. */
+async function page(blocks = [], ride = FLIES) {
   const [canvas, stick, jump, button, wave] = Array.from({ length: 5 }, () => new Element());
   const parts = { stick, jump, wave, view: button, crouch: new Element() };
   const window = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 720, matchMedia: () => ({ matches: false }) });
@@ -77,6 +100,12 @@ async function page(blocks = []) {
   world.controls.init({});
   world.entities.init({});
   world.interiors.start();
+  world.account = { setMount(code) { world.told = code; } };
+  world.mounts = new ClientMounts(world);
+  world.mounts.open = openRide;
+  // It has loaded.
+  world.mounts.writeCode(ride, 0);
+  await new Promise((done) => setTimeout(done, 2));
   const { controls, entities: { player }, interiors } = world;
   player.identify('ab'.repeat(32));
   const key = (type) => (code, given = {}) => say(window, type, { code, key: code, repeat: false, ctrlKey: false, altKey: false, metaKey: false, ...given });
@@ -101,6 +130,7 @@ async function page(blocks = []) {
       physics.preUpdate(Math.max(0, owed) / fixedDelta);
       physics.update(delta);
       player.update(delta);
+      world.mounts.update(delta);
       interiors.update(delta);
       meanwhile?.(delta);
       rig.updateMatrixWorld(true);
@@ -251,7 +281,7 @@ test('whoever is above has the keys and the body, and the person goes on with wh
   const other = controls.bind({ priority: 1, onKeyDown: (code) => other.camera.write && Boolean(heard.push(code)), onZoom: () => other.camera.write });
   down('KeyW');
   run(1);
-  near(body.velocity.z, -8.7, 1e-3, 'ahead');
+  near(body.velocity.z, -3, 1e-3, 'ahead');
   other.camera.write = true;
   // Where the body was after its last step: the picture of it catches up with it, and goes no farther.
   const from = body.at.clone();
@@ -267,13 +297,13 @@ test('whoever is above has the keys and the body, and the person goes on with wh
   other.camera.write = false;
   body.stop();
   run(1);
-  near(body.velocity.z, -8.7, 1e-3, 'ahead again');
+  near(body.velocity.z, -3, 1e-3, 'ahead again');
   up('KeyW');
   run(1);
   assert.equal(body.velocity.length(), 0);
 });
 
-test('the keys jump, fly, rise, sink and crouch, and a tap shorter than a tick counts', async () => {
+test('the keys jump, ride, rise, sink and crouch, and a tap shorter than a tick counts', async () => {
   const one = await page();
   const { body, world, down, up, run } = one;
   let top = 0;
@@ -290,26 +320,62 @@ test('the keys jump, fly, rise, sink and crouch, and a tap shorter than a tick c
   run(0.3);
   down('KeyF');
   run(1);
-  assert.ok(body.flying && body.position.y > 8, `flying at ${body.position.y}`);
+  assert.ok(world.mounts.riding && body.flying && body.position.y > 4, `flying at ${body.position.y}`);
+  assert.equal(world.told, world.mounts.design.code);
   up('Space');
   down('KeyC');
   const { y } = body.position;
-  run(0.5);
+  run(0.8);
   assert.ok(body.position.y < y - 2);
-  near(world.graphics.camera.position.y, 1.6, 0.01, 'nobody crouches in the air');
+  near(world.graphics.camera.position.y, 1.6 + riderEye(world.mounts.design), 0.01, 'nobody crouches on a mount');
   up('KeyC');
   // A shortcut in between does not end a climb, as it does not end a walk.
   down('Space');
   down('ControlLeft', { ctrlKey: true });
   up('ControlLeft');
   run(0.5);
-  assert.ok(body.velocity.y > 8, `rising at ${body.velocity.y}`);
+  assert.ok(body.velocity.y > 5, `rising at ${body.velocity.y}`);
   up('Space');
   down('KeyF');
   run(3);
-  assert.deepEqual([body.flying, body.grounded], [false, true]);
+  assert.deepEqual([world.mounts.riding, world.told, body.flying, body.grounded], [false, undefined, false, true]);
   near(body.position.y, 0, 1e-5, 'down again');
   near(world.pose[7], 1.6, 1e-3, 'the head in the pose');
+});
+
+test('F gets one on the motorbike and off it, and it is no way to fly', async () => {
+  const { world, body, player, down, up, run } = await page([], motorbike.ride);
+  const { fov } = world.graphics.camera;
+  down('KeyF');
+  run(0.2);
+  assert.deepEqual([world.mounts.riding, body.flying, world.told], [true, false, world.mounts.design.code]);
+  down('KeyW');
+  down('ShiftLeft');
+  run(3);
+  near(-body.velocity.z, 21.6, 0.1, 'the full speed');
+  assert.ok(world.graphics.view.fov > fov + 8, `the view opens: ${world.graphics.view.fov}`);
+  up('ShiftLeft');
+  down('Space');
+  down('KeyA');
+  run(1);
+  assert.ok(body.position.y < 1e-3 && player.avatar.mount.slide > 0.4 && player.avatar.mount.slip > 0.8, `it slides: ${player.avatar.mount.slide}`);
+  for (const key of ['Space', 'KeyA']) up(key);
+  run(1);
+  // The front comes up, and the head that is sent goes back by as much as others need to see it.
+  near(Math.hypot(player.drive.head.position.x - body.position.x, player.drive.head.position.z - body.position.z), 0, 1e-3, 'the head over the feet');
+  down('Space');
+  run(1.2);
+  near(player.avatar.mount.rear, (42 * Math.PI) / 180, 0.03, 'the front up');
+  near(Math.hypot(player.drive.head.position.x - body.position.x, player.drive.head.position.z - body.position.z), rearedEye(world.mounts.design, player.avatar.mount.rear)[1], 0.01, 'the head behind the feet');
+  for (const key of ['Space', 'KeyW']) up(key);
+  run(1);
+  assert.equal(player.avatar.mount.rear, 0);
+  up('KeyF');
+  down('KeyF');
+  run(2);
+  assert.deepEqual([world.mounts.riding, world.told, player.avatar.mount], [false, undefined, undefined]);
+  near(world.graphics.view.fov, fov, 0.01, 'the view as it was');
+  assert.equal(body.velocity.length(), 0);
 });
 
 test('what is typed, what goes with ctrl, and what was down when the page lost the focus move nobody', async () => {
@@ -341,7 +407,7 @@ test('what is typed, what goes with ctrl, and what was down when the page lost t
   assert.equal(asked, 2);
 });
 
-test('the touch button is Space, and twice within 0.4 s it starts or stops flying', async () => {
+test('the touch button is Space, and twice within 0.4 s it gets on or off a mount', async () => {
   const { controls, body, jump, finger, run } = await page();
   const tap = (after) => {
     finger('pointerdown', 7, 0, 0, jump);
@@ -361,7 +427,7 @@ test('the touch button is Space, and twice within 0.4 s it starts or stops flyin
   assert.equal(body.flying, true);
   finger('pointerdown', 7, 0, 0, jump);
   run(1);
-  assert.ok(body.position.y > 6 && controls.given.keys.has('Space'));
+  assert.ok(body.position.y > 4 && controls.given.keys.has('Space'));
   finger('pointerup', 7, 0, 0, jump);
   tap(0.1);
   tap(2);
@@ -394,13 +460,13 @@ test('one finger steers, another turns the view, and two beside the stick pinch'
   finger('pointerdown', 1, 100, 100);
   finger('pointermove', 1, 100, 85);
   run(1);
-  assert.ok(body.velocity.z < -1 && body.velocity.z > -8, `a stick pushed half way glides at ${body.velocity.z}`);
+  assert.ok(body.velocity.z < -0.3 && body.velocity.z > -2.9, `a stick pushed half way walks at ${body.velocity.z}`);
   finger('pointermove', 1, 100, 20);
   finger('pointerdown', 2, 500, 300);
   finger('pointermove', 2, 400, 300);
   run(1);
   near(body.yaw, 0.5, 1e-9, 'turned');
-  near(body.velocity.length(), 21.6, 0.01, 'at its edge');
+  near(body.velocity.length(), 6, 0.01, 'at its edge');
   finger('pointerdown', 3, 500, 300);
   finger('pointermove', 3, 450, 300);
   run(1 / 60);
@@ -415,7 +481,7 @@ test('whoever flies onto a closed block stands on it, and drops in and walks whe
   const roof = block(-4, -20, true);
   const one = await page([roof]);
   const { body, player, down, up, run } = one;
-  body.toggleFlying(true);
+  one.world.mounts.ride(true);
   body.reset(at(0, 9, -16));
   down('KeyC');
   run(2);
@@ -437,10 +503,11 @@ test('whoever flies onto a closed block stands on it, and drops in and walks whe
   stands(one, [0.75, 1.44, 3.8], 'inside');
 });
 
-test('whoever runs out of a block comes to the street\'s speed over a second and a half, and can stop within the lane', async () => {
+test('whoever comes out of a block back onto their mount comes to its speed over a while, and can stop within the lane', async () => {
   // Along +z, out of the block and across the lane. They start 6 m inside, so they run by the time they are at the wall.
   const out = async (after) => {
-    const { body, player, down, up, run } = await page([block(-4, -8)]);
+    const { world, body, player, down, up, run } = await page([block(-4, -8)], motorbike.ride);
+    world.mounts.ride(true);
     body.reset(at(0, 0, -6));
     player.face(Math.PI, 0);
     down('ShiftLeft');
@@ -455,17 +522,17 @@ test('whoever runs out of a block comes to the street\'s speed over a second and
   const { speeds } = await out(3);
   near(speeds[0], 6, 0.3, 'the speed at the wall');
   assert.ok(speeds.every((speed, tick) => tick === 0 || speed >= speeds[tick - 1] - 1e-9), 'it only grows');
-  assert.ok(speeds[60] < 19 && speeds[60] > 12, `after a second: ${speeds[60]}`);
-  near(speeds.at(-1), 21.6, 0.05, 'the full speed');
+  assert.ok(speeds[60] < 13 && speeds[60] > 8, `after a second: ${speeds[60]}`);
+  near(speeds.at(-1), 21.6, 0.1, 'the full speed');
   // Half a second to see where one is and let go of the key.
   const { stopped } = await out(0.5);
   assert.ok(stopped < LANE_M / 2 + 1, `they stop ${stopped} m on`);
-  // Whoever begins on the street has its speed from the start.
+  // On foot the street is no faster than a block.
   const { body, down, run } = await page();
   down('ShiftLeft');
   down('KeyW');
-  run(1);
-  near(-body.velocity.z, 21.6, 0.01, 'the speed of somebody who starts on the street');
+  run(3);
+  near(-body.velocity.z, 6, 0.01, 'the speed of somebody on foot');
 });
 
 test('when flying just under the roof, the camera stays inside with the visitor', async () => {
@@ -480,10 +547,10 @@ test('when flying just under the roof, the camera stays inside with the visitor'
 test('running, jumping, flying and the third person go on through the open sides of a block, and the picture is not cut', async () => {
   const box = block(-4, -20);
   const ways = {
-    'in, through and out': [[0, 0, -2], 0, 0, ['KeyW']],
-    'as fast as one runs': [[0, 0, 6], 0, 0, ['KeyW', 'ShiftLeft']],
-    backwards: [[0, 0, -2], Math.PI, 0, ['KeyS']],
-    'in a jump': [[-14, 0, -16], -Math.PI / 2, 0, ['KeyW', 'Space']],
+    'in, through and out': [[0, 0, -8], 0, 0, ['KeyW']],
+    'as fast as one runs': [[0, 0, -4], 0, 0, ['KeyW', 'ShiftLeft']],
+    backwards: [[0, 0, -8], Math.PI, 0, ['KeyS']],
+    'in a jump': [[-8, 0, -16], -Math.PI / 2, 0, ['KeyW', 'Space']],
     'in flight': [[0, 2, 6], 0, 0, ['KeyF', 'KeyW', 'ShiftLeft']],
     'through the top, head first': [[0, 12, -15], 0, -1.4, ['KeyF', 'KeyW']],
     'and out of it': [[0, 0, -15], 0, 1.4, ['KeyF', 'KeyW']],
@@ -491,11 +558,11 @@ test('running, jumping, flying and the third person go on through the open sides
   };
   for (const [name, [from, yaw, pitch, keys]] of Object.entries(ways)) {
     for (const [rate, furnished] of [[30, true], [60, true], [60, false], [144, true]]) {
-      const one = await page([box]);
+      const one = await page([box], DIVES);
       if (furnished) await one.furnish(box);
       const { body, player, view, world, down, run } = one;
       body.reset(at(...from));
-      if (from[1] > 0) body.toggleFlying(true);
+      if (from[1] > 0) world.mounts.ride(true);
       player.face(yaw, pitch);
       run(1, { rate });
       for (const code of keys) if (code !== 'KeyF' || !body.flying) down(code);
@@ -515,7 +582,9 @@ test('running, jumping, flying and the third person go on through the open sides
         assert.equal(one.shown(), true);
       } });
       assert.deepEqual([...within].length, 2, `${name}: they went through no wall`);
-      assert.equal(body.flying, keys.includes('KeyF'));
+      // A block has them get off, and on the street nobody flies but on a mount.
+      assert.equal(body.flying, keys.includes('KeyF') && !world.entities.blockAt(body.position), name);
+      assert.equal(world.mounts.riding, body.flying, name);
     }
   }
 });
@@ -761,7 +830,7 @@ test('entering away from the door keeps its arrival and the walls and roof hold 
   const one = await walled();
   const { world, body, down, up, run, inside } = one;
   // Four metres away from the doorway, on the same wall.
-  body.reset(at(-2, 0, -8));
+  body.reset(at(-2, 0, -10));
   down('KeyW');
   run(1);
   assert.equal(inside.entered, 1);
@@ -894,24 +963,21 @@ test('a ready enclosed block admits a flyer at street level, including on a retu
   run(0.1);
   up('KeyF');
   down('KeyW');
-  run(0.6);
+  run(0.8);
   near(body.position.z, -11.7, MM);
   assert.equal(world.interiors.entering, undefined);
   assert.equal(inside.entered, 0);
   assert.ok(body.flying);
   down('KeyC');
-  run(0.5);
+  run(1);
   up('KeyC');
   up('KeyW');
   assert.equal(inside.entered, 1);
   assert.equal(body.flying, false);
 
   assert.ok(world.interiors.leave());
-  run(0.2);
-  down('KeyF');
-  run(0.1);
-  up('KeyF');
-  assert.ok(body.flying);
+  run(0.3);
+  assert.deepEqual([world.mounts.riding, body.flying], [true, true], 'back on their mount');
   down('KeyS');
   run(0.2);
   assert.equal(inside.entered, 2);
@@ -922,7 +988,7 @@ test('the automatic step stays level in flight even when looking up', async () =
   const box = { ...block(-4, -20, true), loading: true };
   const { body, player, down, up, run, furnish, world } = await page([box]);
   body.reset(at(0, 0, -11.05));
-  body.toggleFlying(true);
+  world.mounts.ride(true);
   player.face(0, Math.PI / 4);
   down('KeyW');
   down('KeyC');
@@ -936,7 +1002,7 @@ test('the automatic step stays level in flight even when looking up', async () =
   box.closed = false;
   run(1);
   assert.equal(inside.entered, 1);
-  assert.ok(body.flying);
+  assert.deepEqual([world.mounts.riding, body.flying], [false, false], 'off at the door');
   near(body.pitch, Math.PI / 4, MM);
 });
 

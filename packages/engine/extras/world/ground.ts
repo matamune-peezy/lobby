@@ -42,6 +42,13 @@ const CURB = BLOCK_MARGIN_M - PAVEMENT;
 const KNOWN = 17;
 const HALF = (KNOWN - 1) / 2;
 
+/**
+ * In how many tiles along each side the sheet is drawn. In one piece it is cut off right before the eye, from corners
+ * kilometres away, and how deep it lies then comes out wrong by a hand's breadth or more from some places: enough to
+ * hide feet, wheels and what lies on the ground.
+ */
+const GROUND_TILES = 48;
+
 /** The ground, and what keeps its curbs to the margins of the districts around the camera. */
 export interface Ground {
   mesh: THREE.Mesh;
@@ -194,7 +201,7 @@ export function createGround(sky: THREE.Texture): Ground {
   };
   let mirrors = true;
   const glass: { clear?: THREE.NodeMaterial; solid?: THREE.NodeMaterial } = { clear: make(true) };
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), glass.clear);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, GROUND_TILES, GROUND_TILES), glass.clear);
   mesh.rotation.x = -Math.PI / 2;
   mesh.frustumCulled = false;
   // Before everything else that is seen through, the lowest of the panels (../panels/PanelMesh) among it. When it is

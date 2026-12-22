@@ -3,14 +3,14 @@
 import * as THREE from 'three';
 import { BODIES, JOINTS, measure, type Body } from './AvatarSkeleton';
 import { drawLook, lookBytes, readLook } from './AvatarLook';
-import { MeshWriter } from './AvatarWriter';
+import { MATTE, MeshWriter } from './AvatarWriter';
 
 export const TRIANGLES = 5000;
 export const MAX_SIDES = 32;
 export const MAX_BANDS = 16;
 export const DESIGN_BYTES = 900; // 1,200 base64 characters, leaving room in About for the device record.
-const shapes = ['box', 'gem', 'triangle', 'tube', 'oval'];
-const sizes = [6, 6, 9, 9, 8];
+export const shapes = ['box', 'gem', 'triangle', 'tube', 'oval'];
+export const sizes = [6, 6, 9, 9, 8];
 const plans = BODIES.map(body => measure(body).joints);
 const names: readonly string[] = JOINTS;
 type Point = [number, number, number];
@@ -33,13 +33,13 @@ function resolution(shape: string, at: number): boolean {
 // Closed ellipsoid with shared poles. Its normal follows the gradient of the
 // ellipsoid, so varying the number of sides only changes the silhouette.
 function oval(writer: MeshWriter, dye: number, joint: number, center: THREE.Vector3, radius: THREE.Vector3,
-  sides: number, bands: number): void {
+  sides: number, bands: number, surface: number): void {
   const direction = new THREE.Vector3(), position = new THREE.Vector3(), normal = new THREE.Vector3();
   const add = (x: number, y: number, z: number) => {
     direction.set(x, y, z);
     position.copy(direction).multiply(radius).add(center);
     normal.copy(direction).divide(radius).normalize();
-    return writer.add(position, normal, dye, joint);
+    return writer.add(position, normal, dye, joint, 1, surface);
   };
   const bottom = add(0, -1, 0), top = add(0, 1, 0);
   let previous = bottom;
@@ -62,6 +62,77 @@ function oval(writer: MeshWriter, dye: number, joint: number, center: THREE.Vect
     }
     previous = first;
   }
+}
+
+/** Checks the numbers of one part and packs them. A mount's parts take the same ones (./MountDesign). */
+export function packShape(bytes: number[], shape: string, args: number[], fail: (why: string) => never, unit = 5): void {
+  for (const [i, arg] of args.entries()) {
+    if (resolution(shape, i)) {
+      const bands = shape === 'oval' && i === 7;
+      const min = bands ? 2 : 3, max = bands ? MAX_BANDS : MAX_SIDES;
+      if (!Number.isInteger(arg) || arg < min || arg > max) fail(`use ${min} to ${max} ${bands ? 'bands' : 'sides'}.`);
+      bytes.push(arg);
+    } else {
+      if (!Number.isInteger(arg) || Math.abs(arg) > 127 * unit || arg % unit) fail(`use multiples of ${unit} mm from −${127 * unit} to ${127 * unit}.`);
+      bytes.push((arg / unit) & 255);
+    }
+  }
+}
+
+/** Draws one part whose numbers `packShape` has taken, from `origin`, the rest place of its joint. */
+export function drawShape(writer: MeshWriter, joint: number, origin: THREE.Vector3, dye: number, shape: string,
+  args: number[], fail: (why: string) => never, surface = MATTE): void {
+  const point = (i: number) => new THREE.Vector3().fromArray(args, i).multiplyScalar(0.001).add(origin);
+  const patch = (...points: THREE.Vector3[]) => writer.patch(dye, joint, points.map(p => p.toArray() as Point), 1, surface);
+  const center = point(0);
+  if (shape === 'triangle') {
+    const b = point(3), c = point(6);
+    if (new THREE.Triangle(center, b, c).getArea() < 1e-8) fail('triangle has no area.');
+    patch(center, b, c);
+  } else if (shape === 'tube') {
+    const axis = point(3).sub(center);
+    const [r, end, n] = args.slice(6);
+    if (!axis.lengthSq() || r <= 0 || end < 0) fail('use distinct ends, a positive start radius and a nonnegative end radius.');
+    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.clone().normalize());
+    const ring = (radius: number, at: THREE.Vector3) => Array.from({ length: n }, (_, i) => {
+      const a = 2 * Math.PI * i / n;
+      return new THREE.Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(radius / 1000).applyQuaternion(turn).add(at);
+    });
+    const a = ring(r, center), b = ring(end, point(3));
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      if (end) patch(a[i], a[j], b[j], b[i]);
+      else patch(a[i], a[j], b[i]);
+      if (i > 1) {
+        patch(a[0], a[i], a[i - 1]);
+        if (end) patch(b[0], b[i - 1], b[i]);
+      }
+    }
+  } else {
+    const size = new THREE.Vector3().fromArray(args, 3).multiplyScalar(0.0005);
+    if (Math.min(size.x, size.y, size.z) <= 0) fail('all three dimensions must be positive.');
+    if (shape === 'oval') {
+      oval(writer, dye, joint, center, size, args[6], args[7], surface);
+    } else {
+      const p = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).multiply(size).add(center);
+      const corners = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
+      for (const [x, z] of corners) {
+        if (shape === 'gem') {
+          patch(p(x, 0, 0), p(0, 1, 0), p(0, 0, z));
+          patch(p(x, 0, 0), p(0, 0, z), p(0, -1, 0));
+        } else {
+          patch(p(x, -1, z), p(z, -1, -x), p(z, 1, -x), p(x, 1, z));
+        }
+      }
+      if (shape === 'box') for (const y of [-1, 1]) patch(...corners.map(([x, z]) => p(x, y, z)));
+    }
+  }
+}
+
+/** Reads the numbers of a part of `shape` back from the bytes `packShape` made of them. */
+function readShape(bytes: Uint8Array, at: number, shape: string): number[] {
+  return Array.from(bytes.subarray(at, at + sizes[shapes.indexOf(shape)]), (b, j) =>
+    resolution(shape, j) ? b : (b > 127 ? b - 256 : b) * 5);
 }
 
 /** V1 is the original humanoid. V2 prefixes the same parts with a body ID and
@@ -99,63 +170,9 @@ export function compileAvatar(source: unknown): Design {
     if (args.length !== sizes[kind]) fail(`the ${shape} shape takes ${sizes[kind]} numbers.`);
     const dye = parseInt(color.slice(1), 16);
     bytes.push(joint, kind, dye >> 16, (dye >> 8) & 255, dye & 255);
-    for (const [i, arg] of args.entries()) {
-      if (resolution(shape, i)) {
-        const bands = shape === 'oval' && i === 7;
-        const min = bands ? 2 : 3, max = bands ? MAX_BANDS : MAX_SIDES;
-        if (!Number.isInteger(arg) || arg < min || arg > max) fail(`use ${min} to ${max} ${bands ? 'bands' : 'sides'}.`);
-        bytes.push(arg);
-      } else {
-        if (!Number.isInteger(arg) || Math.abs(arg) > 635 || arg % 5) fail('use multiples of 5 mm from −635 to 635.');
-        bytes.push((arg / 5) & 255);
-      }
-    }
+    packShape(bytes, shape, args, fail);
     if (bytes.length > DESIGN_BYTES) fail(`over ${DESIGN_BYTES} packed bytes. Use fewer parts.`);
-    const point = (i: number) => new THREE.Vector3().fromArray(args, i).multiplyScalar(0.001).add(joints[joint]);
-    const patch = (...points: THREE.Vector3[]) => writer.patch(dye, joint, points.map(p => p.toArray() as Point));
-    const center = point(0);
-    if (shape === 'triangle') {
-      const b = point(3), c = point(6);
-      if (new THREE.Triangle(center, b, c).getArea() < 1e-8) fail('triangle has no area.');
-      patch(center, b, c);
-    } else if (shape === 'tube') {
-      const axis = point(3).sub(center);
-      const [r, end, n] = args.slice(6);
-      if (!axis.lengthSq() || r <= 0 || end < 0) fail('use distinct ends, a positive start radius and a nonnegative end radius.');
-      const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.clone().normalize());
-      const ring = (radius: number, at: THREE.Vector3) => Array.from({ length: n }, (_, i) => {
-        const a = 2 * Math.PI * i / n;
-        return new THREE.Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(radius / 1000).applyQuaternion(turn).add(at);
-      });
-      const a = ring(r, center), b = ring(end, point(3));
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        if (end) patch(a[i], a[j], b[j], b[i]);
-        else patch(a[i], a[j], b[i]);
-        if (i > 1) {
-          patch(a[0], a[i], a[i - 1]);
-          if (end) patch(b[0], b[i - 1], b[i]);
-        }
-      }
-    } else {
-      const size = new THREE.Vector3().fromArray(args, 3).multiplyScalar(0.0005);
-      if (Math.min(size.x, size.y, size.z) <= 0) fail('all three dimensions must be positive.');
-      if (shape === 'oval') {
-        oval(writer, dye, joint, center, size, args[6], args[7]);
-      } else {
-        const p = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).multiply(size).add(center);
-        const corners = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
-        for (const [x, z] of corners) {
-          if (shape === 'gem') {
-            patch(p(x, 0, 0), p(0, 1, 0), p(0, 0, z));
-            patch(p(x, 0, 0), p(0, 0, z), p(0, -1, 0));
-          } else {
-            patch(p(x, -1, z), p(z, -1, -x), p(z, 1, -x), p(x, 1, z));
-          }
-        }
-        if (shape === 'box') for (const y of [-1, 1]) patch(...corners.map(([x, z]) => p(x, y, z)));
-      }
-    }
+    drawShape(writer, joint, joints[joint], dye, shape, args, fail);
     // Stop expanding a peer's drawing as soon as it crosses the limit.
     if (writer.triangles > TRIANGLES) fail(`${writer.triangles} / ${TRIANGLES} triangles. Remove parts or reduce sides or bands.`);
   }
@@ -190,8 +207,7 @@ export function unpackAvatar(code: unknown): Design | undefined {
       if (!joint || !shapes[kind] || i + 3 + sizes[kind] > bytes.length) return;
       const color = '#' + Array.from(bytes.subarray(i, i + 3), b => b.toString(16).padStart(2, '0')).join('');
       i += 3;
-      const args = Array.from(bytes.subarray(i, i + sizes[kind]), (b, j) =>
-        resolution(shapes[kind], j) ? b : (b > 127 ? b - 256 : b) * 5);
+      const args = readShape(bytes, i, shapes[kind]);
       parts.push([joint, color, shapes[kind], ...args]);
       i += sizes[kind];
     }

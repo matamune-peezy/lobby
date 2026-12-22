@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { identityTint } from '../world/tint';
-import type { Animation, Motion } from './AvatarAnimations';
+import { animations, type Animation, type Motion } from './AvatarAnimations';
 import { Footwork, cadence, groundPose, jumpPose } from './AvatarGait';
 import { quadrupedPose } from './AvatarMotion';
 import { CYCLE, sampleRows } from './AvatarBake';
@@ -17,8 +17,9 @@ import { FloatMotion } from './AvatarFloat';
 import { reach, setWorldQuaternion } from './AvatarIK';
 import { Locomotion } from './AvatarLocomotion';
 import { AURA_HEAD, materials } from './AvatarMaterial';
+import { rearOf, type Mount } from './Mount';
 import { Pose } from './AvatarPose';
-import { EYE_HEIGHT, JOINT, SIDES, createRig, measure, hand, lowerArm, upperArm, type Rig, type Side } from './AvatarSkeleton';
+import { EYE_HEIGHT, JOINT, SIDES, createRig, measure, foot, hand, lowerArm, lowerLeg, upperArm, upperLeg, type JointName, type Rig, type Side } from './AvatarSkeleton';
 
 /** Where a tracked thing is, in the world. */
 export interface Tracked {
@@ -47,6 +48,7 @@ export const crowdDraws = useGhost && new URLSearchParams(location.search).get('
 const SHADOW_HEIGHT = 8;
 const SKIN_BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 2.5);
 const ARM = { 1: new THREE.Vector3(1, 0, 0), [-1]: new THREE.Vector3(-1, 0, 0) } as Record<Side, THREE.Vector3>;
+const LEG = new THREE.Vector3(0, -1, 0);
 /** Turns a hand from the T-pose, where its fingers point sideways, to pointing where a tracked hand points (−Z). */
 const GRIP = {
   1: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2),
@@ -58,6 +60,9 @@ const UNIT = new THREE.Vector3(1, 1, 1);
 const whole = new Pose();
 const moving = new Pose();
 const jumping = new Pose();
+const seated = new Pose();
+const upright = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
 const euler = new THREE.Euler();
 const step = new THREE.Vector3();
 const headStep = new THREE.Vector3();
@@ -66,6 +71,8 @@ const rightwards = new THREE.Vector3();
 const pole = new THREE.Vector3();
 const quaternion = new THREE.Quaternion();
 const relative = new THREE.Quaternion();
+const grasp = new THREE.Quaternion();
+const limb = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
 
 const smoothstep = (x: number, from: number, to: number) => THREE.MathUtils.smoothstep(x, from, to);
 
@@ -125,6 +132,14 @@ export class Avatar {
   private readonly firstStep: number;
   private phase = 0;
   private started = false;
+  /** What the person rides, and how far they are up on it, from 0 to 1: they step up and down over a moment. */
+  mount?: Mount;
+  private up = 0;
+  /** Where their place on it is from their feet, and which way that is turned, in the world. */
+  private readonly saddle = new THREE.Vector3();
+  private readonly tilt = new THREE.Quaternion();
+  /** The pose they stepped up or down from, while they do. */
+  private from?: Pose;
   private layer: { animation: Animation; since: number; weight: number; until: number } | null = null;
 
   /** Identity determines the colours. The animation seed can vary between sessions. */
@@ -269,15 +284,27 @@ export class Avatar {
     this.showOwn();
   }
 
+  /** Puts the person on `mount`, or on their feet. */
+  ride(mount?: Mount): void {
+    if (this.mount === mount) return;
+    if (this.rig) (this.from = new Pose()).read(this.rig);
+    if (this.mount && mount) this.up = 0;
+    this.mount?.dispose();
+    this.mount = mount;
+    this.float?.reset();
+    this.steps?.reset();
+    this.distant = this.baked = this.aside = false;
+  }
+
   /** Use hysteresis so the drawing stays put around the switch. */
   detail(distance: number): void {
-    this.distant = !!this.drawing && distance > (this.distant ? 18 : 22);
+    this.distant = !!this.drawing && !this.mount && distance > (this.distant ? 18 : 22);
     if (this.skin) this.skin.visible = !this.distant;
   }
 
   /** Keep a little overlap at the boundary to avoid rebuilding a rig every frame. */
   batch(distance: number, live: boolean): void {
-    this.baked = !this.sprite && !live && distance > (this.baked ? 4.5 : 5);
+    this.baked = !this.sprite && !this.mount && !live && distance > (this.baked ? 4.5 : 5);
     if (this.remote && (this.baked || this.sprite)) this.releaseRig();
   }
 
@@ -289,7 +316,8 @@ export class Avatar {
   /** A sprite or an offscreen drawing only needs its position. Keep elapsed time for
    * gestures and short interruptions, without integrating a long absence on return. */
   carry(position: THREE.Vector3, delta: number): void {
-    this.object.position.copy(position);
+    this.object.position.copy(position).addScaledVector(this.saddle, this.up);
+    this.mount?.object.position.copy(position);
     this.skipped += delta;
     if (this.skipped > 0.25) {
       if (this.remote && this.drawing) this.releaseRig();
@@ -357,15 +385,19 @@ export class Avatar {
     // on their own, by their clock.
     if (this.started && this.skipped + delta < this.rate) {
       this.skipped += delta;
-      this.object.position.copy(input.position);
+      this.object.position.copy(input.position).addScaledVector(this.saddle, this.up);
+      this.mount?.object.position.copy(input.position);
       if (this.ghost) this.ghost.data.clock = this.time + this.skipped + this.seed % 100;
       return;
     }
     delta += this.skipped;
     this.skipped = 0;
-    const { locomotion } = this;
+    const { locomotion, mount } = this;
+    if (mount) street = false;
     const headYaw = euler.setFromQuaternion(input.head.rotation, 'YXZ').y;
-    const above = Math.max(0, input.position.y);
+    const aloft = Math.max(0, input.position.y);
+    // On a mount they are on their feet or in the saddle, however high it goes.
+    const above = mount ? 0 : aloft;
     const body = this.drawing?.body ?? 'humanoid';
     if (!this.started) {
       this.phase = body === 'humanoid' ? this.firstStep : 0;
@@ -409,13 +441,26 @@ export class Avatar {
     locomotion.advance(delta, street, above, rise);
     if (!wasJumping && locomotion.jump) this.lead = Math.cos(this.phase * 2 * Math.PI) >= 0 ? 1 : -1;
     const { airborne } = locomotion;
-    const floating = this.drawing?.legless ? 1 : locomotion.floating;
+    const floating = mount ? 0 : this.drawing?.legless ? 1 : locomotion.floating;
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
     const forward = this.velocity.dot(forwards);
     const strafe = this.velocity.dot(rightwards);
     const height = input.head.position.y - input.position.y;
-    this.object.position.copy(input.position);
-    this.object.rotation.y = this.yaw;
+    const turning = turn / Math.max(delta, 0.001);
+    this.up = THREE.MathUtils.damp(this.up, mount ? 1 : 0, 11, delta);
+    if (Math.abs(Number(!!mount) - this.up) < 0.002) this.up = Number(!!mount);
+    upright.setFromAxisAngle(UP, this.yaw);
+    if (mount) {
+      step.subVectors(input.head.position, input.position);
+      mount.rear = rearOf(mount.design, step.x * Math.sin(headYaw) + step.z * Math.cos(headYaw));
+      mount.advance(delta, forward, strafe, turning, this.velocity);
+      mount.place(input.position, this.yaw, this.up);
+      mount.seat(upright, this.saddle, this.tilt);
+      // The ghost's particles are drawn smaller, towards its head: it sits as low as they do.
+      if (this.ghost) this.saddle.y -= (1 - GHOST_SCALE) * mount.eye;
+    } else this.tilt.copy(upright);
+    this.object.position.copy(input.position).addScaledVector(this.saddle, this.up);
+    this.object.quaternion.slerpQuaternions(upright, this.tilt, this.up);
     // The skin is scaled after posing. Measure a step in the same unscaled
     // space as the rig, but keep actual speeds for flight and gesture layers.
     const scale = this.drawing?.scale ?? UNIT;
@@ -423,7 +468,6 @@ export class Avatar {
     const along = scaled ? forward / scale.z : forward;
     const across = scaled ? strafe / scale.x : strafe;
     const pace = scaled ? Math.hypot(along, across) : speed;
-    const turning = turn / Math.max(delta, 0.001);
     if (body !== 'humanoid') {
       this.phase += ((forward < -0.35 * speed ? -1 : 1) * speed * delta) / THREE.MathUtils.lerp(1.5, 3.3, smoothstep(speed, 2.6, 4.6));
     } else if (floating < 1) {
@@ -445,8 +489,8 @@ export class Avatar {
     const rig = this.rig!;
     const { bones, measure } = rig;
     if (rig.root !== this.object) {
-      rig.root.position.copy(input.position);
-      rig.root.rotation.y = this.yaw;
+      rig.root.position.copy(this.object.position);
+      rig.root.quaternion.copy(this.object.quaternion);
     }
     const motion: Motion = { time: this.time, phase: this.phase, speed, forward, strafe, seed: this.seed };
     if (body !== 'humanoid') {
@@ -457,9 +501,17 @@ export class Avatar {
       // Duck the head instead of solving human knees on four paws.
       const duck = smoothstep(EYE_HEIGHT - height, 0.05, 0.7);
       whole.add('neck', -0.45 * duck);
+    } else if (mount) {
+      animations.idle(whole.reset(), motion);
+      whole.layer(mount.pose(seated.reset()), 1);
     } else {
       const ground = scaled ? { ...motion, speed: pace, forward: along, strafe: across } : motion;
       this.humanoidPose(motion, ground, input, floating, airborne, above, height, delta, turning);
+    }
+    if (this.from) {
+      const left = mount ? 1 - this.up : this.up;
+      if (left > 0) whole.blend(this.from, left);
+      else this.from = undefined;
     }
     if (this.layer) {
       const layer = this.layer;
@@ -489,11 +541,12 @@ export class Avatar {
       this.aura.scale.y = step.length() / AURA_HEAD;
       this.aura.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, step.normalize());
       // The shadow stays on the ground.
-      this.contact.position.set(bones.hips.position.x, 0.009 - above, bones.hips.position.z);
-      this.contact.userData.strength = (1 - Math.min(1, above / SHADOW_HEIGHT)) ** 2;
+      this.contact.position.set(bones.hips.position.x, 0.009 - aloft - this.saddle.y * this.up, bones.hips.position.z);
+      this.contact.userData.strength = (1 - Math.min(1, aloft / SHADOW_HEIGHT)) ** 2;
     }
 
     // A tracked hand is reached for, with the elbow kept low, behind and out to the side.
+    if (mount && body === 'humanoid') this.holdOn(mount, input);
     for (const side of SIDES) {
       const tracked = side > 0 ? input.right : input.left;
       if (!tracked) continue;
@@ -506,10 +559,7 @@ export class Avatar {
       // The rig solves before the drawing is scaled. Undo that scale about
       // the feet in body space so a reachable wrist still lands on target.
       step.copy(tracked.position);
-      if (this.skin && !this.skin.scale.equals(UNIT)) {
-        step.sub(input.position).applyQuaternion(quaternion.copy(this.object.quaternion).invert())
-          .divide(this.skin.scale).applyQuaternion(this.object.quaternion).add(input.position);
-      }
+      this.unscale(step, input.position);
       reach(bones[upperArm(side)], bones[lowerArm(side)], ARM[side], step, pole, measure.arm.upper, measure.arm.lower);
       setWorldQuaternion(bones[hand(side)], quaternion.copy(tracked.rotation).multiply(GRIP[side]));
     }
@@ -519,6 +569,42 @@ export class Avatar {
       rig.root.updateMatrixWorld(true);
     }
     this.ghost?.update(rig, this.time + this.seed % 100, delta, this.velocity);
+  }
+
+  /** Undoes the scale of a drawn skin about the feet, so that a wrist or an ankle at `point` is drawn there. */
+  private unscale(point: THREE.Vector3, feet: THREE.Vector3): void {
+    if (!this.skin || this.skin.scale.equals(UNIT)) return;
+    point.sub(feet).applyQuaternion(quaternion.copy(this.object.quaternion).invert())
+      .divide(this.skin.scale).applyQuaternion(this.object.quaternion).add(feet);
+  }
+
+  /** Has the hands and the feet of a rider go to the grips and the pegs of their mount. A hand that is tracked is its own. */
+  private holdOn(mount: Mount, input: Drive): void {
+    const { bones, measure } = this.rig!;
+    bones.head.getWorldPosition(headStep);
+    // The particles of a ghost are drawn smaller, towards its head, and the skin about its own origin, the seat's.
+    const drawn = (point: THREE.Vector3) => {
+      if (this.ghost) point.sub(headStep).divideScalar(GHOST_SCALE).add(headStep);
+      else this.unscale(point, this.object.position);
+    };
+    const hold = (joints: [JointName, JointName, JointName], along: THREE.Vector3, upper: number, lower: number, turn: THREE.Quaternion) => {
+      const were = joints.map((joint, i) => limb[i].copy(bones[joint].quaternion));
+      drawn(step);
+      reach(bones[joints[0]], bones[joints[1]], along, step, pole, upper, lower);
+      setWorldQuaternion(bones[joints[2]], turn);
+      // They let go of it, or take hold, as they get off and on.
+      if (this.up < 1) joints.forEach((joint, i) => bones[joint].quaternion.slerp(were[i], 1 - this.up));
+    };
+    for (const side of SIDES) {
+      if (!(side > 0 ? input.right : input.left) && mount.grip(side, step, grasp)) {
+        pole.set(0, -0.6, 0).addScaledVector(rightwards, 0.75 * side).addScaledVector(forwards, -0.2);
+        hold([upperArm(side), lowerArm(side), hand(side)], ARM[side], measure.arm.upper, measure.arm.lower, grasp.multiply(GRIP[side]));
+      }
+      if (mount.peg(side, step)) {
+        mount.knee(side, pole).applyQuaternion(this.object.quaternion);
+        hold([upperLeg(side), lowerLeg(side), foot(side)], LEG, measure.leg.upper, measure.leg.lower, grasp.copy(this.object.quaternion).slerp(upright, mount.still));
+      }
+    }
   }
 
   private humanoidPose(motion: Motion, ground: Motion, input: Drive, floating: number, airborne: number, above: number,
@@ -580,6 +666,7 @@ export class Avatar {
 
   dispose(): void {
     Avatar.all.delete(this);
+    this.mount?.dispose();
     this.releaseRig();
     if (this.drawing) releaseDesign(this.drawing);
     this.drawing = undefined;

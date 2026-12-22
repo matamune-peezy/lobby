@@ -22,6 +22,7 @@ import { ClientEntry } from './systems/ClientEntry';
 import { ClientHud } from './systems/ClientHud';
 import { ClientInteriors } from './systems/ClientInteriors';
 import { Network } from './systems/Network';
+import { ClientMounts } from './systems/ClientMounts';
 import { ClientOutsides } from './systems/ClientOutsides';
 import { ClientOwnBlock } from './systems/ClientOwnBlock';
 import { ClientPanels } from './systems/ClientPanels';
@@ -81,6 +82,8 @@ import { ClientVoice } from './systems/ClientVoice';
  *   * `recovery` only listens, for the renderer losing its device, and has no work in a tick;
  *   * `account`, `follows` and `chat` are after `entities` and `voice`, whom they ask who a peer is and who is muted,
  *     and `follows` after `account`, which it hears from and which hands it the records of the relays;
+ *   * `mounts` is after `entities`, whose person asks it what they ride, and takes them off it at a block's door
+ *     once they have moved;
  *   * `crowd` writes the ghosts on the street when the stage has gathered everybody for the picture, which
  *     `interiors` has it do in its `postLateUpdate`, so its place among the others is of no matter but for its spares;
  *     `crowdBench`, which only a page opened with `?crowd=` has do anything, makes up people for it to draw and
@@ -117,6 +120,7 @@ export function createClientWorld(): World {
   world.register('crowdBench', ClientCrowdBench);
   world.register('account', ClientAccount);
   world.register('avatars', ClientAvatars);
+  world.register('mounts', ClientMounts);
   world.register('follows', ClientFollows);
   world.register('chat', ClientChat);
   world.register('auras', ClientAuras);

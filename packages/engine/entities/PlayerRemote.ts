@@ -13,10 +13,16 @@ import { Entity } from './Entity';
 import type { World } from '../World';
 import { Nametag } from '../nodes/Nametag';
 import { Root } from '../nodes/Root';
-import { PoseInterpolation } from '../extras/avatar/PoseInterpolation';
+import { PoseInterpolation, bend } from '../extras/avatar/PoseInterpolation';
 
 /** How far over their eyes somebody's name is, in metres. */
 const NAME_ABOVE = 0.42;
+
+/**
+ * Whether somebody goes too fast to be on foot, and so glides: they ride something this page was not told of, as
+ * everybody does whose page is from before there were mounts.
+ */
+export const glides = (x: number, z: number): boolean => Math.hypot(x, z) > 7.5;
 
 const scratchPosition = new THREE.Vector3();
 const scratchRotation = new THREE.Quaternion();
@@ -73,9 +79,15 @@ export class PlayerRemote extends Entity {
   lateUpdate(delta: number): void {
     const drawn = this.#interpolation.sample(this.world.time);
     if (!drawn) return;
-    const { from, to, alpha } = drawn;
+    const { from, to, alpha, seconds } = drawn;
     this.#position.fromArray(from, 0).lerp(scratchPosition.fromArray(to, 0), alpha);
     between(this.#head, from, to, 6, alpha);
+    // Whoever rides goes round a bend, where their poses are metres apart.
+    const bent = this.avatar.mount && alpha > 0 && alpha < 1 ? bend(new THREE.Vector3(), from, to, alpha, seconds) : undefined;
+    if (bent) {
+      this.#position.add(bent);
+      this.#head.position.add(bent);
+    }
     // A hand is used while the nearer pose tracks it, and moves between the two only if both do.
     const nearer = alpha < 0.5 ? from : to;
     const hand = (out: Tracked, at: number): Tracked | null => {
@@ -85,6 +97,7 @@ export class PlayerRemote extends Entity {
     };
     this.#drive.left = hand(this.#left, 13);
     this.#drive.right = hand(this.#right, 21);
+    if (bent) for (const one of [this.#drive.left, this.#drive.right]) one?.position.add(bent);
     this.#posed = true;
     this.root.position.copy(this.#position);
     if (this.#nametag) this.#nametag.position.y = this.#head.position.y - this.#position.y + NAME_ABOVE;
@@ -92,9 +105,10 @@ export class PlayerRemote extends Entity {
     if (this.avatar.design && !this.world.crowd.needsPose(this.avatar, this.#drive)) {
       this.avatar.carry(this.#position, delta);
     } else {
-      this.avatar.drive(this.#drive, delta, !this.world.entities.blockAt(this.#position));
+      this.avatar.drive(this.#drive, delta, glides(nearer[3], nearer[5]));
     }
     this.avatar.object.visible = !this.world.entities.doubled(this);
+    if (this.avatar.mount) this.avatar.mount.object.visible = this.avatar.object.visible && this.avatar.where === 'street';
   }
 
   /** The name over their head: what they said they are, checked (../systems/ClientAccount), or none for a guest. */
@@ -153,6 +167,7 @@ export class PlayerRemote extends Entity {
   destroy(): void {
     this.root.destroy();
     this.world.stage.remove(this.avatar.object);
+    if (this.avatar.mount) this.world.stage.remove(this.avatar.mount.object);
     this.avatar.dispose();
   }
 }

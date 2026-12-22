@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { Avatar, type Drive } from '../extras/avatar/Avatar';
 import { EYE_HEIGHT } from '../extras/avatar/AvatarSkeleton';
 import { Entity } from './Entity';
+import { glides } from './PlayerRemote';
 import type { World } from '../World';
 
 /** How long somebody is carried on by their velocity after they were last told of, in seconds. */
@@ -89,7 +90,7 @@ export class PlayerFar extends Entity {
     if (Math.hypot(this.#velocity.x, this.#velocity.z) > TURN_SPEED) {
       head.rotation.setFromAxisAngle(UP, Math.atan2(-this.#velocity.x, -this.#velocity.z));
     }
-    this.avatar.drive(this.#drive, delta, true);
+    this.avatar.drive(this.#drive, delta, glides(this.#velocity.x, this.#velocity.z));
     this.avatar.object.visible = !hidden;
   }
 

@@ -9,7 +9,7 @@ export class ClientAudio extends System {
   context?: AudioContext;
   master?: GainNode;
   voice?: GainNode;
-  #wanted = false;
+  readonly #wants = new Set<string>();
 
   override init(): void {
     if (typeof AudioContext === 'undefined') return;
@@ -28,16 +28,20 @@ export class ClientAudio extends System {
     }
   }
 
-  want(wanted: boolean): void {
-    if (wanted === this.#wanted) return;
-    this.#wanted = wanted;
+  /** Has it run for as long as anybody (`who`) wants it to. */
+  want(wanted: boolean, who = 'voice'): void {
+    const was = this.#wants.size > 0;
+    if (wanted) this.#wants.add(who);
+    else this.#wants.delete(who);
+    if (was === this.#wants.size > 0) return;
+    wanted = !was;
     // Whatever its state says: the change before this one may still be under way.
     void (wanted ? this.context?.resume() : this.context?.suspend())?.catch(() => {});
   }
 
   readonly unlock = (): void => {
     const ctx = this.context;
-    if (ctx && this.#wanted && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
+    if (ctx && this.#wants.size && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
   };
 
   override destroy(): void {

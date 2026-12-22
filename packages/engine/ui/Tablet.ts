@@ -1,5 +1,6 @@
 import type { World } from '../World';
 import { AvatarPanel } from './AvatarPanel';
+import { MountPanel } from './MountPanel';
 import { OwnBlockPanel } from './OwnBlockPanel';
 import { VoicePanel } from './VoicePanel';
 import { PeoplePanel } from './PeoplePanel';
@@ -22,14 +23,14 @@ export function save(key: string, value: string): void {
 
 const desktop = [
   ['Look', 'Click, then move the mouse'], ['Move', 'W A S D or arrows'], ['Run', 'Shift'],
-  ['Jump / rise', 'Space'], ['Fly', 'F'], ['Crouch / descend', 'C'],
+  ['Jump / rise', 'Space'], ['Ride (fly in a block)', 'F'], ['Crouch / descend', 'C'],
   ['Camera', 'V or scroll'], ['Wave outside / block action', 'E'], ['Open / close tablet', 'Tab'],
   ['Navigate tablet', '↑ ↓ and Enter'], ['Chat', 'Enter, then Enter to send'],
   ['Diagnostics', 'I'], ['Release mouse', 'Esc'], ['Leave a block', 'Home → Leave block'],
 ];
 const mobile = [
   ['Move', 'Left stick'], ['Run', 'Push farther'], ['Look', 'Drag'], ['Jump / rise', 'A'],
-  ['Fly', 'Double-tap A'], ['Camera', 'Pinch'], ['Crouch / descend', 'Hold ↓'],
+  ['Ride (fly in a block)', 'Double-tap A'], ['Camera', 'Pinch'], ['Crouch / descend', 'Hold ↓'],
   ['Leave a block', 'Home → Leave block'], ['Chat', 'Speech button, top right'],
 ];
 
@@ -42,6 +43,7 @@ export class Tablet {
   #resumeLock = false;
   #voice?: VoicePanel;
   #avatar?: AvatarPanel;
+  #mount?: MountPanel;
   #own?: OwnBlockPanel;
   #people?: PeoplePanel;
   #chat?: ChatBox;
@@ -172,6 +174,7 @@ export class Tablet {
       if (!this.world.account.me) get('new-name').focus({ preventScroll: true });
     });
     if (this.world.avatars) this.#avatar = new AvatarPanel(this.world);
+    if (this.world.mounts) this.#mount = new MountPanel(this.world);
     if (this.world.ownBlock?.possible) this.#own = new OwnBlockPanel(this.world, () => this.close(false));
     if (!this.world.voice) return;
     this.#voice = new VoicePanel(this.world, () => {
@@ -319,6 +322,7 @@ export class Tablet {
     this.#chat?.destroy();
     this.#own?.destroy();
     this.#avatar?.destroy();
+    this.#mount?.destroy();
     this.held.destroy();
   }
 }

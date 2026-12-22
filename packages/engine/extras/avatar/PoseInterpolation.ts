@@ -11,6 +11,8 @@
 //
 // Which moment that is, is the `Timeline`'s to say: one for each sender, for whatever comes from it.
 
+import type { Vector3 } from 'three';
+
 /** One pose and the sender's time for it, in seconds. */
 interface Sample {
   time: number;
@@ -106,10 +108,10 @@ export class PoseInterpolation {
 
   /**
    * The two poses around the moment to draw at `now` (this clock, in seconds) and how far from the
-   * first to the second that moment is, from 0 to 1. Nothing until the first pose has arrived. Between two
+   * first to the second that moment is, from 0 to 1, with the `seconds` between them. Nothing until the first pose has arrived. Between two
    * poses with a jump between them it is 0 until the second is reached.
    */
-  sample(now: number): { from: Float32Array; to: Float32Array; alpha: number } | null {
+  sample(now: number): { from: Float32Array; to: Float32Array; alpha: number; seconds: number } | null {
     if (this.samples.length === 0) return null;
     const moment = (this.moment = this.timeline.moment(now));
 
@@ -121,8 +123,20 @@ export class PoseInterpolation {
       if (sample.time >= moment) break;
     }
     const alpha = b.time > a.time ? Math.max(0, Math.min(1, (moment - a.time) / (b.time - a.time))) : 1;
-    return { from: a.pose, to: b.pose, alpha: alpha < 1 && jumps(a, b) ? 0 : alpha };
+    return { from: a.pose, to: b.pose, alpha: alpha < 1 && jumps(a, b) ? 0 : alpha, seconds: b.time - a.time };
   }
+}
+
+/**
+ * How far the way from one pose to the next leaves the straight line between them, `alpha` of the way on, by how fast the
+ * feet went in each (the three numbers after their place). At 15 m/s that is a curve in place of a corner every two
+ * metres. It leaves it by no more than a third of the line, whatever the two say.
+ */
+export function bend(out: Vector3, from: Float32Array, to: Float32Array, alpha: number, seconds: number): Vector3 {
+  const back = 1 - alpha, first = alpha * back * back, second = -alpha * alpha * back;
+  const along = alpha * alpha * (3 - 2 * alpha) - alpha;
+  const by = (i: number) => (to[i] - from[i]) * along + (from[i + 3] * first + to[i + 3] * second) * seconds;
+  return out.set(by(0), by(1), by(2)).clampLength(0, Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) / 3);
 }
 
 /** Whether somebody's feet, the first three numbers of a pose, came from one pose to the next by a jump. */

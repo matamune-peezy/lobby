@@ -21,23 +21,23 @@
 // them, so the picture is never cut: neither from one side to the other nor from the street's to the inside's.
 
 import * as THREE from 'three';
-import { Avatar, useGhost } from '../extras/avatar/Avatar';
+import { Avatar } from '../extras/avatar/Avatar';
 import type { Drive, Tracked } from '../extras/avatar/Avatar';
 import { createGreeting } from '../extras/avatar/AvatarGreeting';
 import { EYE_HEIGHT } from '../extras/avatar/AvatarSkeleton';
+import { rearedEye, riderEye } from '../extras/avatar/Mount';
+import { FASTEST } from '../extras/world/Riding';
 import { Entity } from './Entity';
 import { Root } from '../nodes/Root';
 import type { World } from '../World';
 import { ControlPriorities } from '../extras/world/ControlPriorities';
 import type { Start } from '../extras/world/parseStart';
-import { INSIDE, PlayerBody, streetSpeeds } from '../extras/world/PlayerBody';
-import type { Speeds } from '../extras/world/PlayerBody';
+import { INSIDE, PlayerBody } from '../extras/world/PlayerBody';
 import type { ControlBinding } from '../systems/ClientControls';
 import { Layers } from '../systems/ClientPhysics';
 
 const MAX_PITCH = 1.5;
-/** How much higher than on their feet somebody's head is on the street, and how much lower when they crouch. Only the humanoid hovers. */
-const HOVER_HEIGHT = useGhost ? 0 : 0.26;
+/** How much lower somebody's head is when they crouch. */
 const CROUCH_DEPTH = 0.48;
 
 /** How far behind the person the camera stands at first, and at most. Nearer than 1 m it is the first person. */
@@ -56,6 +56,11 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 /** Per second: how quickly it goes out again, and how quickly it turns after the look. */
 const CAMERA_OUT = 8;
 const CAMERA_TURN = 20;
+/** How much lower it is for each radian that the front of a mount is up, in metres. */
+const REAR_LOW = 1.1;
+/** At full speed on a mount the picture is this much wider, in degrees, and in a full turn it leans this far, in radians. */
+const RUSH_FOV = 14;
+const RUSH_LEAN = 0.05;
 /** How long before the person goes through an open wall the camera begins to come in, in seconds. */
 const DOOR_SECONDS = 0.4;
 
@@ -70,12 +75,8 @@ export class PlayerLocal extends Entity {
   /** The tablet sets a real wrist pose while it holds the view. */
   grip?: Tracked;
 
-  /** How long the person has been on the street, in seconds: 0 in a block. Whoever starts there goes at its full speed. */
-  #outside = Infinity;
-
   /** What steps the body in the world's fixed steps: by what the person asked for in the last `update`, at the speeds of where they were. */
   readonly #stepper = { fixedUpdate: (delta: number) => this.#step(delta) };
-  #speeds: Speeds = INSIDE;
   /** Whether a jump was asked for that no fixed step has taken yet, and whether this tick had a fixed step. */
   #jumped = false;
   #stepped = false;
@@ -108,6 +109,9 @@ export class PlayerLocal extends Entity {
   /** What else stands with the person: its origin is where they stand. */
   readonly root: Root;
 
+  /** Whether the person has asked their system for less motion. */
+  readonly #calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
   /** Whether the picture is that of the third person in this tick. */
   #third = false;
 
@@ -116,6 +120,10 @@ export class PlayerLocal extends Entity {
   #away = 0;
   /** How much higher than usual it is now. */
   #raised = 0;
+  /** How high the eye is over the feet, before a mount rears. */
+  #eyeHeight = EYE_HEIGHT;
+  /** How much of the rush of a fast ride is in the picture: it opens wide, and leans a little into the turns. */
+  #rush = 0;
 
   /**
    * The local pose, in the layout packages/network/client-web describes: where the rig stands, how it moves,
@@ -141,7 +149,7 @@ export class PlayerLocal extends Entity {
     super(world, 'local');
     const { controls, graphics, physics } = world;
     const { rig, camera: eye } = graphics;
-    eye.position.set(0, EYE_HEIGHT, 0);
+    eye.position.set(0, (this.#eyeHeight = EYE_HEIGHT), 0);
     this.root = new Root(world);
     if (start) rig.position.set(start.x, 0, start.z);
     this.body = new PlayerBody(physics, rig.position);
@@ -177,9 +185,8 @@ export class PlayerLocal extends Entity {
    * of a block: ../systems/ClientInteriors draws by it. What is returned is written over at the next call.
    */
   get pivot(): THREE.Vector3 {
-    const { rig, camera } = this.world.graphics;
-    const pivot = this.#pivot.copy(rig.position);
-    pivot.y += camera.position.y * CAMERA_HEIGHT;
+    const pivot = this.#pivot.copy(this.world.graphics.rig.position);
+    pivot.y += this.#eyeHeight * CAMERA_HEIGHT;
     return pivot;
   }
 
@@ -189,6 +196,7 @@ export class PlayerLocal extends Entity {
    */
   goTo(x: number, z: number, yaw: number): boolean {
     if (this.world.interiors.steering) return false;
+    this.world.mounts.ride(false);
     this.body.toggleFlying(false);
     this.body.reset(new THREE.Vector3(x, 0, z));
     this.face(yaw, 0);
@@ -207,32 +215,40 @@ export class PlayerLocal extends Entity {
    * unless somebody else holds them and moves it.
    */
   update(delta: number): void {
-    const { controls, entities, graphics, interiors } = this.world;
+    const { controls, entities, graphics, interiors, mounts } = this.world;
     const { rig, camera: eye } = graphics;
     const { body } = this;
     const { input } = controls;
-    const street = !entities.blockAt(body.position);
-    this.#outside = street ? this.#outside + delta : 0;
-    this.#speeds = street ? streetSpeeds(this.#outside) : INSIDE;
+    const inside = !!entities.blockAt(body.position);
+    const mount = mounts.riding ? mounts.design : undefined;
     const free = this.#control.active;
     const entering = this.#entering();
     if (!entering) this.face(body.yaw - controls.lookX, body.pitch - controls.lookY);
+    const { riding } = body;
+    riding?.press(free ? controls.given.keys : []);
     if (!entering && this.#moves() && input.lift > 0 && !this.#stepped) this.#jumped = true;
     this.#stepped = false;
     if (free && !entering) {
       if (controls.viewPressed) this.distance = this.distance < 1 ? CAMERA_DISTANCE : 0;
       this.distance = THREE.MathUtils.clamp(this.distance + controls.zoom, 0, MAX_DISTANCE);
       this.#showView();
-      if (!interiors.flies) body.toggleFlying(false);
+      // On the street it takes a mount to fly. Whoever flies out of a block goes on on theirs.
+      if (!inside) {
+        if (controls.flightPressed) mounts.toggle();
+        else if (!mounts.riding && body.flying) mounts.ride(true);
+      } else if (!interiors.flies) body.toggleFlying(false);
       else if (controls.flightPressed) body.toggleFlying();
-      rig.rotation.y = body.yaw;
+      rig.rotation.y = riding ? riding.heading : body.yaw;
     }
     controls.lookX = controls.lookY = controls.zoom = 0;
     controls.viewPressed = controls.flightPressed = false;
     // The eye is part of the pose that is sent. Lowering it also bends the knees of the avatar that others
     // draw, with no extra message.
-    const crouching = free && !entering && input.crouch && !body.flying;
-    eye.position.y = THREE.MathUtils.damp(eye.position.y, EYE_HEIGHT + (crouching ? -CROUCH_DEPTH : street ? HOVER_HEIGHT : 0), 12, delta);
+    const crouching = free && !entering && input.crouch && !body.flying && !mount;
+    this.#eyeHeight = THREE.MathUtils.damp(this.#eyeHeight, EYE_HEIGHT + (mount ? riderEye(mount) : crouching ? -CROUCH_DEPTH : 0), 12, delta);
+    // As the front comes up it goes back, and by that others see how far (`rearOf`).
+    const [height, behind] = mount && riding ? rearedEye(mount, riding.rear, this.#eyeHeight) : [this.#eyeHeight, 0];
+    eye.position.set(0, height, behind);
     eye.rotation.set(body.pitch, 0, 0);
   }
 
@@ -269,9 +285,11 @@ export class PlayerLocal extends Entity {
       const cos = Math.cos(body.yaw), sin = Math.sin(body.yaw);
       const x = step ? step.x * cos - step.z * sin : 0;
       const z = step ? step.x * sin + step.z * cos : 0;
+      // They go through it on their feet.
+      body.riding = undefined;
       // Step straight through the side even if a flying visitor is looking up or down.
       body.step(delta, { x, z, lift: 0, boost: 0.5, crouch: false }, INSIDE, 0);
-    } else body.step(delta, jump ? { ...input, lift: 1 } : input, this.#speeds);
+    } else body.step(delta, { ...input, lift: jump ? 1 : input.lift }, INSIDE);
   }
 
   /**
@@ -304,8 +322,10 @@ export class PlayerLocal extends Entity {
   postLateUpdate(delta: number): void {
     this.root.position.copy(this.drive.position);
     if (!this.avatar) return;
-    this.avatar.drive(this.drive, delta, !this.world.entities.blockAt(this.drive.position));
+    this.avatar.drive(this.drive, delta, false);
     this.avatar.object.visible = this.#third && this.#control.active;
+    // In the first person one still sees what one rides.
+    if (this.avatar.mount) this.avatar.mount.object.visible = this.#control.active;
   }
 
   /** Moves the camera of the claim to where the person is seen from in this tick. A `delta` of Infinity puts it there at once. */
@@ -316,13 +336,17 @@ export class PlayerLocal extends Entity {
     const distance = this.overlook && this.distance < 1 ? CAMERA_DISTANCE : this.distance;
     const third = (this.#third = distance >= 1);
     const door = this.#door();
-    camera.fov = eye.fov;
-    this.#turn.setFromEuler(this.#angles.set(this.body.pitch, this.body.yaw, 0));
+    const mount = this.body.riding && !this.#calm ? this.avatar?.mount : undefined;
+    this.#rush = THREE.MathUtils.damp(this.#rush, mount ? THREE.MathUtils.smoothstep(mount.forward, 9, FASTEST) + 0.35 * mount.kick : 0, 5, delta);
+    if (this.#rush < 1e-4) this.#rush = 0;
+    camera.fov = eye.fov + RUSH_FOV * this.#rush;
+    this.#turn.setFromEuler(this.#angles.set(this.body.pitch, this.body.yaw, mount && third ? mount.turn * RUSH_LEAN : 0));
     // The first person is the person's own head, which nothing trails behind.
     camera.quaternion.slerp(this.#turn, third ? 1 - Math.exp(-CAMERA_TURN * delta) : 1);
-    this.#raised = third ? THREE.MathUtils.damp(this.#raised, this.overlook, CAMERA_OUT, delta) : 0;
+    // It goes down as the front of a mount comes up, which one would hardly see from right behind.
+    this.#raised = third ? THREE.MathUtils.damp(this.#raised, this.overlook - (mount ? REAR_LOW * Math.max(0, mount.rear) : 0), CAMERA_OUT, delta) : 0;
     if (third) camera.position.copy(this.pivot).y += this.#raised;
-    else camera.position.copy(rig.position).y += eye.position.y;
+    else camera.position.copy(eye.position).applyQuaternion(rig.quaternion).add(rig.position);
     // Before a door the way that is left gets shorter as the time does, so that both are over at once.
     const wanted = (was: number, far: number) => (!third ? 0 : door === undefined ? far : Math.min(far, (was * door) / (door + delta)));
     this.#shoulder = this.#extend(1, 0, this.#shoulder, wanted(this.#shoulder, CAMERA_SHOULDER), delta);
@@ -346,12 +370,21 @@ export class PlayerLocal extends Entity {
     const side = physics.raycast(pivot, way, far, Layers.block);
     // A side that is solid is no way through: what stops people lies at the side, which is a thin box about it.
     if (side === undefined || (physics.raycast(pivot, way, far + SIDE, Layers.environment) ?? Infinity) <= side + SIDE) return undefined;
-    // Whoever has only just begun to walk is there later than their speed or their wish alone would say.
-    let [soon, late] = [0, DOOR_SECONDS];
-    for (let half = 0; half < 8; half += 1) {
-      const middle = (soon + late) / 2;
-      if (body.ahead(middle).length() < side) soon = middle;
-      else late = middle;
+    // Whoever has only just begun to walk is there later than their speed or their wish alone would say. And whoever
+    // falls goes in a bend: the straight line to where they are at that moment meets the side elsewhere, so from there
+    // it is looked for again.
+    let late = DOOR_SECONDS;
+    for (let again = 0, there: number | undefined = side; again < 3 && there !== undefined; again += 1) {
+      let soon = 0;
+      late = DOOR_SECONDS;
+      for (let half = 0; half < 8; half += 1) {
+        const middle = (soon + late) / 2;
+        if (body.ahead(middle).dot(way) < there) soon = middle;
+        else late = middle;
+      }
+      if (body.grounded || body.flying) break;
+      way.copy(body.ahead(late)).normalize();
+      there = physics.raycast(pivot, way, far, Layers.block);
     }
     return late;
   }

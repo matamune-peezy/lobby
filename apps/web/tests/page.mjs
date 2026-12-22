@@ -24,8 +24,8 @@
 //             to be binary, and a text is taken for its UTF-8 bytes (packages/engine/extras/transport/BrowserTransport.ts). It must
 //             never be taken for a number of bytes to make: the first page's WASM memory may not grow by it,
 //             and since the text decodes to nothing the link is closed and opened again.
-//   player    Two visitors switch cameras, crouch and wave. The other sees the same pose.
-//   fly       One visitor jumps and flies, by the keys and by the touch button, and a second page draws
+//   player    Two visitors switch cameras, crouch, wave, walk, run and ride. The other sees the same pose, and the mount.
+//   fly       One visitor jumps, and flies on a mount of their own, by the keys and by the touch button, and a second page draws
 //             them in the air and back on the ground. Whatever way they look, from the open street and with
 //             each side against a block, they are drawn in the third person in every frame.
 //   arrivals  An avatar, a block and its outside arrive in an empty world and leave again, three times. The
@@ -412,6 +412,19 @@ function reachIn() {
   }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-spare'] });
 }
 
+/** On the street one flies on a mount alone, and the one everybody begins with rolls. So F has the person of a case fly on this one, where they look, up with Space and down with C. */
+function ownRide() {
+  const code = `function ride(me, keys, dt) {
+  me.fly = true;
+  me.heading = me.look.yaw;
+  const speed = lerp(9, 21.6, keys.boost), sin = Math.sin(me.heading), cos = Math.cos(me.heading), flat = Math.cos(me.look.pitch) * keys.y;
+  me.velocity.x = damp(me.velocity.x, (keys.x * cos - flat * sin) * speed, 25, dt);
+  me.velocity.y = damp(me.velocity.y, (keys.up - keys.down + Math.sin(me.look.pitch) * keys.y) * speed, 25, dt);
+  me.velocity.z = damp(me.velocity.z, (-keys.x * sin - flat * cos) * speed, 25, dt);
+}`;
+  try { localStorage.setItem('lobby.mount', JSON.stringify({ code, sounds: false })); } catch { /* The frame of a sandbox keeps nothing. */ }
+}
+
 /** The browser contexts the case that is running has opened, which are closed when it ends. */
 const opened = [];
 
@@ -431,6 +444,7 @@ async function openPage(browser, node, { query = '', scale = 1, reducedMotion = 
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => message.type() === 'error' && complaints.push(message.text()));
   await page.addInitScript(reachIn);
+  await page.addInitScript(ownRide);
   if (!direct) await page.addInitScript(noDirect);
   if (world) {
     // The page takes the relays and the areas from the same file, whole as its default export too
@@ -551,29 +565,31 @@ async function player(browser, node) {
   });
   check(Math.abs(offset - 1.6) < 0.01, 'the eye moved with the outside camera');
   await page.keyboard.up('q');
-  // From a second client the head stays over the rig and the hips and feet
-  // trail it to the right as the player glides left, then swing back under it.
-  const trailing = (moving) => {
+  // On the street one walks, and runs with Shift. From a second client one foot is on the ground and the other a step on.
+  const strides = () => {
     const root = window.mv.stage.scene.children.find((part) => part.name.startsWith('avatar '));
-    const at = (name) => root.getObjectByName(name).getWorldPosition(root.position.clone()).sub(root.position);
-    const head = at('head'), hips = at('hips'), foot = at('rightFoot');
-    if (Math.abs(head.x) > 0.01 || foot.y < 0.18) return false;
-    // Both ends of the glow follow the pose when the head leads the hips.
-    const aura = root.getObjectByName('spirit aura');
-    const halo = aura.localToWorld(root.position.clone().set(0, 0.56, 0));
-    const skull = root.getObjectByName('head').localToWorld(root.position.clone().set(0, 0.09, 0));
-    if (at('spirit aura').distanceTo(at('spine')) > 0.001 || halo.distanceTo(skull) > 0.001) return false;
-    return moving ? hips.x > 0.15 && foot.x > hips.x + 0.25 : Math.abs(hips.x) < 0.04 && foot.x < 0.24;
+    const [left, right] = ['leftFoot', 'rightFoot'].map((name) => root.getObjectByName(name).getWorldPosition(root.position.clone()));
+    return Math.min(left.y, right.y) < 0.16 && Math.hypot(left.x - right.x, left.z - right.z) > 0.3;
   };
+  const goes = (speed) => page.waitForFunction((speed) => Math.abs(window.mv.player.body.velocity.x + speed) < 0.05, speed, { timeout: 10000 });
   await page.keyboard.down('a');
-  await page.waitForFunction(() => window.mv.player.body.velocity.x < -8.6);
-  await observer.page.waitForFunction(trailing, true, { timeout: 10000 });
+  await goes(3);
+  await observer.page.waitForFunction(strides, null, { timeout: 10000 });
   await page.keyboard.down('Shift');
-  await page.waitForFunction(() => window.mv.player.body.velocity.x < -21.5);
+  await goes(6);
   await page.keyboard.up('a');
   await page.keyboard.up('Shift');
   await page.waitForFunction(() => window.mv.player.body.velocity.lengthSq() === 0);
-  await observer.page.waitForFunction(trailing, false, { timeout: 10000 });
+  // F has them get on their mount, which the other sees, and off it.
+  const mounted = (on) => observer.page.waitForFunction((on) => {
+    const [{ avatar }] = window.mv.entities.people.values();
+    return on ? avatar.mount?.design.wheels.length === 2 && avatar.mount.object.visible : !avatar.mount;
+  }, on, { timeout: 10000 });
+  await page.keyboard.press('f');
+  await mounted(true);
+  await page.keyboard.press('f');
+  await mounted(false);
+  await page.waitForFunction(() => window.mv.player.body.grounded);
 
   // In a block the camera stays behind them, and on their side of the wall, which is 2 m behind.
   await page.evaluate(() => {
@@ -590,7 +606,7 @@ async function player(browser, node) {
   check(await page.evaluate(visible, true), 'in a block the person does not see themselves');
   await page.keyboard.up('w');
   check(actor.errors.length + observer.errors.length === 0, [...actor.errors, ...observer.errors].join('; '));
-  return 'third and first person, remote crouch and wave, head-led glide, boost, settle and land';
+  return 'third and first person, remote crouch and wave, walked and ran on the street, and got on a mount and off it';
 }
 
 async function fly(browser, node) {
@@ -2352,16 +2368,24 @@ async function through(browser, node) {
   await go('KeyC', 'they do not sink into the block', { inside: true, y: [0, 1.6] });
   await page.waitForTimeout(300);
   const within = await stands();
-  check(within.flying && within.told === false && within.y > 0.1, `flown in through the top they are at ${JSON.stringify(within)}`);
+  // A mount stays outside: they come in on their feet, and may fly in there if the block lets them.
+  check(!within.flying, `flown in through the top they are at ${JSON.stringify(within)}`);
+  await until('they do not come down to the floor', { inside: true, grounded: true, told: true });
+  await press('KeyF');
+  await go('Space', 'they do not fly up inside', { inside: true, flying: true, told: false, y: [0.5, 1.6] });
+  await page.waitForTimeout(300);
+  const up = await stands();
   await shoot('flying');
   await go('KeyW', 'they do not fly out through the wall', { inside: false, z: [-40, -5] });
   const out = await stands();
-  check(out.flying && Math.abs(out.y - within.y) < 0.05, `flown out through the wall they are at ${JSON.stringify(out)}, and were at ${JSON.stringify(within)}`);
+  check(out.flying && Math.abs(out.y - up.y) < 0.05, `flown out through the wall they are at ${JSON.stringify(out)}, and were at ${JSON.stringify(up)}`);
   const seen = await page.evaluate(() => window.seen);
   check(seen.away.length === 2 && seen.away.every((far) => far < 1), `the picture went from one scene to the other with the camera ${seen.away} m away`);
 
   // The program takes them out of the air, keeps them there, and lets them go.
   await standAt(page, 0, 2);
+  await until('they are not in on their feet', { inside: true, flying: false, grounded: true });
+  await press('KeyF');
   await go('Space', 'they do not fly up inside', { inside: true, flying: true, y: [1, 2] });
   await press('KeyT');
   const held = await until('the program was not given its visitor', { held: true });
@@ -2384,7 +2408,7 @@ async function through(browser, node) {
   await until('they cannot jump where flight is forbidden', { grounded: false, told: false, y: [0.3, 1.6] });
   await until('they did not land', { grounded: true, told: true });
   await go('KeyS', 'they did not walk out', { inside: false, z: [5, 40] });
-  await press('KeyF');
+  // Who came in on a mount is back on it as they come out.
   await go('Space', 'they cannot fly outside', { flying: true, y: [0.5, 2] });
   await page.waitForTimeout(400);
   await go('KeyW', 'they fly in where the program forbids it', { inside: true, flying: false });
@@ -3048,8 +3072,13 @@ async function closed(browser, node) {
     for (const key of keys) await page.keyboard.up(key);
   };
   const onRoof = () => until('they do not stop at the roof', () => Math.abs(window.mv.player.body.position.y - [...window.mv.entities.blocks.values()][0].size.y) < 3e-3);
-  const flies = (on) => page.evaluate((on) => window.mv.player.body.toggleFlying(on), on);
+  // At full speed one goes on a mount alone (`ownRide`).
+  const rides = async (on) => {
+    await page.evaluate((on) => window.mv.engine.mounts.ride(on), on);
+    await until('they do not get on or off', (on) => window.mv.player.body.flying === on, on);
+  };
 
+  await rides(true);
   for (const [x, z, yaw] of [[0, 24, 0], [24, 0, Math.PI / 2], [0, -24, Math.PI], [-24, 0, -Math.PI / 2]]) {
     await come(x, 0, z, yaw, 0, ['ShiftLeft', 'KeyW'], async () => {
       await until('they do not get up to speed', () => window.mv.player.body.velocity.length() > 21);
@@ -3063,7 +3092,6 @@ async function closed(browser, node) {
       await page.waitForTimeout(300);
     });
   }
-  await flies(true);
   await come(0, 40, 0, 0, 0, ['ShiftLeft', 'KeyC'], async () => {
     await until('they do not get up to speed', () => window.mv.player.body.velocity.y < -21);
     await onRoof();
@@ -3071,11 +3099,11 @@ async function closed(browser, node) {
   });
   check(await page.evaluate(() => window.mv.player.body.flying), 'the roof ended their flight');
   // Aslant and at the edge, where the roof and a wall meet.
-  await come(0, 24, 24, 0, -Math.PI / 4, ['ShiftLeft', 'KeyW'], async () => {
+  await come(0, 24.5, 24, 0, -Math.PI / 4, ['ShiftLeft', 'KeyW'], async () => {
     await until('they do not get up to speed', () => window.mv.player.body.velocity.length() > 21);
     await until('they do not get past the block', () => window.mv.world.rig.position.z < [...window.mv.entities.blocks.values()][0].min.z - 3);
   });
-  await flies(false);
+  await rides(false);
   await come(0, 60, 0, 0, 0, [], async () => {
     await until('they do not fall', () => window.mv.player.body.velocity.y < -29);
     await onRoof();

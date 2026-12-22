@@ -33,6 +33,7 @@
 // where the rig is put, and is given back where that left it (`reset`). Whoever else moves the rig moves the body:
 // it goes where the rig was put at its next step or picture. And a program may push its visitor (`push`).
 
+import type { Riding } from './Riding';
 import * as THREE from 'three';
 import type PhysXModule from 'physx-js-webidl';
 import { Layers } from '../../systems/ClientPhysics';
@@ -60,21 +61,9 @@ export interface Speeds {
   fast: number;
 }
 
-/** How fast people go on the street, where one glides from block to block, and inside a block, where one walks. */
+/** How fast people rode on the street before mounts had a way of their own, and how fast they walk, there or inside a block. */
 export const STREET: Speeds = { usual: 8.7, fast: 21.6 };
 export const INSIDE: Speeds = { usual: 3, fast: 6 };
-
-/**
- * How long the street's speed takes to come once somebody has stepped out of a block, in seconds. At once, whoever
- * runs out of one with Shift is 10 m on before they can let go, and in the block across the lane.
- */
-export const BUILD_UP_SECONDS = 1.5;
-
-/** How fast a person goes who has been on the street for so many seconds: as inside a block at first, and evenly faster from there. */
-export function streetSpeeds(seconds: number): Speeds {
-  const come = Math.min(1, seconds / BUILD_UP_SECONDS);
-  return { usual: THREE.MathUtils.lerp(INSIDE.usual, STREET.usual, come), fast: THREE.MathUtils.lerp(INSIDE.fast, STREET.fast, come) };
-}
 
 const CROUCH_SPEED = 1.15;
 /** Per second: how quickly the velocity goes towards the one asked for. */
@@ -130,6 +119,8 @@ export class PlayerBody implements Body {
   /** What the person was thrown with along the ground, in metres a second, which goes on apart from the law (THROWN). Its `y` is 0. */
   readonly thrown = new THREE.Vector3();
   flying = false;
+  /** What they ride, whose own code is the law then (./Riding), or nothing on foot. */
+  riding: Riding | undefined;
   /** Whether the person stands on something. Nobody does in flight. */
   grounded = false;
   /** Where the person looks, in radians: to the left of -Z, and up. Walking goes by the first and flying by both. */
@@ -266,7 +257,10 @@ export class PlayerBody implements Body {
    */
   ahead(seconds: number): THREE.Vector3 {
     const { velocity } = this;
-    const by = this.#by.subVectors(velocity, this.#asked).multiplyScalar((1 - Math.exp(-DRAG * seconds)) / DRAG).addScaledVector(this.#asked, seconds);
+    const by = this.#by;
+    // What a ride will do nobody knows: it goes on as it goes.
+    if (this.riding) by.copy(velocity).multiplyScalar(seconds);
+    else by.subVectors(velocity, this.#asked).multiplyScalar((1 - Math.exp(-DRAG * seconds)) / DRAG).addScaledVector(this.#asked, seconds);
     if (!this.flying && !this.grounded) {
       const falling = THREE.MathUtils.clamp((velocity.y + MAX_FALL) / GRAVITY, 0, seconds);
       by.y = (velocity.y - (GRAVITY * falling) / 2) * falling - MAX_FALL * (seconds - falling);
@@ -314,8 +308,10 @@ export class PlayerBody implements Body {
     thrown.x += this.#pushed.x;
     thrown.z += this.#pushed.z;
     this.#pushed.set(0, 0, 0);
+    const { riding } = this;
+    riding?.step(delta, input, this);
     const asked = this.#asked.set(input.x, 0, input.z).clampLength(0, 1);
-    asked.applyEuler(this.#rotation.set(this.flying ? pitch : 0, this.yaw, 0));
+    asked.applyEuler(this.#rotation.set(this.flying ? pitch : 0, riding ? riding.heading : this.yaw, 0));
     if (this.flying && input.lift) {
       asked.y = input.lift;
       asked.clampLength(0, 1);
@@ -325,7 +321,7 @@ export class PlayerBody implements Body {
     this.#hover = Math.max(0, this.#hover - delta);
     this.grounded = !this.flying && (ground !== undefined || this.#hover > 0);
     if (this.grounded) velocity.y = 0;
-    if (this.grounded && input.lift > 0) {
+    if (!riding && this.grounded && input.lift > 0) {
       velocity.y = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT);
       this.grounded = false;
       this.#hover = 0;
@@ -336,7 +332,7 @@ export class PlayerBody implements Body {
     thrown.multiplyScalar(Math.exp(-this.#fades() * delta));
     if (thrown.lengthSq() < 1e-6) thrown.set(0, 0, 0);
     const rise = velocity.y;
-    velocity.lerp(asked, 1 - Math.exp(-DRAG * delta));
+    if (!riding) velocity.lerp(asked, 1 - Math.exp(-DRAG * delta));
     // It would go on towards nothing for ever.
     if (asked.lengthSq() === 0 && velocity.lengthSq() < 1e-5) velocity.set(0, 0, 0);
     if (!this.flying && !this.grounded) velocity.y = Math.max(-MAX_FALL, rise - GRAVITY * delta);
@@ -410,6 +406,7 @@ export class PlayerBody implements Body {
 
   /** Puts the picture `alpha` of the way from the step before the last to the last. Not while a program holds the person: it puts them. */
   interpolate(alpha: number): void {
+    this.riding?.interpolate(alpha, this);
     if (this.#held || this.#adopt()) return;
     const feet = this.#way.lerpVectors(this.#previous, this.#next, alpha);
     // CARRIED PICTURE. What carries the person is drawn where its program has it this frame, and the person between
@@ -574,6 +571,7 @@ export class PlayerBody implements Body {
 
   /** Takes from the velocity and from what the person was thrown with what goes into something whose way out is `normal`. */
   #meet(normal: THREE.Vector3): void {
+    this.riding?.met(normal);
     const into = this.velocity.dot(normal);
     if (into < 0) this.velocity.addScaledVector(normal, -into);
     const thrown = this.thrown.dot(normal);

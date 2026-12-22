@@ -11,6 +11,7 @@
 
 import { System } from './System';
 import type { WorldOptions } from '../World';
+import { STOCK } from '../extras/avatar/MountKit';
 import { forgetAccount, loadAccount, storeAccount } from '../extras/nostr/AccountStore';
 import { NostrRelays, MINE } from '../extras/nostr/NostrRelays';
 import { createPasskey, fromPasskey, PasskeyError } from '../extras/nostr/Passkey';
@@ -69,6 +70,7 @@ export class ClientAccount extends System<AccountEvents> {
   /** The record of this page's identity, as it was last signed. */
   #device?: NostrEvent;
   #avatar?: string;
+  #mount?: string;
   /** Who the people nearby are, by peer. */
   readonly #known = new Map<string, Known>();
   /** What a profile of the person said their name was, for an account that has no record here yet. */
@@ -220,10 +222,21 @@ export class ClientAccount extends System<AccountEvents> {
     this.#show();
   }
 
+  /** What the person rides now, beside their drawing: it is there while they ride and gone when they are on foot. */
+  setMount(code?: string): void {
+    if (this.#mount === code) return;
+    this.#mount = code;
+    this.#show();
+  }
+
   #show(): void {
     const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
-    if (this.#avatar && this.world.network.setAbout(encode({ ...this.#device, avatar: this.#avatar }))) return;
-    this.world.network.setAbout(this.#device ? encode(this.#device) : new Uint8Array());
+    const { network } = this.world;
+    const said = { ...this.#device, ...(this.#avatar && { avatar: this.#avatar }) };
+    // A large drawing may leave no room for a mount. Then it is the one that every page has.
+    for (const mount of this.#mount ? [this.#mount, STOCK] : []) if (network.setAbout(encode({ ...said, mount }))) return;
+    if (this.#avatar && network.setAbout(encode(said))) return;
+    network.setAbout(this.#device ? encode(this.#device) : new Uint8Array());
   }
 
   /** Changes the person's name, for everybody from now on. */

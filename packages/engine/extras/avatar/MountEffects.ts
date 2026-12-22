@@ -1,0 +1,354 @@
+// What mounts leave behind and throw ahead: tyre marks, smoke, sparks, the light of their lamps and their shadows. All of
+// it follows from how each one moves (./Mount), so every page sees much the same and nobody sends any of it.
+//
+// It is two draws however many ride: strips, which lie on the ground or hang in the air, and sprites, which face the eye.
+// A mark, a puff or a spark is written once, with when it began, and the graphics card has it move, grow and fade; the
+// oldest make room for the newest. Only lamps and shadows, at the front of the two, are written anew in every picture.
+import {
+  Fn, If, attribute, cameraPosition, cameraWorldMatrix, clamp, cross, dot, exp, float, max, mix, normalize, oneMinus,
+  positionGeometry, positionWorld, pow, select, sin, smoothstep, uniform, varying, vec2, vec3, vec4,
+} from 'three/tsl';
+import * as THREE from 'three/webgpu';
+import { fogged } from '../world/fog';
+import type { Mount } from './Mount';
+
+const STRIDE = 16;
+/** Riders whose lamps and shadows are drawn, the first of those handed over. */
+const LIT = 48;
+const LAMPS = 3;
+const STRIPS = 1536;
+const SPRITES = 1024;
+/** Beyond this from the eye, in metres, nobody sees a mark being made, and beyond the second no lamp shines. */
+const NEAR = 80;
+const FAR = 220;
+
+const SKID = 0, SHADOW = 1, BEAM = 2, STREAK = 3;
+const PUFF = 0, SPARK = 1, LIGHT = 2;
+const SKID_SECONDS = 9;
+
+const { clamp: limit, smoothstep: rise } = THREE.MathUtils;
+type Rgb = readonly [number, number, number];
+const WARM: Rgb = [1, 0.5, 0.16], CHARGED: Rgb = [0.35, 0.8, 1], SMOKE: Rgb = [0.42, 0.47, 0.56];
+
+/** Records on the graphics card, some of them written in every picture and the others round and round. */
+class Ring {
+  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
+  readonly #records: Float32Array;
+  readonly #buffer: THREE.InstancedInterleavedBuffer;
+  readonly #fixed: number;
+  readonly #size: number;
+  #next = 0;
+  /** How many of those that go round have been written since all of them had faded. */
+  #used = 0;
+  #written: [number, number][] = [];
+  /** When the last of those that go round has faded. */
+  #until = -Infinity;
+  #lit = 0;
+
+  constructor(corners: number[], material: THREE.Material, fixed: number, size: number, name: string) {
+    this.#fixed = fixed;
+    this.#size = size;
+    const count = fixed + size;
+    this.#records = new Float32Array(count * STRIDE);
+    this.#buffer = new THREE.InstancedInterleavedBuffer(this.#records, STRIDE).setUsage(THREE.DynamicDrawUsage);
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3));
+    geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    for (let i = 0; i < 4; i++) geometry.setAttribute(`${name}${i}`, new THREE.InterleavedBufferAttribute(this.#buffer, 4, i * 4));
+    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh.name = `mount ${name}`;
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+  }
+
+  /** Writes one that is there until `until`. */
+  add(until: number, ...record: number[]): void {
+    const at = this.#fixed + this.#next;
+    this.#records.set(record, at * STRIDE);
+    const last = this.#written.at(-1);
+    if (last && last[0] + last[1] === at) last[1]++;
+    else this.#written.push([at, 1]);
+    this.#next = (this.#next + 1) % this.#size;
+    this.#used = Math.max(this.#used, this.#next || this.#size);
+    this.#until = Math.max(this.#until, until);
+  }
+
+  /** Writes one that is there in this picture. */
+  light(...record: number[]): void {
+    if (this.#lit < this.#fixed) this.#records.set(record, this.#lit++ * STRIDE);
+  }
+
+  /** Hands over what was written since the last picture. */
+  show(now: number, was: number): number {
+    const lit = this.#lit;
+    this.#records.fill(0, lit * STRIDE, Math.max(lit, was) * STRIDE);
+    this.#buffer.clearUpdateRanges();
+    if (Math.max(lit, was)) this.#written.push([0, Math.max(lit, was)]);
+    for (const [at, count] of this.#written) this.#buffer.addUpdateRange(at * STRIDE, count * STRIDE);
+    if (this.#written.length) this.#buffer.needsUpdate = true;
+    this.#written = [];
+    this.#lit = 0;
+    // Once all have faded they begin again at the front, so that no more is drawn than has to be.
+    if (now >= this.#until) this.#next = this.#used = 0;
+    this.mesh.geometry.instanceCount = this.#used ? this.#fixed + this.#used : lit;
+    this.mesh.visible = lit > 0 || this.#used > 0;
+    return lit;
+  }
+}
+
+function seeThrough(): THREE.NodeMaterial {
+  const material = new THREE.NodeMaterial();
+  material.fog = false;
+  material.transparent = true;
+  material.depthWrite = false;
+  material.side = THREE.DoubleSide;
+  // Its own light, over what its alpha leaves of the picture: with none it only adds.
+  material.blending = THREE.CustomBlending;
+  material.blendSrc = THREE.OneFactor;
+  material.blendDst = THREE.OneMinusSrcAlphaFactor;
+  return material;
+}
+
+/** Each from one place and moment to another: `strip0` and `strip1`; `strip2` colour and half its width; `strip3` kind, strength and seconds. */
+function stripMaterial(now: THREE.Node<'float'>): THREE.NodeMaterial {
+  const material = seeThrough();
+  const [from, to, look, how] = [0, 1, 2, 3].map((i) => attribute(`strip${i}`, 'vec4') as THREE.Node<'vec4'>);
+  const t = positionGeometry.z;
+  const age = varying(now.sub(mix(from.w, to.w, t))) as THREE.Node<'float'>;
+  material.positionNode = Fn(() => {
+    const middle = mix(from.xyz, to.xyz, t);
+    const along = to.xyz.sub(from.xyz).add(vec3(0, 0, 0.0001));
+    const facing = select(how.x.greaterThan(STREAK - 0.5), cameraPosition.sub(middle), vec3(0, 1, 0));
+    const edge = middle.add(normalize(cross(facing, along).add(vec3(0.0001, 0, 0))).mul(positionGeometry.x.mul(look.w)));
+    // Where it has faded all of it is in one point, and costs no pixel.
+    return select(now.sub(to.w).lessThan(how.z), edge, vec3(0, -9, 0));
+  })();
+  const across = varying(positionGeometry.x) as THREE.Node<'float'>, far = varying(t) as THREE.Node<'float'>;
+  const left = varying(clamp(oneMinus(age.div(max(how.z, 0.001))), 0, 1)) as THREE.Node<'float'>;
+  const clear = varying(oneMinus(fogged(mix(from.xyz, to.xyz, t).xz.sub(cameraPosition.xz).length()))) as THREE.Node<'float'>;
+  material.fragmentNode = Fn(() => {
+    const kind = how.x, strength = how.y.mul(clear).toVar();
+    const x2 = across.mul(across).toVar();
+    const color = vec4(0).toVar();
+    // One kind for all of a strip, so a pixel works out that alone.
+    If(kind.lessThan(SKID + 0.5), () => {
+      // Rubber on dark glass is paler than the glass. It glows while it is hot.
+      const edge = oneMinus(smoothstep(0.55, 1, across.abs())).mul(strength);
+      const cover = edge.mul(left).mul(0.6);
+      color.assign(vec4(vec3(0.085, 0.095, 0.115).mul(cover).add(look.xyz.mul(edge).mul(exp(age.mul(-3.6))).mul(0.6)), cover));
+    }).ElseIf(kind.lessThan(SHADOW + 0.5), () => {
+      const y = far.mul(2).sub(1);
+      color.assign(vec4(0, 0, 0, oneMinus(smoothstep(0.1, 1, x2.add(y.mul(y)))).mul(strength)));
+    }).ElseIf(kind.lessThan(BEAM + 0.5), () => {
+      const ends = oneMinus(far), sides = oneMinus(x2);
+      const wide = mix(float(9), float(2.4), far);
+      color.assign(vec4(look.xyz.mul(strength).mul(exp(x2.mul(wide).negate())).mul(sides).mul(smoothstep(0, 0.16, far)).mul(ends.mul(ends)), 0));
+    }).Else(() => {
+      const thin = oneMinus(x2);
+      color.assign(vec4(look.xyz.mul(strength).mul(left).mul(left).mul(thin.mul(thin)), 0));
+    });
+    return color;
+  })();
+  return material;
+}
+
+/** Each a place and when it began, `sprite0`; where it goes and for how long, `sprite1`; its colour and size, `sprite2`; its kind, strength, growth and seed, `sprite3`. */
+function spriteMaterial(now: THREE.Node<'float'>): THREE.NodeMaterial {
+  const material = seeThrough();
+  const [start, going, look, how] = [0, 1, 2, 3].map((i) => attribute(`sprite${i}`, 'vec4') as THREE.Node<'vec4'>);
+  const age = max(now.sub(start.w), 0), life = max(going.w, 0.001);
+  const left = varying(clamp(oneMinus(age.div(life)), 0, 1)) as THREE.Node<'float'>;
+  const lasts = varying(age) as THREE.Node<'float'>;
+  const corner = positionGeometry.xy;
+  material.positionNode = Fn(() => {
+    const spark = how.x.greaterThan(SPARK - 0.5).and(how.x.lessThan(SPARK + 0.5));
+    // Smoke is held by the air, and a spark falls.
+    const drifted = going.xyz.mul(oneMinus(exp(age.mul(-2.2))).div(2.2));
+    const thrown = going.xyz.mul(age).sub(vec3(0, age.mul(age).mul(6), 0));
+    const at = start.xyz.add(select(spark, thrown, drifted)).toVar();
+    at.y.assign(max(at.y, 0.02));
+    const right = cameraWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz, up = cameraWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz;
+    const size = look.w.add(how.z.mul(pow(age, 0.6)));
+    const view = normalize(cameraPosition.sub(at));
+    // A spark is drawn as long as the way it goes in a moment.
+    const way = going.xyz.sub(vec3(0, age.mul(12), 0)).toVar();
+    const long = at.add(way.mul(corner.y.mul(0.014))).add(normalize(cross(way, view).add(vec3(0.0001, 0, 0))).mul(corner.x.mul(size)));
+    const round = at.add(right.mul(corner.x).add(up.mul(corner.y)).mul(size)).add(view.mul(select(how.x.greaterThan(LIGHT - 0.5), 0.12, 0)));
+    return select(oneMinus(age.div(life)).greaterThan(0), select(spark, long, round), vec3(0, -9, 0));
+  })();
+  const p = varying(corner) as THREE.Node<'vec2'>;
+  const clear = varying(oneMinus(fogged(start.xz.sub(cameraPosition.xz).length()))) as THREE.Node<'float'>;
+  material.fragmentNode = Fn(() => {
+    const kind = how.x, strength = how.y.mul(clear).toVar();
+    const d2 = dot(p, p).toVar();
+    // The corners of its square, where there is nothing of it.
+    d2.greaterThan(1).discard();
+    const soft = oneMinus(d2).toVar();
+    const color = vec4(0).toVar();
+    If(kind.lessThan(PUFF + 0.5), () => {
+      const wisp = p.mul(2.6).add(vec2(how.w.mul(17), how.w.mul(29).add(lasts)));
+      const cloud = sin(wisp.x.add(wisp.y.mul(1.7))).mul(sin(wisp.y.sub(wisp.x.mul(0.8)))).mul(0.28).add(0.76);
+      // It thins out towards the ground, or its flat picture would show where it cuts through.
+      const smoke = soft.mul(soft).mul(cloud).mul(left.mul(left)).mul(strength).mul(positionWorld.y.mul(2.5).clamp(0, 1)).mul(lasts.mul(12).min(1));
+      color.assign(vec4(look.xyz.mul(smoke), smoke.mul(0.8)));
+    }).ElseIf(kind.lessThan(SPARK + 0.5), () => {
+      color.assign(vec4(look.xyz.mul(1.4).mul(strength).mul(left).mul(soft), 0));
+    }).Else(() => {
+      const near = soft.mul(soft).mul(soft), core = near.mul(near).mul(near);
+      color.assign(vec4(look.xyz.mul(strength).mul(left).mul(near.mul(near).mul(0.7).add(core.mul(core).mul(0.9)).add(near.mul(0.12))), 0));
+    });
+    return color;
+  })();
+  return material;
+}
+
+/** What is kept of a mount between two pictures. */
+interface Trail {
+  /** Where each wheel last left a mark, and when, if it goes on. */
+  marks: ({ at: THREE.Vector3; time: number } | undefined)[];
+  streak?: { at: THREE.Vector3; time: number };
+  smoke: number;
+  sparks: number;
+  flames: number;
+}
+
+const at = new THREE.Vector3();
+const way = new THREE.Vector3();
+const side = new THREE.Vector3();
+const color = new THREE.Color();
+const around = () => Math.random() * 2 - 1;
+
+export class MountEffects {
+  /** Put this in the street's scene. */
+  readonly object = new THREE.Group();
+  readonly #now = uniform(0);
+  readonly #strips = new Ring([-1, 0, 0, 1, 0, 0, 1, 0, 1, -1, 0, 1], stripMaterial(this.#now as unknown as THREE.Node<'float'>), LIT * 2, STRIPS, 'strip');
+  readonly #sprites = new Ring([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], spriteMaterial(this.#now as unknown as THREE.Node<'float'>), LIT * LAMPS, SPRITES, 'sprite');
+  readonly #trails = new WeakMap<Mount, Trail>();
+  #lit: [number, number] = [0, 0];
+
+  constructor() {
+    this.object.name = 'mount effects';
+    // On the ground first, under all that is seen through.
+    this.#strips.mesh.renderOrder = -5;
+    this.object.add(this.#strips.mesh, this.#sprites.mesh);
+  }
+
+  /** What `ClientStage.keep` has built before anybody rides by. */
+  spares(): THREE.Object3D[] {
+    return [this.#strips, this.#sprites].map(({ mesh }) => new THREE.Mesh(mesh.geometry, mesh.material));
+  }
+
+  /** Goes on by `delta` seconds with all the mounts that are to be seen from `eye`. */
+  update(mounts: Iterable<Mount>, eye: THREE.Vector3, delta: number): void {
+    this.#now.value += delta;
+    for (const mount of mounts) this.#follow(mount, eye, delta);
+    this.#lit = [this.#strips.show(this.#now.value, this.#lit[0]), this.#sprites.show(this.#now.value, this.#lit[1])];
+  }
+
+  #follow(mount: Mount, eye: THREE.Vector3, delta: number): void {
+    const { object, design } = mount;
+    const distance = object.position.distanceTo(eye);
+    if (distance > FAR) return;
+    object.updateMatrixWorld();
+    const sin = Math.sin(object.rotation.y), cos = Math.cos(object.rotation.y), whole = object.scale.x;
+    const low = object.position.y < 0.6;
+    const shine = (strength: number, size: number, rgb: Rgb) =>
+      this.#sprites.light(at.x, at.y, at.z, this.#now.value, 0, 0, 0, 1e9, ...rgb, size, LIGHT, strength, 0, 0);
+
+    let tail: THREE.Vector3 | undefined;
+    for (const lamp of design.lamps.slice(0, LAMPS)) {
+      mount.shines(lamp, at);
+      const ahead = lamp.at.z + design.joints[lamp.joint].z < 0;
+      // One sees a lamp from the side it shines to.
+      way.subVectors(eye, at).normalize();
+      const seen = rise((ahead ? -1 : 1) * (way.x * sin + way.z * cos), -0.25, 0.55);
+      const rgb = color.copy(lamp.color).convertLinearToSRGB().toArray() as [number, number, number];
+      const braking = limit(-mount.load * 1.6, 0, 1);
+      const strength = whole * seen * (ahead ? 0.85 : 0.45 + 0.75 * braking);
+      if (strength > 0.01) shine(strength, lamp.size * (ahead ? 4.2 : 3 + 2 * braking), rgb);
+      if (!ahead) (tail ??= new THREE.Vector3()).copy(at);
+      else if (low && distance < NEAR) {
+        const reach = 11;
+        this.#strips.light(at.x - sin * 0.3, 0.013, at.z - cos * 0.3, 0, at.x - sin * reach, 0.013, at.z - cos * reach, 0, ...rgb, 2.6, BEAM, 0.34 * whole * limit(1 - 2.2 * mount.rear, 0, 1), 1e9, 0);
+      }
+      if (!ahead && distance < NEAR) this.#streak(mount, at, rgb, braking, lamp.size);
+    }
+    if (low) {
+      const long = 1.15 * whole, { x, z } = object.position;
+      this.#strips.light(x + sin * long, 0.011, z + cos * long, 0, x - sin * long, 0.011, z - cos * long, 0, 0, 0, 0, 0.42 * whole, SHADOW, 0.85 * whole, 1e9, 0);
+    }
+    if (distance < NEAR && whole > 0.9) this.#wear(mount, delta, tail, sin, cos);
+  }
+
+  #trail(mount: Mount): Trail {
+    let trail = this.#trails.get(mount);
+    if (!trail) this.#trails.set(mount, (trail = { marks: [], smoke: 0, sparks: 0, flames: 0 }));
+    return trail;
+  }
+
+  /** The light that a tail lamp leaves hanging in the air for a moment. */
+  #streak(mount: Mount, from: THREE.Vector3, rgb: Rgb, braking: number, size: number): void {
+    const trail = this.#trail(mount), now = this.#now.value;
+    const strength = Math.max(rise(Math.abs(mount.forward), 9, 19) * 0.55, braking * rise(Math.abs(mount.forward), 4, 9) * 0.8, mount.kick);
+    if (strength < 0.03) return void (trail.streak = undefined);
+    const last = trail.streak;
+    if (last && last.at.distanceToSquared(from) < 0.04) return;
+    if (last && last.at.distanceToSquared(from) < 9) {
+      this.#strips.add(now + 0.5, ...last.at.toArray(), last.time, ...from.toArray(), now, ...rgb, size * 0.26, STREAK, strength, 0.45, 0);
+    }
+    trail.streak = { at: from.clone(), time: now };
+  }
+
+  /** What its tyres do to the street. */
+  #wear(mount: Mount, delta: number, tail: THREE.Vector3 | undefined, sin: number, cos: number): void {
+    const trail = this.#trail(mount), now = this.#now.value;
+    const { wheels, joints } = mount.design;
+    const charged = mount.charge > 0.6;
+    let back = -1, backmost = -Infinity;
+    wheels.forEach((wheel, i) => {
+      const z = joints[wheel.joint].z + wheel.at.z;
+      if (z > backmost) [back, backmost] = [i, z];
+    });
+    wheels.forEach((wheel, i) => {
+      const last = trail.marks[i];
+      const slip = i === back ? mount.slip : rise(mount.slip, 0.75, 1) * 0.6 * Math.min(1, Math.abs(mount.slide) * 3);
+      if (!mount.touches(i, at) || mount.object.position.y > 0.05 || slip < 0.12) return void (trail.marks[i] = undefined);
+      at.y = 0.015;
+      if (!last) trail.marks[i] = { at: at.clone(), time: now };
+      else if (last.at.distanceToSquared(at) > 0.07) {
+        if (last.at.distanceToSquared(at) < 9) {
+          this.#strips.add(now + SKID_SECONDS, ...last.at.toArray(), last.time, ...at.toArray(), now, ...(charged ? CHARGED : WARM), wheel.width * (0.24 + 0.16 * slip), SKID, slip, SKID_SECONDS, 0);
+        }
+        last.at.copy(at);
+        last.time = now;
+      }
+    });
+
+    if (back < 0) return;
+    const slipping = mount.touches(back, at) && mount.object.position.y < 0.05 ? mount.slip : 0;
+    // Back along the way it points, and out to the side it slides to.
+    way.set(sin, 0, cos);
+    side.set(cos, 0, -sin).multiplyScalar(mount.slide * Math.abs(mount.forward) * 0.25);
+    trail.smoke = slipping > 0.25 ? Math.min(3, trail.smoke + slipping * 22 * delta) : 0;
+    for (; trail.smoke >= 1; trail.smoke--) {
+      const life = 1 + Math.random() * 0.7;
+      this.#sprites.add(now + life, at.x + around() * 0.1, 0.12, at.z + around() * 0.1, now,
+        way.x * 0.8 + side.x + around() * 0.5, 0.5 + Math.random() * 0.7, way.z * 0.8 + side.z + around() * 0.5, life, ...SMOKE, 0.2, PUFF, 0.75 * slipping, 0.9, Math.random());
+    }
+    const sparking = slipping > 0.3 && mount.charge > 0.25 ? (charged ? 90 : 36) : 0;
+    trail.sparks = sparking ? Math.min(6, trail.sparks + sparking * delta) : 0;
+    for (; trail.sparks >= 1; trail.sparks--) {
+      const life = 0.2 + Math.random() * 0.3, fast = 2 + Math.random() * 4;
+      this.#sprites.add(now + life, at.x, 0.05, at.z, now, way.x * fast + side.x + around() * 1.8, 1 + Math.random() * 2.4, way.z * fast + side.z + around() * 1.8, life,
+        ...(charged ? CHARGED : WARM), 0.018, SPARK, 1, 0, 0);
+    }
+    trail.flames = mount.kick > 0.2 && tail ? Math.min(6, trail.flames + 110 * delta) : 0;
+    for (; trail.flames >= 1; trail.flames--) {
+      // They go along with it, a little slower.
+      const life = 0.1 + Math.random() * 0.14, fast = 4 - mount.forward * 0.95;
+      this.#sprites.add(now + life, tail!.x + way.x * 0.1 + around() * 0.05, tail!.y - 0.34, tail!.z + way.z * 0.1 + around() * 0.05, now,
+        way.x * fast + around() * 0.6, around() * 0.4, way.z * fast + around() * 0.6, life, ...CHARGED, 0.2, LIGHT, 0.5 * mount.kick, 0.5, 0);
+    }
+  }
+}
