@@ -13,6 +13,9 @@ globalThis.location = { search: '' };
 const { Avatar } = await import('../extras/avatar/Avatar.ts');
 const { AvatarCrowd, CROWD_LEVELS, CROWD_STRIDE, crowdLevel, crowdSubset } = await import('../extras/avatar/AvatarCrowd.ts');
 const { KIND, seedParticles } = await import('../extras/avatar/AvatarGhost.ts');
+const { Mount, rearedEye } = await import('../extras/avatar/Mount.ts');
+const { compileMount } = await import('../extras/avatar/MountDesign.ts');
+const { motorbike } = await import('../extras/avatar/MountKit.ts');
 
 /** A ghost standing `z` metres down -Z from the origin, driven once. */
 function ghost(z, x = 0) {
@@ -99,6 +102,32 @@ test('the wake of the ghost is drawn out by a climb and gathered by a fall, and 
   };
   const [falling, still, climbing] = [-30, 0, 21.6].map(end);
   assert.ok(climbing < still && still < falling && falling < -0.5, `${climbing}, ${still} and ${falling} m from the head`);
+});
+
+test('the wake of a ghost trails behind it whichever way it goes, on foot and on a mount', () => {
+  const design = compileMount(motorbike.look), up = new THREE.Vector3(0, 1, 0);
+  for (const [name, speed, rear] of [['on foot', 6], ['riding', 15, 0], ['with its front up', 15, 0.75], ['with its back up', 9, -0.5]]) {
+    let north;
+    for (let eighth = 0; eighth < 8; eighth++) {
+      const { avatar, drive } = ghost(0);
+      const { position, head } = drive, way = new THREE.Vector3(0, 0, -1).applyAxisAngle(up, (eighth * Math.PI) / 4);
+      head.rotation.setFromAxisAngle(up, (eighth * Math.PI) / 4);
+      if (rear !== undefined) avatar.ride(new Mount(design));
+      const [height, back] = rear === undefined ? [1.6, 0] : rearedEye(design, rear);
+      for (let frame = 0; frame < 180; frame++) {
+        position.addScaledVector(way, speed / 60);
+        head.position.copy(position).addScaledVector(way, -back).setY(height);
+        avatar.drive(drive, 1 / 60, false);
+      }
+      const end = avatar.ghost.data.farWake.clone().applyQuaternion(avatar.object.quaternion);
+      const behind = -end.dot(way);
+      assert.ok(behind > 0.1 * speed, `${name}, ${eighth * 45} degrees from north, it ends ${behind} m behind`);
+      assert.ok(rear === undefined || Math.abs(end.y) < 0.4 * behind, `${name} it goes ${end.y} m up over ${behind} m`);
+      north ??= behind;
+      assert.ok(Math.abs(behind - north) < 0.01, `${name} it ends ${behind} m behind at ${eighth * 45} degrees and ${north} m to the north`);
+      avatar.dispose();
+    }
+  }
 });
 
 test('a body far off is worked out at its rate, and is carried along in between', () => {

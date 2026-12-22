@@ -329,6 +329,25 @@ test('a baked stride reconstructs the procedural walk from the shared skeleton',
   rig.skeleton.dispose();
 });
 
+test('a batched drawing faces the way its person looks, all the way round', async () => {
+  const { AvatarBatches } = await import('../extras/avatar/AvatarBatches.ts');
+  const { Avatar } = await import('../extras/avatar/Avatar.ts');
+  const { variant } = await import('../extras/avatar/AvatarSamples.ts');
+  const batches = new AvatarBatches(), street = new THREE.Group(), design = compileAvatar(variant(0));
+  for (let eighth = -3; eighth <= 4; eighth++) {
+    const yaw = (eighth * Math.PI) / 4, avatar = new Avatar('1370a000', 0.5, true);
+    const head = { position: new THREE.Vector3(0, 1.6, 0), rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw) };
+    avatar.wear(design);
+    avatar.batch(10, false);
+    avatar.drive({ position: new THREE.Vector3(), head, left: null, right: null }, 1 / 60, false);
+    batches.draw([avatar], new THREE.Vector3(), street);
+    const drawn = street.children[0].geometry.attributes.place.getW(0);
+    assert.ok(Math.cos(drawn - yaw) > 0.9999, `drawn at ${drawn}, and looks at ${yaw}`);
+    avatar.dispose();
+  }
+  batches.dispose();
+});
+
 test('batches pack unique and repeated drawings, preserving the interior parent and clearing stale instances', async () => {
   const { AvatarBatches } = await import('../extras/avatar/AvatarBatches.ts');
   const { variant } = await import('../extras/avatar/AvatarSamples.ts');

@@ -148,6 +148,9 @@ export class Avatar {
     this.identity = identity;
     this.remote = remote;
     this.object = new THREE.Group();
+    // Its turn is written as a quaternion. In three's own order the angle about Y read from that ends at a quarter turn
+    // either way, so whoever looks south would be drawn as if they looked north.
+    this.object.rotation.order = 'YXZ';
     this.seed = seed;
     // Start near mid-stance, with either foot leading, so people who leave
     // together don't march in lockstep. Keep cadence tied to ground speed.

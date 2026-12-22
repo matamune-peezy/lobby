@@ -409,6 +409,7 @@ const materials = { street: particleMaterial(false), inside: particleMaterial(tr
 let field: THREE.InstancedBufferGeometry | undefined;
 const local = new THREE.Matrix4();
 const head = new THREE.Vector3();
+const turned = new THREE.Quaternion();
 
 export class Ghost {
   readonly glowTint: THREE.Color;
@@ -462,16 +463,17 @@ export class Ghost {
 
     // Filter drag in world space so turning the head can't snap the wake
     // around. Each successive control point remembers more of the old path.
-    const cos = Math.cos(root.rotation.y), sin = Math.sin(root.rotation.y);
+    // On a mount the body leans and rears, and the drag is along the street all the same.
+    turned.copy(root.quaternion).invert();
     const drop = THREE.MathUtils.clamp(data.head.elements[13] - 0.08, 0.1, 1.65);
     for (let i = 0; i < this.flow.length; i++) {
       const { v, offset, rate, drag, lift } = this.flow[i];
       v.lerp(velocity, 1 - Math.exp(-delta * rate)).clampLength(0, 23);
-      offset.set(-cos * v.x + sin * v.z, 0, -sin * v.x - cos * v.z).multiplyScalar(drag);
-      offset.y = -drop * (i + 1) / 3 * (1 - Math.hypot(v.x, v.z) * lift);
+      offset.set(-v.x, 0, -v.z).multiplyScalar(drag).applyQuaternion(turned);
+      const hang = -drop * (i + 1) / 3 * (1 - Math.hypot(v.x, v.z) * lift);
       // A climb draws the wake out and a fall gathers it. It must never turn over the head.
       const pull = v.y * drag;
-      offset.y *= 1 + 0.6 * pull / (1 + Math.abs(pull));
+      offset.y += hang * (1 + 0.6 * pull / (1 + Math.abs(pull)));
       if (i > 0) offset.z += i * 0.14;
     }
   }
