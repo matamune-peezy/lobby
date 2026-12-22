@@ -112,10 +112,11 @@ export function cut(text: string): string {
  *   `outside: FAILED while running (<kind>): <where and why>` or `outside: REFUSED after building
  *   (<code>): <why>` for a program that does not pass the check (`./check.ts`), and `the check could not
  *   be made: <why>` for a check that gave no verdict and is made again later.
- * * `files-ready`: visitors who enter from now on take the block's files over HTTPS from `address`, and over
- *   their links only if that fails. `until` is when the certificate runs out, in milliseconds since 1970, or
+ * * `files-ready`: visitors who come from now on open their links at `address` over HTTPS, and over WebRTC only if
+ *   that fails. They take the block's files from there too, unless `--upload` is given, and over their links if that fails. `until` is when the certificate runs out, in milliseconds since 1970, or
  *   `null` where the owner's web server has it. It is said again after each renewal.
- * * `files-linked`: the block's files go over the links to visitors alone, which is slow for one far away.
+ * * `files-linked`: the host has no address over HTTPS. Links are WebRTC alone, which gets through no network that
+ *   blocks UDP, and the files go over them, which is slow for whoever is far away.
  *   `reason` says why, and what to do about it if there is something.
  * * `visitor-joined`, `visitor-left`: the peer `peer` was admitted to the block, or is no longer in it.
  *   These are kept apart from the other events (`VISITS_KEPT`).

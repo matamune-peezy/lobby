@@ -3,6 +3,7 @@
 import './trusted'; // first: the page's Trusted Types policy
 import { createBlobStore } from 'mv-engine/extras/stores/BlobStore';
 import { createFileDownloads } from 'mv-engine/extras/transport/FileDownloads';
+import { createFilesFrame, hostReach } from 'mv-engine/extras/transport/FilesFrame';
 import { createClientWorld } from 'mv-engine/createClientWorld';
 import { parseStart } from 'mv-engine/extras/world/parseStart';
 import { browserSeed, browserTransport } from 'mv-engine/extras/transport/BrowserTransport';
@@ -36,7 +37,9 @@ if (asked.has('forget')) {
 // when the person hosts a block from here.
 // `?direct` in the address also tries every link directly, which tells the peers this machine's addresses: for tests
 // and for comparing the two ways. By default only standalone hosts use direct links.
-const connect = () => browserTransport({ nodes: devWorld ? undefined : nodes, areas, ...(asked.has('direct') ? { direct: true } : {}) });
+// The hosts of blocks are reached through a frame of their own, as the page itself may connect to the world's servers alone.
+const hosts = createFilesFrame();
+const connect = () => browserTransport({ nodes: devWorld ? undefined : nodes, areas, reachHost: hostReach(hosts), ...(asked.has('direct') ? { direct: true } : {}) });
 
 export const world = createClientWorld();
 // The built page fetches the rest of its files into the browser's cache (`later` in ../vite.config.ts) once
@@ -58,7 +61,7 @@ await world.init({
   seed: browserSeed,
   keptBlobs,
   // The files of a block come over HTTPS where its host serves them so, and over the link to it where not.
-  downloads: createFileDownloads(),
+  downloads: createFileDownloads(hosts),
   // `?at=<x>,<z>` or `?at=<x>,<z>,<degrees>` has the person start there, looking that far to the left of -Z.
   start: parseStart(asked.get('at')),
   // `?safemode` in the address has nobody's program run at all: every block is its plain box, which

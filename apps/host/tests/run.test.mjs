@@ -139,7 +139,7 @@ test('the command runs a host as the bot\'s tests start it: its events, its stat
     visitors: [visitor],
     serving: 1,
     links: { open: 1, opening: 0 },
-    https: { address: null, until: null, reason: LOOPBACK_ONLY, files: 0, bytes: 0 },
+    https: { address: null, until: null, reason: LOOPBACK_ONLY, files: 0, bytes: 0, links: 0 },
     // The sample folder's program has no inside, so there is nothing for a host half to run.
     program: {
       state: 'none', epoch: 0, lastEnd: null, retryMs: null, welcomed: 0, inside: 0,
@@ -157,7 +157,7 @@ test('the command runs a host as the bot\'s tests start it: its events, its stat
   assert.equal(text.status, 0, text.err);
   assert.ok(text.out.split('\n').includes('visitors   1, serving 1'));
   assert.ok(text.out.split('\n').includes(`visitor    ${visitor}`));
-  assert.ok(text.out.split('\n').includes(`https      off, files go over the links: ${LOOPBACK_ONLY}`), text.out);
+  assert.ok(text.out.split('\n').includes(`https      off, visitors link over UDP: ${LOOPBACK_ONLY}`), text.out);
   assert.equal((await event(host, 'files-linked')).reason, LOOPBACK_ONLY);
   assert.ok(text.out.split('\n').includes('program    none: nothing in force has an inside to run, epoch 0, 0 welcomed, 0 inside'), text.out);
 

@@ -1,7 +1,8 @@
 // One logical link per peer. The Rust client owns introductions, signed signals,
 // Noise, deadlines and upload pacing. This adapter races the physical channels.
 //
-// A standalone host and its visitors use WebRTC alone. The client decides this for each introduction.
+// A standalone host and its visitors never go through a node: TransportSockets, which lies underneath, links them by
+// the host's HTTPS address or over WebRTC. The client decides this for each introduction.
 // Other links go through a node unless the transport says `direct` to try WebRTC beside the relay.
 //
 // The channel for voice goes along: on a relayed link a voice message is sealed on relay control behind the byte

@@ -565,12 +565,14 @@ function holderLines({ block: { firstMissing, secondMissing }, nodes }: HostStat
   return [];
 }
 
-/** The block's files over HTTPS as a line of text. A host that says nothing of them gets none. */
+/** The host's address over HTTPS as a line of text. A host that says nothing of it gets none. */
 function httpsLines(https: HostStatus['https'] | undefined): string[] {
   if (https == null) return [];
-  const { address, until, reason, files, bytes } = https;
-  const sent = `${files} ${files === 1 ? 'file' : 'files'}, ${(bytes / 1024 / 1024).toFixed(1)} MiB sent`;
-  if (address === null) return [`https      off, files go over the links: ${printable(reason ?? '')}`];
+  const { address, until, reason, links, files, bytes } = https;
+  if (address === null) return [`https      off, visitors link over UDP: ${printable(reason ?? '')}`];
+  // A host of before there were links there says nothing of them.
+  const linked = links === undefined ? '' : `${links} ${links === 1 ? 'link' : 'links'}, `;
+  const sent = linked + (reason ?? `${files} ${files === 1 ? 'file' : 'files'}, ${(bytes / 1024 / 1024).toFixed(1)} MiB sent`);
   if (until === null) return [`https      ${printable(address)}, ${sent}`];
   // Nobody has looked at this port from outside, as the authority has at the other.
   const { port } = new URL(address);

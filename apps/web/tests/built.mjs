@@ -17,8 +17,10 @@
 //   hosts     Somebody draws a block on the ground, and the page hosts it: the worker it is driven by and the code that
 //             is loaded for it are let through by the headers. Somebody else sees its outside and walks in.
 //   files     The host serves the block's files over HTTPS too: a visitor gets them there, through the frame that may
-//             connect to any address, and walks in. Another host tells of an address where nothing is, and its visitor
-//             gets the same files over the link and walks in too.
+//             connect to any address, and walks in, on a link that goes there too. Another host tells of an address where
+//             nothing is, and its visitor gets the same files over a WebRTC link and walks in too.
+//   blocked   In a browser that sends no UDP, as behind some VPNs, a visitor walks into the block of a host with an
+//             address over HTTPS. At one without, the page says what is in the way.
 //   headers   A page of another origin cannot show this one in a frame. The page is loaded a second time,
 //             and the server is asked for nothing but whether `/` has changed, and answers that it has not. A script
 //             on it can open no WebSocket and fetch nothing at an address the world file beside it does not name,
@@ -449,7 +451,7 @@ async function files() {
   await reads(ann.page, 'ann', /^blocks +1 near$/m);
   await walkIn(ann.page, 'ann');
   const { https, counters } = host.status();
-  check(/^https:\/\/127\.0\.0\.1:\d+$/.test(https.address) && https.files > 0, `the files did not come over HTTPS: ${JSON.stringify(https)}`);
+  check(/^https:\/\/127\.0\.0\.1:\d+$/.test(https.address) && https.files > 0 && https.links === 1, `the files and the link did not come over HTTPS: ${JSON.stringify(https)}`);
   check(web.asked.includes(`200 ${FILES_FRAME_PATH}`), 'the page did not load the frame that fetches files');
   quiet(ann);
   await ann.context.close();
@@ -462,11 +464,37 @@ async function files() {
   await reads(bob.page, 'bob', /^blocks +1 near$/m);
   await walkIn(bob.page, 'bob');
   const { https: unused, counters: linked } = alone.status();
-  check(unused.files === 0 && linked.blobBytesSent > counters.blobBytesSent, `the files did not come over the link: ${JSON.stringify({ unused, linked })}`);
+  check(unused.files === 0 && unused.links === 0 && linked.blobBytesSent > counters.blobBytesSent, `the files did not come over the link: ${JSON.stringify({ unused, linked })}`);
   const other = bob.said.filter((line) => !line.includes('ERR_CONNECTION_REFUSED'));
   check(bob.said.length > other.length && other.length === 0, `bob's console says:\n${bob.said.join('\n')}`);
   await bob.context.close();
   return `${https.files} files of ${https.bytes} bytes over HTTPS, and ${linked.blobBytesSent} bytes over the link where that did not work`;
+}
+
+async function blocked() {
+  const at = `node=${web.node}&at=32,22,180`;
+  const silent = await launch('--force-webrtc-ip-handling-policy=disable_non_proxied_udp');
+  started.push(() => silent.close());
+  const enter = async () => open(at, { context: await silent.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce', ignoreHTTPSErrors: true }) });
+  const host = startHost({ filesPort: await freePort() });
+  const ann = await enter();
+  await reads(ann.page, 'ann', /^blocks +1 near$/m);
+  await walkIn(ann.page, 'ann');
+  const { https, links } = host.status();
+  check(https.links === 1 && links.open === 1, `the link is not over HTTPS: ${JSON.stringify({ https, links })}`);
+  quiet(ann);
+  await ann.context.close();
+  await host.stop();
+
+  const alone = startHost({ words: ['--files', 'off'] });
+  const bob = await enter();
+  await reads(bob.page, 'bob', /^blocks +1 near$/m);
+  await bob.page.keyboard.down('w');
+  const said = /VPN or your network/;
+  await bob.page.waitForFunction((source) => new RegExp(source).test(document.getElementById('notice').textContent), said.source, { timeout: WAIT_MS })
+    .catch(async () => { throw new Error(`the page says: '${await bob.page.textContent('#notice')}'\n${await panel(bob.page)}`); });
+  check(alone.status().links.open === 0, 'a link opened without UDP');
+  return `in over HTTPS with ${https.files} files, and where there is none: ${await bob.page.textContent('#notice')}`;
 }
 
 async function headers() {
@@ -793,7 +821,7 @@ async function agent() {
   return 'the skill and both guides match this release';
 }
 
-const cases = { agent, visit, hosts, files, headers, deploy, list, worker, nobody, first };
+const cases = { agent, visit, hosts, files, blocked, headers, deploy, list, worker, nobody, first };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {
@@ -805,7 +833,8 @@ for (const name of named) {
 const nodePort = await freePort();
 let node = await startNode(nodePort);
 const web = await startWeb(await build('page'), nodePort);
-const browser = await chromium.launch({ args: (process.env.CHROMIUM_ARGS ?? '').split(' ').filter(Boolean) });
+const launch = (...more) => chromium.launch({ args: [...(process.env.CHROMIUM_ARGS ?? '').split(' ').filter(Boolean), ...more] });
+const browser = await launch();
 let failed = false;
 for (const [name, run] of Object.entries(cases)) {
   if (named.length > 0 && !named.includes(name)) continue;

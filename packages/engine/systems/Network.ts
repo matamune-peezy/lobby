@@ -24,6 +24,8 @@ import { System } from './System';
 import type { WorldOptions } from '../World';
 import { routes } from '../extras/transport/TransportRoutes';
 import type { Routes } from '../extras/transport/TransportRoutes';
+import { linkSockets } from '../extras/transport/TransportSockets';
+import type { LinkSocketHears, SocketTransport } from '../extras/transport/TransportSockets';
 import type { NodeAddress, Transport, TransportEvents } from '../extras/transport/Transport';
 import { areaArgs, sameAreas, worldError } from '../extras/world/WorldList';
 import type { Area } from '../extras/world/WorldList';
@@ -539,6 +541,9 @@ export class Network extends System<NetworkEvents> {
   /** The I/O the state machine's messages go through, from `init` on. */
   #transport!: Transport;
   #routes?: Routes;
+  #sockets?: SocketTransport;
+  /** What `setLinkAddress` was told, for a network that has yet to begin. */
+  #linkAddress?: string;
   /** Who voice told to be told of its channels, kept for the transport that takes the links over as the network begins. */
   #voiceEvents?: VoiceChannelEvents;
   /**
@@ -996,6 +1001,11 @@ export class Network extends System<NetworkEvents> {
     return this.#routes?.peerRoute(peer);
   }
 
+  /** Whether a node has let this client in with a standalone host and the link to it is not open: not yet, or not at all. */
+  unlinked(host: string): boolean {
+    return this.#ready && this.#client.direct_only(host) && this.peerRoute(host) === undefined;
+  }
+
   /**
    * Every node of the world's list, in the order of their numbers: the nodes the world gave, in the order given,
    * and after them those `setNodes` brought; or the one node the transport found, once it has found it.
@@ -1156,6 +1166,25 @@ export class Network extends System<NetworkEvents> {
    */
   setFilesAddress(address: string | undefined): boolean {
     return this.#machine().set_files_address(address);
+  }
+
+  /**
+   * Says where visitors reach this standalone host over HTTPS for their links, or that they do not. Whoever serves that
+   * address asks `admitSocket` of each WebSocket that is opened there.
+   */
+  setLinkAddress(address: string | undefined): void {
+    this.#linkAddress = address;
+    this.#sockets?.setLinkAddress(address);
+  }
+
+  /** Who hears of the WebSocket of a visitor who came with this secret, or `undefined` if nobody with it is waited for. */
+  admitSocket(secret: string): LinkSocketHears | undefined {
+    return this.#left || this.#destroyed ? undefined : this.#sockets?.admit(secret);
+  }
+
+  /** How many links between a standalone host and its visitors are open over a WebSocket. */
+  get overSockets(): number {
+    return this.#sockets?.overSockets() ?? 0;
   }
 
   /** Has one node tell of the people on the street out to `metres` from now on (`crowd`), or of nobody with 0. */
@@ -1487,7 +1516,9 @@ export class Network extends System<NetworkEvents> {
         client = this.#make({ rootSeed: seed, deviceSeed: randomBytes(32) });
       }
       if (this.#transport.relay) {
-        this.#routes = routes(this.#transport, client, () => this.#pump());
+        this.#sockets = linkSockets(this.#transport, client, this.#role === 'standalone');
+        this.#sockets.setLinkAddress(this.#linkAddress);
+        this.#routes = routes(this.#sockets, client, () => this.#pump());
         this.#transport = this.#routes;
         if (this.#voiceEvents) this.#routes.voice?.start(this.#voiceEvents);
       }

@@ -1,4 +1,4 @@
-// The block's files over HTTPS (../src/files.ts) and the certificate a host gets itself (../src/acme.ts), against an authority
+// The block's files and visitors' links over HTTPS (../src/files.ts, ../src/sockets.ts) and the certificate a host gets itself (../src/acme.ts), against an authority
 // that is this process (./fixtures/authority.mjs). Everything is on the loopback, which is said to be public.
 
 import assert from 'node:assert/strict';
@@ -11,6 +11,7 @@ import { connect as connectTcp, createServer as createTcpServer } from 'node:net
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { connect as connectTls } from 'node:tls';
+import { WebSocket } from 'ws';
 
 import { freePort } from '../../../packages/engine/tests/node.mjs';
 import { certificateFor } from '../src/acme.ts';
@@ -30,9 +31,9 @@ function block(...sizes) {
 }
 
 /** Serves `blob` as `options` say. `said` is what the host was told, and `now` the last of it once there is one. */
-async function serving(t, options, { blob = () => undefined, bind = ADDRESS, port, announce, limited = false } = {}) {
+async function serving(t, options, { blob = () => undefined, admits = () => undefined, bind = ADDRESS, port, announce, limited = false } = {}) {
   const said = [];
-  const files = await serveFiles({ how: 'auto', isPublic: () => true, ...options }, { rtc: { bind, port, announce }, limited, blob, said: (now) => void said.push(now) });
+  const files = await serveFiles({ how: 'auto', isPublic: () => true, ...options }, { rtc: { bind, port, announce }, limited, blob, admits, said: (now) => void said.push(now) });
   t.after(() => files.stop());
   return { files, said, now: async () => (await until(() => said.length > 0), said.at(-1)) };
 }
@@ -239,7 +240,7 @@ test('behind a web server the files are served by plain HTTP on the loopback, un
   const takes = async (told) => (await get(`http://${ADDRESS}:${port}`, `/lamp/${names[0]}`, { plain: true, headers: { 'x-forwarded-for': told } })).status;
   assert.deepEqual([await takes('203.0.113.7'), await takes('1.1.1.1, 203.0.113.7'), await takes('2.2.2.2,203.0.113.7'), await takes('3.3.3.3, 203.0.113.7')], [200, 200, 200, 429]);
   assert.deepEqual([await takes('203.0.113.8'), await takes('nobody')], [200, 200]);
-  await assert.rejects(serveFiles({ how: { port, url: 'https://example.com/lamp' }, folder: '/nowhere' }, { rtc: { bind: ADDRESS }, limited: false, blob, said() {} }), (error) => {
+  await assert.rejects(serveFiles({ how: { port, url: 'https://example.com/lamp' }, folder: '/nowhere' }, { rtc: { bind: ADDRESS }, limited: false, blob, admits() {}, said() {} }), (error) => {
     assert.ok(error instanceof Refusal);
     assert.equal(error.message, `--files: port ${port} of 127.0.0.1 cannot be had (EADDRINUSE)`);
     return true;
@@ -252,7 +253,6 @@ test('where files cannot or may not go over HTTPS nobody is asked for anything, 
   const { directory, asked } = await authority(t, { port: 1 });
   const reasonOf = async (options, host) => (await (await serving(t, { folder, directory, ...options }, host)).now()).reason;
   assert.equal(await reasonOf({ how: 'off' }), '--files off');
-  assert.match(await reasonOf({}, { limited: true }), /^--upload limits/);
   // By the rule a host goes by when nobody says otherwise.
   assert.match(await reasonOf({ isPublic: undefined }, { bind: '192.168.1.20' }), /^this machine's address, 192\.168\.1\.20, is not a public one/);
   assert.match(await reasonOf({ isPublic: undefined }, { bind: '172.26.4.18', announce: '100.64.0.1' }), /^this machine's address, 100\.64\.0\.1, /);
@@ -320,4 +320,76 @@ test('one address takes no more than its share of the connections, and no file i
   read = 0;
   for (const method of ['GET', 'HEAD']) assert.equal((await get(address, `/${names[0]}`, { method })).status, 429);
   assert.equal(read, 0);
+});
+
+/** Asks for a WebSocket at `url` as a visitor's frame does. It gives the socket once it is open, or the status that came instead. */
+const visit = (url, protocols) =>
+  new Promise((done, failed) => {
+    const socket = new WebSocket(url.replace(/^http/, 'ws'), protocols, { rejectUnauthorized: false, localAddress: '127.0.0.3' });
+    socket.on('open', () => done(socket)).on('unexpected-response', (_, { statusCode }) => done(statusCode)).on('error', failed);
+  });
+
+test('a visitor who is waited for gets a WebSocket for its link, and nobody else', async (t) => {
+  const [folder, port, own] = [await tempDir(t), await freePort(), await freePort()];
+  await put(folder, 150 * HOUR);
+  const heard = [];
+  let link;
+  const asked = [];
+  const admits = (secret) => {
+    asked.push(secret);
+    if (secret !== 'known') return undefined;
+    return { opened: (socket) => (link = socket), message: (bytes) => heard.push([...bytes]), closed: () => heard.push('closed') };
+  };
+  const { names, blob } = block(1000);
+  const { now, files } = await serving(t, { folder, port }, { blob, admits });
+  const web = await serving(t, { how: { port: own, url: 'https://example.com/lamp' }, folder }, { blob, admits });
+  await now();
+
+  for (const [url, stop] of [[`https://${ADDRESS}:${port}/link`, () => files.stop()], [`http://${ADDRESS}:${own}/lamp/link`, () => web.files.stop()]]) {
+    asked.length = 0;
+    assert.equal(await visit(url, ['mv-link', 'stranger']), 403);
+    assert.deepEqual(asked, ['stranger']);
+    for (const [other, protocols] of [[url, []], [url, ['known']], [url, ['known', 'mv-link']], [`${url}s`, ['mv-link', 'known']], [url.replace(/link$/, names[0]), ['mv-link', 'known']]]) {
+      assert.equal(await visit(other, protocols), 403, `${other} ${protocols}`);
+    }
+
+    const visitor = await visit(url, ['mv-link', 'known']);
+    assert.equal(visitor.protocol, 'mv-link');
+    visitor.send(Uint8Array.of(0, 1, 2));
+    await until(() => heard.length === 1);
+    assert.deepEqual(heard.splice(0), [[0, 1, 2]]);
+    const came = [];
+    visitor.on('message', (data, binary) => came.push([...data, binary]));
+    let gone = 0;
+    link.send(Uint8Array.of(2, 3), () => (gone += 1));
+    await until(() => came.length === 1 && gone === 1);
+    assert.deepEqual([came, link.queued()], [[[2, 3, true]], 0]);
+    assert.equal((await get(url.replace(/\/link$/, ''), `/${names[0]}`, { plain: true })).status, 200, 'the files are there beside it');
+
+    // One that is longer than any peer sends ends the link, and so does the end of the host.
+    visitor.send(new Uint8Array(64 * 1024 + 2));
+    await until(() => heard.length === 1);
+    assert.deepEqual(heard.splice(0), ['closed']);
+    const next = await visit(url, ['mv-link', 'known']);
+    const closed = new Promise((done) => next.on('close', done));
+    await stop();
+    await closed;
+    await until(() => heard.length === 1);
+    heard.length = 0;
+  }
+});
+
+test('open links do not count against what one address may have, and a host that limits what it sends has links there and no files', async (t) => {
+  const [folder, port] = [await tempDir(t), await freePort()];
+  await put(folder, 150 * HOUR);
+  const { names, blob } = block(1000);
+  const { now } = await serving(t, { folder, port }, { blob, limited: true, admits: () => ({ opened() {}, message() {}, closed() {} }) });
+  const { address, reason } = await now();
+  assert.equal(address, `https://${ADDRESS}:${port}`);
+  assert.match(reason, /^files go over the links/);
+  assert.equal((await get(address, `/${names[0]}`)).status, 404);
+  const visitors = [];
+  for (let i = 0; i < 40; i += 1) visitors.push(await visit(`${address}/link`, ['mv-link', 'known']));
+  assert.ok(visitors.every((visitor) => visitor instanceof WebSocket));
+  for (const visitor of visitors) visitor.terminate();
 });

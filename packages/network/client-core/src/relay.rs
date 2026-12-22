@@ -206,7 +206,7 @@ impl Attempt {
 }
 
 impl Client {
-    /// Whether this introduction requires direct WebRTC, with no relay fallback.
+    /// Whether the link of this introduction goes between the two ends alone, with no relay to fall back to.
     pub fn direct_only(&self, peer: PeerKey) -> bool {
         self.peers.get(&peer).is_some_and(|p| p.direct_only)
     }

@@ -42,6 +42,7 @@
 
 import type { VoiceChannels } from '../voice/VoiceNetwork';
 import type { SkylineAnswer } from './TransportSkyline';
+import type { ReachHost } from './TransportSockets';
 import type { Area } from '../world/WorldList';
 
 /** Where a node is: the id it has to prove, as 64 hex digits, and its WebSocket address. */
@@ -151,9 +152,14 @@ export interface Transport {
 
   /**
    * Also try direct links for players and tab hosts, exposing addresses to those peers.
-   * Standalone host links always use WebRTC regardless of this test option.
+   * Links to standalone hosts go through no node regardless of this test option.
    */
   readonly direct?: boolean;
+  /**
+   * Opens a WebSocket at the address of a standalone host, for the link of a visitor (./TransportSockets). Without it links
+   * to such hosts use WebRTC.
+   */
+  readonly reachHost?: ReachHost;
   /** Explicit node list when supplied by the transport itself. */
   readonly nodes?: readonly NodeAddress[];
   /** The areas of the world whose list `nodes` is, if it has any (../world/WorldList). Only with `nodes`. */

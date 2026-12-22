@@ -82,16 +82,16 @@ export function framePolicy() {
   return ["default-src 'none'", "script-src 'unsafe-inline' 'unsafe-eval' blob:", 'worker-src blob:', 'sandbox allow-scripts'];
 }
 
-/** Where the frame that fetches blocks' files is served: FILES_FRAME_PATH of packages/engine/extras/transport/FileDownloads.ts. */
+/** Where the frame that connects to blocks' hosts is served: FILES_FRAME_PATH of packages/engine/extras/transport/FilesFrame.ts. */
 export const FILES_FRAME_PATH = '/files.html';
 
 /**
  * The policy of that frame, in its server's headers; the file has its own as well (apps/web/vite.config.ts), which
- * allows its one script by its hash. It has no origin and connects to any address over HTTPS, since a block's host
- * is anywhere, and does nothing else.
+ * allows its one script by its hash. It has no origin and connects to any address over HTTPS, with WebSockets too,
+ * since a block's host is anywhere, and does nothing else.
  */
 export function filesFramePolicy() {
-  return ["default-src 'none'", "script-src 'unsafe-inline'", 'connect-src https:', 'sandbox allow-scripts'];
+  return ["default-src 'none'", "script-src 'unsafe-inline'", 'connect-src https: wss:', 'sandbox allow-scripts'];
 }
 
 /**

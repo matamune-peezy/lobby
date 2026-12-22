@@ -6,7 +6,8 @@
 // The nodes named in the page's address come first, then those the page was given. An explicit list uses
 // Network's multi-node dialler. With no list we discover one node.
 //
-// By default only standalone host links need an RTCPeerConnection. With `direct` we also try other peers.
+// By default only links to standalone hosts that have no address for a WebSocket need an RTCPeerConnection. With
+// `direct` we also try other peers.
 //
 // What only a browser has is named in few places: the page's address and a request in `findNode`, the
 // browser's storage in `browserSeed`, the page going away in `onLeaving`, and the line that makes an
@@ -18,6 +19,7 @@ import { rtcLinks } from './TransportLinks';
 import { fetchTile } from './TransportSkyline';
 import { nodeSocket } from './TransportSocket';
 import type { NodeSocket, SocketEvents } from './TransportSocket';
+import type { ReachHost } from './TransportSockets';
 import type { NodeAddress, Transport, TransportEvents } from './Transport';
 import type { Area } from '../world/WorldList';
 
@@ -35,9 +37,9 @@ const RECONNECT_MS = 2000;
  * `nodes` is the world's list of nodes, and `areas` its areas. `?node=<id>@<ws url>` in the page's address, once or
  * several times, goes before it, and then the world has no areas, but on a page that came over https a node of the
  * list stays where the list says it is (see `namedNode`). An empty list is a world without a node, which is said like a node that was not found. Left
- * out, this is the development world (see `findNode`).
+ * out, this is the development world (see `findNode`). `reachHost` opens the WebSockets to blocks' hosts (./FilesFrame).
  */
-export function browserTransport(options: PeerOptions & { nodes?: readonly NodeAddress[]; areas?: readonly Area[] } = {}): Transport {
+export function browserTransport(options: PeerOptions & { nodes?: readonly NodeAddress[]; areas?: readonly Area[]; reachHost?: ReachHost } = {}): Transport {
   const names = new URLSearchParams(globalThis.location?.search).getAll('node');
   const listed = names.length > 1 ? names.map((name) => namedNode(name, options.nodes)) : names.length === 0 ? options.nodes : undefined;
   const nodes = listed?.length ? listed : undefined;
@@ -122,6 +124,7 @@ export function browserTransport(options: PeerOptions & { nodes?: readonly NodeA
     } : {}),
     relay: true,
     ...(options.direct ? { direct: true } : {}),
+    ...(options.reachHost ? { reachHost: options.reachHost } : {}),
     nodeBuffered: (node) => sockets.get(node)?.queued() ?? 0,
     fetchSkyline: fetchTile,
     start(listener, settings) {

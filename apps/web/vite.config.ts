@@ -144,11 +144,11 @@ function sandboxDocument(): string {
   return frameDocument('../../packages/engine/sandbox/inside/frame.js', (hash) => `script-src ${hash} 'unsafe-eval' blob:; worker-src blob:`);
 }
 /**
- * The document of the frame that fetches blocks' files over HTTPS (mv-engine/extras/transport/FileDownloads.ts,
+ * The document of the frame that connects to blocks' hosts over HTTPS (mv-engine/extras/transport/FilesFrame.ts,
  * FILES_FRAME_PATH), made in the same way: it may connect to any address over HTTPS, which the page may not.
  */
 function filesDocument(): string {
-  return frameDocument('../../packages/engine/extras/transport/filesFrame.js', (hash) => `script-src ${hash}; connect-src https:`);
+  return frameDocument('../../packages/engine/extras/transport/filesFrame.js', (hash) => `script-src ${hash}; connect-src https: wss:`);
 }
 /** A document of the script in this file and nothing else, with the policy `allow` makes of the script's hash. */
 function frameDocument(file: string, allow: (hash: string) => string): string {

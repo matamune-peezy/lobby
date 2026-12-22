@@ -1,13 +1,15 @@
-// The one script of the frame that fetches blocks' files over HTTPS for the page (./FileDownloads.ts).
+// The one script of the frame that connects to blocks' hosts over HTTPS for the page (./FilesFrame.ts): it fetches
+// their files and holds the WebSockets of the links to them.
 //
 // The page may connect to the world's own servers and to nothing else (deploy/page-policy.mjs), and a block's
-// files come from wherever its host is. So they are fetched here: in a file of its own, /files.html, which the page's
+// host is anywhere. So it is done here: in a file of its own, /files.html, which the page's
 // build makes of this text and allows it by its hash (apps/web/vite.config.ts), with a policy that lets it connect
 // over HTTPS and do nothing else. The frame has no origin, so no storage, no cookies and nothing of the page's.
-// It is handed an address and gives back bytes, which the page checks against the file's name.
+// It is handed an address and gives back bytes. The page checks a file against its name, and who is at the other end
+// of a link by the key it proves.
 //
 // A page that was loaded before a deploy loads the file that is served after it, so what goes between this script
-// and ./FileDownloads.ts is never changed, only added to:
+// and ./FilesFrame.ts is never changed, only added to:
 //
 //   up    'ready', once
 //   down  { t: 'get', id, url, length }   fetch this; a file longer than `length` is not the file
@@ -15,6 +17,13 @@
 //   up    { t: 'some', id, bytes }        so many bytes have come, now and then
 //   up    { t: 'whole', id, buffer }      all `length` bytes, moved and not copied
 //   up    { t: 'none', id }               it could not be had
+//
+//   down  { t: 'link', id, url, protocols }   open a WebSocket there
+//   up    { t: 'open', id }               it is open
+//   down  { t: 'send', id, buffer }       send this on it, as one binary message
+//   up    { t: 'came', id, buffer }       one binary message came on it
+//   down  { t: 'shut', id }               close it, and say nothing more of it
+//   up    { t: 'shut', id }               it closed, or could not be opened
 (() => {
   'use strict';
   if (self.origin !== 'null' || parent === self) return;
@@ -56,9 +65,37 @@
     }
   }
 
+  const sockets = new Map();
+
+  function link({ id, url, protocols }) {
+    const shut = () => {
+      if (sockets.delete(id)) page.postMessage({ t: 'shut', id }, '*');
+    };
+    sockets.set(id, undefined);
+    try {
+      const socket = new WebSocket(url, protocols);
+      sockets.set(id, socket);
+      socket.binaryType = 'arraybuffer';
+      socket.onopen = () => sockets.has(id) && page.postMessage({ t: 'open', id }, '*');
+      socket.onmessage = ({ data }) => {
+        if (sockets.has(id) && typeof data !== 'string') page.postMessage({ t: 'came', id, buffer: data }, '*', [data]);
+      };
+      socket.onclose = shut;
+    } catch {
+      shut();
+    }
+  }
+
   addEventListener('message', ({ source, data }) => {
     if (source !== page) return;
     if (data.t === 'get') void get(data);
+    if (data.t === 'link') link(data);
+    if (data.t === 'send' && sockets.get(data.id)?.readyState === 1) sockets.get(data.id).send(data.buffer);
+    if (data.t === 'shut') {
+      const socket = sockets.get(data.id);
+      sockets.delete(data.id);
+      socket?.close();
+    }
     if (data.t === 'leave') {
       const controller = open.get(data.id);
       open.delete(data.id);

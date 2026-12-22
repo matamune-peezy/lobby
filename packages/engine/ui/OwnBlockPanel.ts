@@ -316,7 +316,7 @@ export class OwnBlockPanel {
     text(this.#online, state === 'own-host' ? 'A new key for your host' : 'Keep it online');
     text(this.#onlineNote, state === 'own-host'
       ? 'A computer of yours serves your block, also while this page is closed. Its key lasts 90 days from the day you made it: before then, make a new one here and have your agent put it in place.'
-      : 'A Linux, macOS or Windows computer can keep your block online while it stays awake. Visitors connect directly over UDP and can see its IP address. Use a VPS to keep your home IP private. You’ll get a private key file and instructions for your agent.');
+      : 'A Linux, macOS or Windows computer can keep your block online while it stays awake. Visitors connect directly and can see its IP address. A VPS keeps your home IP private, and visitors on VPNs can enter there too. You’ll get a private key file and instructions for your agent.');
     this.#down.hidden = !here && !elsewhere;
     text(this.#down, invalid && state === 'starting' ? 'Stop checking' : elsewhere ? 'Do not wait for it' : 'Take it down');
     // What is to be done next is the one that stands out.

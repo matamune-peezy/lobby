@@ -18,7 +18,7 @@ use mv_content::{Content, ContentConfig, ContentEvent, ContentOutput, SceneView}
 use mv_proto::mv_identity::{Bytes32, DeviceIdentity, DevicePublicKey, IdentityId, RootKey};
 use mv_proto::{
     BlobRef, Block, BlockBounds, ByeReason, MAX_NODE_MESSAGE_LEN, MAX_PEER_BLOB_LEN, Message, NodeId, NodeToClient,
-    PeerDatagram, PeerKey, PeerReliable, RelayClass, World,
+    PeerDatagram, PeerKey, PeerReliable, RelayClass, SOCKET_VERSION, World,
 };
 use mv_rtc::{BLOB_LOW_MARK, BLOB_QUEUE_CAP, LinkEvent, Links, MAX_BLOB_MESSAGE_LEN, RtcConfig};
 use tokio::sync::{mpsc, oneshot};
@@ -1110,6 +1110,11 @@ impl Driver {
                     self.stats.link_opens += 1;
                     if self.config.direct || self.client.direct_only(peer) {
                         self.links.open(peer.0.0, initiator);
+                        // The bot has no WebSocket for a link, and a standalone host waits to hear which it is to be.
+                        let waits = self.client.agreed_version(&peer).is_some_and(|version| version >= SOCKET_VERSION);
+                        if waits && !initiator && self.client.direct_only(peer) {
+                            self.client.link_signal(peer, br#"{"type":"rtc"}"#.to_vec(), self.clock.now_ms());
+                        }
                     } else {
                         self.relayed.open(&mut self.client, peer, initiator, self.clock.now_ms());
                     }

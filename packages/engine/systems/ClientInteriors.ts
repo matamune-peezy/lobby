@@ -420,7 +420,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
     download?: number;
     openSince?: number;
   };
-  #blocked?: { block: BlockInfo; reason: string };
+  #blocked?: { block: BlockInfo; reason: string; unlinked?: boolean };
   /** The block whose side the visitor rides into. */
   #ridden?: BlockInfo;
 
@@ -714,10 +714,10 @@ export class ClientInteriors extends System<InteriorsEvents> {
   /** Once the visitor heads in, keep that block through loading and the last step.
    * Only a failure or the block going away interrupts entry. */
   #approach(near: BlockInfo[]): void {
-    const { entities: { player: { body } }, graphics, mounts, programs, physics, time } = this.world;
+    const { entities: { player: { body } }, graphics, mounts, network, programs, physics, time } = this.world;
     const { position, requested } = body;
     this.#ridden = undefined;
-    if (this.#blocked && !near.includes(this.#blocked.block)) this.#blocked = undefined;
+    if (this.#blocked && (!near.includes(this.#blocked.block) || (this.#blocked.unlinked && !network.unlinked(this.#blocked.block.host)))) this.#blocked = undefined;
     if (this.#entry && !near.includes(this.#entry.block)) {
       // The wall can disappear with the claim. Stop the automatic step too.
       body.stop();
@@ -766,7 +766,10 @@ export class ClientInteriors extends System<InteriorsEvents> {
       }
       entry.download = files?.complete ? 1 : bytesTotal ? bytes / bytesTotal : undefined;
       if (time - entry.lastProgress >= ENTRY_IDLE_SECONDS) {
-        this.#blocked = { block, reason: 'Couldn’t enter this block. Step away and try again.' };
+        // The host is there, or its node would not have let the visitor in: something between the two lets nothing through.
+        const unlinked = network.unlinked(block.host);
+        const reason = unlinked ? 'Can’t connect to this block. A VPN or your network may be blocking it.' : 'Couldn’t enter this block. Step away and try again.';
+        this.#blocked = { block, reason, unlinked };
         this.#entry = undefined;
       }
     } else if (this.enclosed(block)) {

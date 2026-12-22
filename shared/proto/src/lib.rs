@@ -116,14 +116,18 @@ pub const MAX_ROUTES: u16 = 1024;
 
 /// The newest version of what two peers say to each other that this crate describes: the messages
 /// on their link, and what a block's host serves. Version 1 is everything this crate describes, as of
-/// [`RELEASE`] 1. Version 2 adds [`PeerReliable::Files`].
+/// [`RELEASE`] 1. Version 2 adds [`PeerReliable::Files`]. Version 3 adds links to a standalone host over a
+/// WebSocket (*Links over a WebSocket* at [`Signal`]).
 ///
 /// Each peer tells its nodes the newest and the oldest version it speaks
 /// ([`ClientToNode::Speaks`]). Two peers are **compatible** if the newest of each is at least the
 /// oldest of the other, and the version between them is the lower of their two newest. A node
 /// introduces only compatible peers, and tells each the other's newest where it is not its own
 /// ([`NodeToClient::Versions`]).
-pub const PEER_VERSION: u16 = 2;
+pub const PEER_VERSION: u16 = 3;
+/// First peer version whose visitors ask a standalone host for its address first: see *Links over a WebSocket* at
+/// [`Signal`].
+pub const SOCKET_VERSION: u16 = 3;
 /// First peer version with [`PeerReliable::Files`].
 pub const FILES_VERSION: u16 = 2;
 /// The oldest version of what two peers say to each other that is still spoken. See
@@ -1197,6 +1201,32 @@ pub enum VisitRefusal {
 /// The payload is opaque to the protocol: the transport that opens links defines it (for WebRTC,
 /// an offer, an answer or a candidate). Signing it binds the link's encryption keys to the
 /// sender's device key, so a node that passes signalling on cannot put itself in the middle.
+///
+/// # Links over a WebSocket
+///
+/// A standalone host with an address of its own on the web takes its visitors' links there, as a WebSocket over
+/// HTTPS, which also gets through a network or a VPN that lets no UDP through. Two that agree on version 3
+/// ([`SOCKET_VERSION`]) find out so, each payload one JSON object with a `type`, as those of WebRTC are:
+///
+/// 1. The visitor asks: `{"type":"socket","proof":"<64 hex digits>"}`. The proof is the SHA-256 of a secret it made
+///    for this one link: 64 lower-case hex digits, hashed as they are written. It asks again with the same proof while
+///    it hears nothing. A visitor that will not have a WebSocket begins WebRTC instead: it makes the offer if it is
+///    the initiator, and says `{"type":"rtc"}` if it is not.
+/// 2. The host answers `{"type":"socket","address":"https://…"}`, and waits. A host without an address begins WebRTC as
+///    with any other peer, and answers `{"type":"socket"}` if it waits for the visitor's offer.
+/// 3. The visitor opens a WebSocket at `<address>/link`, with `wss` for `https`, and offers two subprotocols: `mv-link`
+///    and the secret. The host takes the connection only with the secret of a proof it was told and still waits
+///    for, once, and answers `mv-link`. The link is open.
+/// 4. A visitor that does not get through begins WebRTC, as in 1, and the host follows. An ask with another proof
+///    says that the visitor has given its attempt up, or its link, and has started again.
+///
+/// The certificate of the address proves the host, since the host signed the address. The secret proves the visitor,
+/// since it signed the proof, and only the host hears the secret. So a node can put itself on neither side.
+///
+/// Each binary message on the WebSocket is one byte that says what it is and then the message: 0 what the `ctl`
+/// channel of a WebRTC link carries, 1 a [`PeerDatagram`], 2 a [`PeerBlob`]. A 3 alone says that its sender is there:
+/// the host sends one every five seconds, the visitor answers each, and either takes a link on which it heard nothing for
+/// twenty seconds for dead. Any other first byte is ignored.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Signal {
     /// Rises with every signal one peer sends another. Track received counters separately for WebRTC and relay signals, which can take different paths. The sender uses its current time, or one

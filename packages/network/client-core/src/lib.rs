@@ -192,8 +192,10 @@
 //! [`ClientEvent::VisitOver`] say how each visit goes, and [`Client::visits`] where each stands.
 //!
 //! * **Standalone hosts.** A [`NodeToClient::VisitingDirect`] grant for a requested visit means
-//!   the link in the following introduction uses only WebRTC. Both sides can learn the other's
-//!   address before the avatar enters. The driver checks [`Client::direct_only`] on every attempt.
+//!   the link in the following introduction goes to the host itself and through no node: over a WebSocket
+//!   at the host's own address if it has one and the two speak [`mv_proto::SOCKET_VERSION`], over WebRTC
+//!   otherwise (see [`Signal`]). Both sides can learn the other's address before the avatar enters. The
+//!   driver checks [`Client::direct_only`] and [`Client::agreed_version`] on every attempt.
 //! * **Where to measure.** With [`VisitDistance::Box`] the avatar must actually reach the box's
 //!   vicinity, including in flight. With [`VisitDistance::GroundAhead`] the client asks early
 //!   for an avatar that is on its way over the ground: one that will come within

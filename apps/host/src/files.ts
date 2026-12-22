@@ -1,8 +1,10 @@
-// The block's files over HTTPS, beside the links to visitors: `GET <address>/<name of the file>`.
+// The host's address over HTTPS: the block's files at `<address>/<name of the file>`, and visitors' links as WebSockets
+// at `<address>/link` (./sockets.ts).
 //
-// A browser takes files over HTTPS many times as fast as over a link when it is far away, so a host serves them there
-// whenever it can, and tells each visitor the address with the scene. A visitor who cannot use it, or whom
-// it fails, takes the same files over the link. Nothing depends on it, and nothing has to be asked for:
+// A browser takes files over HTTPS many times as fast as over a WebRTC link when it is far away, and a link over HTTPS
+// gets through networks and VPNs that let no UDP through. So a host serves both there whenever it can. A visitor
+// who cannot reach it, or whom it fails, takes the link over WebRTC and the files over the link. Nothing depends on
+// it, and nothing has to be asked for:
 //
 // * On a machine with a public address of its own, the host listens at TCP port 443 of it and gets itself a
 //   certificate for the address (./acme.ts), which lasts under a week and is renewed when half of it is over. It is
@@ -11,7 +13,7 @@
 //   restart of the machine, since the ports that are open to the others may not be open to it.
 // * With `--files <port>@<https url>` the owner's web server has the certificate and the port, and passes on what it
 //   is asked for at that URL to this port on the loopback.
-// * Anywhere else, as at home behind a router, the files go over the links alone, and `mv-host status` says why.
+// * Anywhere else, as at home behind a router, there is WebRTC alone, and `mv-host status` says why.
 //
 // A file is asked for by its digest, which only the manifest of the scene in force gives. They are the block's own
 // files, which every visitor gets, so nobody is asked who they are; what one address may take is bounded.
@@ -35,6 +37,8 @@ import { printable } from './check.ts';
 import { Refusal, codeOf, messageOf } from './errors.ts';
 import { isPublicAddress } from './fetcher.ts';
 import { cut } from './journal.ts';
+import { linkSockets } from './sockets.ts';
+import type { Admits } from './sockets.ts';
 
 /** The port a certificate is proven on, and browsers go to by themselves. */
 const HTTPS_PORT = 443;
@@ -63,13 +67,13 @@ const MAX_STREAMS = 100;
 /** How much of a file is handed to a connection in one go, in bytes: small enough that a piece of each of `MAX_STREAMS` fits what a session may hold. */
 const PIECE = 64 * 1024;
 
-/** How a host's files stand, for `mv-host status` and the journal. */
+/** How a host's address over HTTPS stands, for `mv-host status` and the journal. */
 export interface FilesSaid {
-  /** Where visitors are told to take the files from, or `null` while they go over the links alone. */
+  /** Where visitors are told to open their links and take the files from, or `null` while there is WebRTC alone. */
   address: string | null;
   /** When the certificate runs out, in Unix milliseconds, or `null` without one of the host's own. */
   until: number | null;
-  /** Why the files go over the links alone, or `null`. */
+  /** Why there is no address, or why the files go over the links although there is one, or `null`. */
   reason: string | null;
 }
 
@@ -88,10 +92,12 @@ export interface FilesOptions {
 export interface FilesHost {
   /** Where the links are bound, the port they have if the owner chose it, and the address from outside if named. */
   rtc: { bind: string; port: number | undefined; announce?: string };
-  /** Whether the owner limits what the host sends of its content. */
+  /** Whether the owner limits what the host sends of its content. The files then go over the links, which keep to it. */
   limited: boolean;
   /** The bytes of a file of the scene in force, by its name. */
   blob(name: string): Uint8Array | undefined;
+  /** Who hears of the WebSocket of a visitor, by the secret it comes with. */
+  admits: Admits;
   /** Hears each time how the files stand is another. */
   said(now: FilesSaid): void;
 }
@@ -220,10 +226,16 @@ interface Listening {
   close(): Promise<void>;
 }
 
-/** Has `server` listen at one address, and take at most `each` connections from one. It rejects with the system's error if it cannot. */
-async function listen(server: Server, bind: string, port: number, each: number): Promise<Listening> {
+/**
+ * Has `server` listen at one address, and take at most `each` connections from one, of which those that `links` takes for a
+ * visitor's link no longer count. It rejects with the system's error if it cannot.
+ */
+async function listen(server: Server, bind: string, port: number, each: number, links: Awaited<ReturnType<typeof linkSockets>>): Promise<Listening> {
   const sockets = new Set<Socket>();
   const from = new Map<string, number>();
+  /** Takes a connection off the count of its address, by the port it comes from. */
+  const counted = new Map<string, () => void>();
+  const named = ({ remoteAddress, remotePort }: Socket): string => `${remoteAddress} ${remotePort}`;
   server.maxConnections = MAX_CONNECTIONS;
   server.on('connection', (socket: Socket) => {
     // What breaks a connection is its visitor's to notice.
@@ -234,12 +246,23 @@ async function listen(server: Server, bind: string, port: number, each: number):
     if (open >= each) return void socket.destroy();
     from.set(address, open + 1);
     sockets.add(socket);
-    socket.on('close', () => {
-      sockets.delete(socket);
+    const name = named(socket);
+    const uncount = (): void => {
+      if (counted.get(name) !== uncount) return;
+      counted.delete(name);
       const left = from.get(address)! - 1;
       if (left > 0) from.set(address, left);
       else from.delete(address);
+    };
+    counted.set(name, uncount);
+    socket.on('close', () => {
+      sockets.delete(socket);
+      uncount();
     });
+  });
+  server.on('upgrade', (request: IncomingMessage, socket: Socket, head: Buffer) => {
+    const name = named(socket);
+    if (links(request, socket, head)) counted.get(name)?.();
   });
   await new Promise<void>((settle, failed) => {
     server.once('error', failed);
@@ -288,7 +311,7 @@ async function keep(path: string, text: string): Promise<void> {
   await rename(beside, path);
 }
 
-/** How the files go when the host serves none. */
+/** How the files go when the host has no address. */
 const linksAlone = (reason: string): HostFiles => ({
   status: () => ({ address: null, until: null, reason, files: 0, bytes: 0 }),
   stop: async () => {},
@@ -306,7 +329,6 @@ export async function serveFiles(options: FilesOptions, host: FilesHost): Promis
   };
   if (how === 'off') return none('--files off');
   if (how !== 'auto') return behind(how, host);
-  if (host.limited) return none('--upload limits what this host sends, and holds for the links alone');
   const address = host.rtc.announce ?? host.rtc.bind;
   if (isIP(address) !== 4 || !(options.isPublic ?? isPublicAddress)(address)) {
     return none(`this machine's address, ${address}, is not a public one of IPv4, as at home behind a router. On a rented server whose provider leads a public address to it, name that one with --rtc-public`);
@@ -314,20 +336,23 @@ export async function serveFiles(options: FilesOptions, host: FilesHost): Promis
   return bySelf(options, host, address);
 }
 
+/** Why the files go over the links although there is an address, or `null`. What the owner limits is the links' alone. */
+const linked = (host: FilesHost): string | null => (host.limited ? 'files go over the links, which keep to --upload' : null);
+
 /** The files for a web server of the owner's on this machine, which passes requests for `how.url` on to `how.port`. */
 async function behind(how: { port: number; url: string }, host: FilesHost): Promise<HostFiles> {
-  const { count, answer, tidy } = answers(host.blob, (request) => {
+  const { count, answer, tidy } = answers(host.limited ? () => undefined : host.blob, (request) => {
     // The web server's own word is the last one: what comes before it is whatever the visitor wrote there.
     const told = [request.headers['x-forwarded-for'] ?? []].flat().at(-1)?.split(',').at(-1)?.trim();
     return told === undefined || isIP(told) === 0 ? undefined : told;
   });
   let listening: Listening;
   try {
-    listening = await listen(createServer({ keepAliveTimeout: STILL_MS }, answer), '127.0.0.1', how.port, MAX_CONNECTIONS);
+    listening = await listen(createServer({ keepAliveTimeout: STILL_MS }, answer), '127.0.0.1', how.port, MAX_CONNECTIONS, await linkSockets(host.admits));
   } catch (error) {
     throw new Refusal(`--files: port ${how.port} of 127.0.0.1 cannot be had (${codeOf(error)})`);
   }
-  const now: FilesSaid = { address: how.url, until: null, reason: null };
+  const now: FilesSaid = { address: how.url, until: null, reason: linked(host) };
   host.said(now);
   const tidying = setInterval(tidy, LOOK_EVERY_MS);
   tidying.unref();
@@ -351,7 +376,7 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
   const holder = join(folder, 'holder');
   const me = String(host.rtc.port ?? '');
   const began = Date.now();
-  const { count, answer, tidy } = answers(host.blob, (request) => request.socket.remoteAddress ?? '');
+  const { count, answer, tidy } = answers(host.limited ? () => undefined : host.blob, (request) => request.socket.remoteAddress ?? '');
   const ending = new AbortController();
 
   let now: FilesSaid = { address: null, until: null, reason: `a certificate for ${address} is being asked for` };
@@ -426,7 +451,7 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
     }
     portAt = Date.now() + PORT_AGAIN_MS;
     try {
-      main = await listen(make(), host.rtc.bind, mainPort, MAX_FROM_ONE);
+      main = await listen(make(), host.rtc.bind, mainPort, MAX_FROM_ONE, await linkSockets(host.admits));
       noPort = undefined;
     } catch (error) {
       const code = codeOf(error);
@@ -477,7 +502,7 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
     const next: FilesSaid =
       at === undefined
         ? { address: null, until: null, reason: (main === undefined ? noPort : undefined) ?? noCertificate ?? now.reason }
-        : { address: `https://${address}${at.port === HTTPS_PORT ? '' : `:${at.port}`}`, until: kept!.until, reason: null };
+        : { address: `https://${address}${at.port === HTTPS_PORT ? '' : `:${at.port}`}`, until: kept!.until, reason: linked(host) };
     if (next.address === now.address && next.until === now.until && next.reason === now.reason) return;
     now = next;
     host.said(now);
@@ -493,7 +518,7 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
     }
     // The certificate of another host of this machine is good for this one too, at any port.
     if (main === undefined && beside === undefined && kept !== undefined && host.rtc.port !== undefined) {
-      beside = await listen(make(), host.rtc.bind, host.rtc.port, MAX_FROM_ONE).catch(() => undefined);
+      beside = await listen(make(), host.rtc.bind, host.rtc.port, MAX_FROM_ONE, await linkSockets(host.admits)).catch(() => undefined);
     }
     // What is there already is served while more is asked for.
     if (kept !== undefined) say();

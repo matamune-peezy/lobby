@@ -113,9 +113,8 @@ OPTIONS:
                              A program writes {{NAME}} where one goes, and it is put there only in a
                              request to its site. One that cannot be read stops the start. Keep the
                              file private (mode 0600 or a Windows ACL) [default: none]
-    --direct                 Accepted for compatibility. All visitor links use direct WebRTC.
-                             Both sides can learn each other's IP address. If UDP fails, visitors
-                             cannot connect. There is no relay fallback.
+    --direct                 Accepted for compatibility. All visitor links are direct.
+                             Both sides can learn each other's IP address
     --rtc-bind auto | <address>[:<port>]
                              Where the one UDP socket for the links to visitors is bound: an
                              address of one of this machine's interfaces, never every interface at
@@ -126,17 +125,18 @@ OPTIONS:
                              port of --rtc-bind under the same number, as on many rented servers. Visitors
                              are told it at once. Without it the host asks a node how it is seen
     --files auto | off | <port>@<https url>
-                             Whether visitors get the block's files over HTTPS, which is much faster
-                             far away. The links are used wherever it does not work. auto: on a machine
+                             Whether visitors reach the host and get the block's files over HTTPS, which
+                             is much faster far away and works on networks and VPNs that block UDP.
+                             WebRTC over UDP is used wherever it does not work. auto: on a machine
                              with a public IPv4 address of its own (that of --rtc-public, or of
-                             --rtc-bind) the host serves them at TCP port 443 of it, with a certificate
+                             --rtc-bind) the host does so at TCP port 443 of it, with a certificate
                              it gets from Let's Encrypt and renews itself, which accepts Let's Encrypt's
                              terms (letsencrypt.org/repository) and puts the address in the public list
                              of certificates. <port>@<https url>: a web server of yours passes requests
-                             for that URL on to this port of 127.0.0.1, by plain HTTP. off: the links
-                             alone. mv-host status says how it stands and why [default: auto]
-    --upload <KiB/s>         The most the host sends of its content, in KiB a second. With it, --files
-                             auto is off
+                             for that URL on to this port of 127.0.0.1, by plain HTTP, WebSockets too.
+                             off: WebRTC alone. mv-host status says how it stands and why [default: auto]
+    --upload <KiB/s>         The most the host sends of its content, in KiB a second. With it the
+                             files go over the links alone, also where these are over HTTPS
     --no-host-half           Run no host half of the program: the block is served and its
                              outside checked as ever, and the program runs at its visitors
                              alone, whose copies wait for a host half that never answers
