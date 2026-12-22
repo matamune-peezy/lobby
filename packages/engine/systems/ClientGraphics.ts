@@ -313,6 +313,24 @@ export class ClientGraphics extends System<GraphicsEvents> {
     else this.world.resync();
   };
 
+  /** Photograph the street with its current detail levels. Restore the visible batches
+   * and render target before waiting for the pixels so the next frame can draw normally. */
+  photographStreet(camera: THREE.PerspectiveCamera, target: THREE.RenderTarget) {
+    const { renderer, view, world: { stage } } = this;
+    suit(camera, renderer);
+    camera.updateMatrixWorld();
+    const previous = renderer.getRenderTarget();
+    try {
+      stage.geometry.update(camera, false);
+      renderer.setRenderTarget(target);
+      renderer.render(stage.scene, camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+      stage.geometry.update(view, false);
+    }
+    return renderer.readRenderTargetPixelsAsync(target, 0, 0, target.width, target.height);
+  }
+
   /** Draws the outside world with `view`, unless the canvas is `covered` or the page `hidden`. */
   commit(): void {
     if (!this.covered && !this.hidden) this.renderer.render(this.world.stage.scene, this.view);

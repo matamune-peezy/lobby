@@ -219,7 +219,9 @@ export function panelMaterial(atlas: THREE.Texture, programAtlas: THREE.Texture,
           side.assign(third);
           nearest.assign(toBottom);
         });
-        If(toLeft.lessThan(nearest), () => side.assign(fourth));
+        If(toLeft.lessThan(nearest), () => {
+          side.assign(fourth);
+        });
         rgb.assign(side.rgb);
         alpha.assign(side.a.mul(cover(outer, aa)).mul(float(1).sub(cover(hole, aa))));
       })

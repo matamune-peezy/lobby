@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { PerspectiveCamera } from 'three';
 import './resolve-ts.mjs';
 
 // The tablet and its panels are no systems, and are written in what Node does not run of TypeScript.
@@ -44,10 +45,9 @@ test('nothing but the stage puts anything into the outside scene or takes it out
     if (removals.length) found.removed[path] = removals;
     if (path !== 'systems/ClientStage.ts') assert.doesNotMatch(code, /(?<!#)\bscene\s*\.\s*(add|remove|attach|clear|children)\b/, path);
   }
-  // It is drawn by the graphics, and photographed for the tablet's home screen, which draws it and changes nothing in
-  // it. People are hung by the stage, which takes them out again wherever they hang.
+  // Only graphics draws the street, including photographs. Only the stage hangs and detaches people.
   assert.deepEqual(found, {
-    scene: ['systems/ClientGraphics.ts', 'ui/HeldTablet.ts'],
+    scene: ['systems/ClientGraphics.ts'],
     hang: ['systems/ClientStage.ts'],
     removed: {
       'systems/ClientStage.ts': ['object.removeFromParent();'],
@@ -57,6 +57,30 @@ test('nothing but the stage puts anything into the outside scene or takes it out
       'extras/avatar/AvatarSprites.ts': ['this.mesh?.removeFromParent();'],
     },
   });
+});
+
+test('a street photograph restores the view and render target even if drawing fails', () => {
+  const { graphics, stage } = createClientWorld();
+  const camera = new PerspectiveCamera(), photo = { width: 512, height: 384 };
+  const previous = {};
+  let target = previous, visible;
+  graphics.view = new PerspectiveCamera();
+  stage.geometry = { update(view) { visible = view; } };
+  graphics.renderer = {
+    coordinateSystem: camera.coordinateSystem, reversedDepthBuffer: false,
+    getRenderTarget: () => target,
+    setRenderTarget(value) { target = value; },
+    render(scene, view) {
+      assert.equal(scene, stage.scene);
+      assert.equal(view, camera);
+      assert.equal(visible, camera);
+      assert.equal(target, photo);
+      throw new Error('draw failed');
+    },
+  };
+  assert.throws(() => graphics.photographStreet(camera, photo), /draw failed/);
+  assert.equal(visible, graphics.view);
+  assert.equal(target, previous);
 });
 
 test('a sky or a ground that cannot be made is said, and ends the start of the world', () => {

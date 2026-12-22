@@ -6,7 +6,6 @@ import { DISTRICT_SIZE } from '../extras/world/grid';
 import { identityTint } from '../extras/world/tint';
 import { ControlPriorities } from '../extras/world/ControlPriorities';
 import type { ControlBinding } from '../systems/ClientControls';
-import { suit } from '../systems/ClientGraphics';
 import { TabletHinge } from './TabletHinge';
 
 const BLACK = new THREE.Color(0);
@@ -55,10 +54,10 @@ export class HeldTablet {
   // Frame the four corners at the nearest avenue crossing, with sky above
   // the buildings for the clock. All three crops use the same exposure.
   async #photograph(opening: number): Promise<void> {
-    const { graphics, stage } = this.world;
+    const { graphics } = this.world;
     if (!graphics.mirrors || graphics.covered || graphics.backend !== 'webgpu') return;
     this.#face.element.classList.add('skyline');
-    const { renderer, view, rig } = graphics;
+    const { rig } = graphics;
     const camera = this.#skyline;
     // The opened portrait display crops more from the sides than its cover.
     camera.fov = innerHeight >= innerWidth ? 70 : 60;
@@ -67,20 +66,8 @@ export class HeldTablet {
     const distance = Math.min(108, graphics.viewDistance * .55);
     camera.position.set(x - distance, distance * .31, z + distance * .14);
     camera.lookAt(x, distance * .36, z);
-    suit(camera, renderer);
-    camera.updateMatrixWorld();
-    const target = renderer.getRenderTarget();
-    try {
-      stage.geometry.update(camera, false);
-      renderer.setRenderTarget(this.#photo);
-      renderer.render(stage.scene, camera);
-    } finally {
-      renderer.setRenderTarget(target);
-      stage.geometry.update(view, false);
-    }
-
     const { width, height } = this.#photo;
-    const pixels = await renderer.readRenderTargetPixelsAsync(this.#photo, 0, 0, width, height);
+    const pixels = await graphics.photographStreet(camera, this.#photo);
     if (this.#opening !== opening || !this.#face.element.classList.contains('folding')) return;
     const image = new ImageData(width, height);
     image.data.set(pixels);
