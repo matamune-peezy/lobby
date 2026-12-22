@@ -86,7 +86,7 @@ async function page(blocks = [], ride = FLIES) {
       rig, camera, view: camera.clone(), pixelRatio: 1, on() {},
       renderer: { domElement: canvas, shadowMap: {}, getPixelRatio: () => 1, getRenderTarget: () => null, getClearColor: (color) => color, getClearAlpha: () => 1 },
     },
-    network: { on() {}, setPose(pose) { world.pose = pose.slice(); } },
+    network: { on() {}, unlinked: () => false, setPose(pose) { world.pose = pose.slice(); } },
     content: { list: () => [] },
     programs: { loading: ({ loading }) => !!loading, closed: ({ closed }) => (closed ? 'It is closed' : null), knows: () => false },
   };
@@ -1219,6 +1219,29 @@ test('10 seconds without new bytes from the chosen block ends entry', async () =
   run(0.1);
   assert.equal(world.interiors.entering, undefined);
   assert.equal(world.interiors.entryDownload, undefined);
+});
+
+test('a visitor whose link to the block never opened reads what may be in the way, until it opens', async () => {
+  const box = { ...block(-4, -20, true), loading: true };
+  const { body, down, up, run, world } = await page([box]);
+  let unlinked = true;
+  let notice;
+  world.network.unlinked = (host) => host === box.host && unlinked;
+  world.interiors.on('closed', (text) => { notice = text; });
+  body.reset(at(0, 0, -11.1));
+  down('KeyW');
+  run(0.2);
+  up('KeyW');
+  world.time += 11;
+  run(0.1);
+  assert.equal(world.interiors.entering, undefined);
+  assert.equal(notice, 'Can’t connect to this block. A VPN or your network may be blocking it.');
+  unlinked = false;
+  run(0.1);
+  assert.equal(notice, '');
+  down('KeyW');
+  run(0.2);
+  assert.equal(world.interiors.entering, box.host, 'they need not step away first');
 });
 
 for (const cancel of ['timeout', 'refused', 'gone']) {
