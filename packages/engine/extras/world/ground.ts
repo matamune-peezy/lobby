@@ -46,8 +46,13 @@ const HALF = (KNOWN - 1) / 2;
  * In how many tiles along each side the sheet is drawn. In one piece it is cut off right before the eye, from corners
  * kilometres away, and how deep it lies then comes out wrong by a hand's breadth or more from some places: enough to
  * hide feet, wheels and what lies on the ground.
+ *
+ * The sheet goes along with the eye. A corner of a tile that is exactly beside or below the eye of somebody who looks
+ * level leaves the graphics card nothing to go by, and the tiles around it come out blank. So the eye is over the middle
+ * of one, which an odd number has, and the sheet is turned a little from the ways that people face.
  */
-const GROUND_TILES = 48;
+const GROUND_TILES = 49;
+const GROUND_TURN = 0.4;
 
 /** The ground, and what keeps its curbs to the margins of the districts around the camera. */
 export interface Ground {
@@ -202,7 +207,7 @@ export function createGround(sky: THREE.Texture): Ground {
   let mirrors = true;
   const glass: { clear?: THREE.NodeMaterial; solid?: THREE.NodeMaterial } = { clear: make(true) };
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, GROUND_TILES, GROUND_TILES), glass.clear);
-  mesh.rotation.x = -Math.PI / 2;
+  mesh.rotation.set(-Math.PI / 2, 0, GROUND_TURN);
   mesh.frustumCulled = false;
   // Before everything else that is seen through, the lowest of the panels (../panels/PanelMesh) among it. When it is
   // solid it comes after the buildings and before the sky (./skyTexture), which then is not drawn under it.
