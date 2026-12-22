@@ -322,7 +322,7 @@ What the program keeps in its `store` is in a file beside the host's other data 
 
 Some providers (AWS, Google Cloud, Oracle) give the server a private address and lead the public one to it. There, start the host with `--rtc-bind <private address>:47700 --rtc-public <public address>`, and open UDP port 47700 and TCP port 443.
 
-A second host on the same server uses the same certificate and serves its files at the port of its links. Give it `--rtc-bind <address>:<port>` and open that port for both UDP and TCP. If a web server already has port 443, it can pass the files on. Give each host a port of its own, `--files 8101@https://example.com/garden`, and send requests for that address there. In Caddy that is `handle /garden/* { reverse_proxy 127.0.0.1:8101 }`. The host limits what one visitor may take by the `X-Forwarded-For` header, which Caddy sets; another web server has to be told to.
+A second host on the same server uses the same certificate and serves its files at the port of its links. Give it `--rtc-bind <address>:<port>` and open that port for both UDP and TCP. If a web server already has port 443, it can pass the files on. Give each host a port of its own, `--files 8101@https://example.com/garden`, and send requests for that address there. In Caddy that is `handle /garden/* { reverse_proxy 127.0.0.1:8101 }`. Give the flag from the first start on: without it a host may have port 443 before the web server does when the machine starts, and then the web server does not start. The host limits what one visitor may take by the `X-Forwarded-For` header, which Caddy sets; another web server has to be told to.
 
 ### The key
 

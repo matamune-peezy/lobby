@@ -37,15 +37,31 @@ interface Job {
   sent: boolean;
 }
 
-/** An address as files are fetched from it, or `undefined` for one that is none. */
-export function filesAddress(text: string): string | undefined {
+/** Whether a host of a URL is this computer or one of its own network, as far as its number or its name says. */
+function isNear(host: string): boolean {
+  // A URL has every address of IPv4 as four plain numbers, however it was written.
+  const [, a, b] = (/^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host) ?? []).map(Number);
+  if (a !== undefined) {
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168);
+  }
+  if (host.startsWith('[')) return !/^\[[23][0-9a-f]{3}:/.test(host);
+  const name = host.replace(/\.$/, '');
+  return !name.includes('.') || /\.(localhost|local|lan|internal|home\.arpa)$/.test(name);
+}
+
+/**
+ * An address as files are fetched from it, or `undefined` for one that is none. A block's host is a stranger, and may not
+ * have the page of a visitor knock at that visitor's own network, unless `near`: the page itself is served from there.
+ */
+export function filesAddress(text: string, near = false): string | undefined {
   if (!URL.canParse(text)) return undefined;
-  const { protocol, username, password, search, hash, origin, pathname } = new URL(text);
-  if (protocol !== 'https:' || username || password || search || hash) return undefined;
+  const { protocol, username, password, search, hash, origin, hostname, pathname } = new URL(text);
+  if (protocol !== 'https:' || username || password || search || hash || (!near && isNear(hostname))) return undefined;
   return origin + pathname.replace(/\/+$/, '');
 }
 
 export function createFileDownloads(): BlobDownloads {
+  const near = isNear(location.hostname);
   /** What was asked for and has not ended, in order, by the number the frame knows it by. */
   const jobs = new Map<number, Job>();
   let lastId = 0;
@@ -127,7 +143,7 @@ export function createFileDownloads(): BlobDownloads {
 
   return {
     get(host, text, blobs, hears) {
-      const address = filesAddress(text);
+      const address = filesAddress(text, near);
       const now = performance.now();
       if (!address || state === 'broken' || now < (again.get(address) ?? 0)) {
         // Never at once: this is called while the state machine's outputs are carried out.

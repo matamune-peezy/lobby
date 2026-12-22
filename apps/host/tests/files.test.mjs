@@ -7,7 +7,7 @@ import { mkdir, readFile, readdir, stat, utimes, writeFile } from 'node:fs/promi
 import http from 'node:http';
 import { connect as connectHttp2 } from 'node:http2';
 import https from 'node:https';
-import { createServer as createTcpServer } from 'node:net';
+import { connect as connectTcp, createServer as createTcpServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { connect as connectTls } from 'node:tls';
@@ -265,4 +265,29 @@ test('one address may take the largest block four times over at once and no more
   const next = createTcpServer();
   await new Promise((done, failed) => next.on('error', failed).listen(port, ADDRESS, done));
   next.close();
+});
+
+test('one address takes no more than its share of the connections, and no file is read for one that may not take it', async (t) => {
+  const [folder, port] = [await tempDir(t), await freePort()];
+  await put(folder, 150 * HOUR);
+  const { names, blob } = block(16 * 1024 * 1024);
+  let read = 0;
+  const { now } = await serving(t, { folder, port }, { blob: (name) => (blob(name) === undefined ? undefined : ((read += 1), blob(name))) });
+  const { address } = await now();
+
+  // Another address of the loopback is another visitor.
+  const silent = Array.from({ length: 40 }, () => connectTcp({ host: ADDRESS, port, localAddress: '127.0.0.2' }).on('error', () => {}));
+  t.after(() => silent.forEach((socket) => socket.destroy()));
+  const open = () => silent.filter((socket) => socket.readyState === 'open').length;
+  for (const socket of silent) socket.resume();
+  await until(() => open() === 32);
+  assert.equal((await get(address, '/')).status, 404, 'somebody else is not kept out');
+  silent.splice(0).forEach((socket) => socket.destroy());
+
+  const statuses = [];
+  for (let i = 0; i < 4; i += 1) statuses.push((await get(address, `/${names[0]}`)).status);
+  assert.deepEqual(statuses, [200, 200, 200, 200]);
+  read = 0;
+  for (const method of ['GET', 'HEAD']) assert.equal((await get(address, `/${names[0]}`, { method })).status, 429);
+  assert.equal(read, 0);
 });

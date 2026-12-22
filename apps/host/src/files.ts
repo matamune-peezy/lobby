@@ -49,8 +49,10 @@ const ASK_APART_MS = 2 * 60_000;
 /** What one address may take at once, and in a second in the long run, in bytes: the largest block four times over, and more than a link gives. */
 const TAKES_AT_ONCE = 64 * 1024 * 1024;
 const TAKES_A_SECOND = 1024 * 1024;
-/** How many connections there may be, and how long one may stand still, in milliseconds. */
+/** How many connections there may be, and how many of them from one address: a browser has one, and an office one address. */
 const MAX_CONNECTIONS = 512;
+const MAX_FROM_ONE = 32;
+/** How long a connection may stand still, in milliseconds. */
 const STILL_MS = 30_000;
 const HANDSHAKE_MS = 10_000;
 /** How many files one connection may ask for at once. */
@@ -111,6 +113,8 @@ function answers(blob: FilesHost['blob'], from: (request: Asks) => string | unde
   const count = { files: 0, bytes: 0 };
   /** The bytes of the files that are being sent, so that a file many take at once is held once. */
   const held = new Map<string, WeakRef<Uint8Array>>();
+  /** How long the files are that were asked for of late, so that none is read for an address that may not take it. */
+  const lengths = new Map<string, number>();
   /** What each address may still take, and as of when. */
   const left = new Map<string, { bytes: number; at: number }>();
 
@@ -165,16 +169,20 @@ function answers(blob: FilesHost['blob'], from: (request: Asks) => string | unde
     }
     // Whatever comes before the name is the owner's web server's.
     const name = /(?:^|\/)([0-9a-f]{64})$/.exec(request.url ?? '')?.[1];
-    const bytes = name === undefined ? undefined : bytesOf(name);
-    if (bytes === undefined) {
+    const length = name === undefined ? undefined : (lengths.get(name) ?? bytesOf(name)?.length);
+    const none = (): void => {
       say(404, { 'cache-control': 'no-store' });
-      return void response.end();
-    }
-    const taker = request.method === 'GET' ? from(request) : undefined;
-    if (taker !== undefined && !takes(taker, bytes.length)) {
+      response.end();
+    };
+    if (name === undefined || length === undefined) return none();
+    lengths.set(name, length);
+    const taker = from(request);
+    if (taker !== undefined && !takes(taker, length)) {
       say(429, { 'cache-control': 'no-store', 'retry-after': 60 });
       return void response.end();
     }
+    const bytes = bytesOf(name);
+    if (bytes === undefined) return none();
     // A name is the digest of the bytes, so what it names is never another.
     say(200, { 'content-type': 'application/octet-stream', 'content-length': bytes.length, 'cache-control': 'public, max-age=31536000, immutable' });
     if (request.method === 'HEAD') return void response.end();
@@ -193,6 +201,7 @@ function answers(blob: FilesHost['blob'], from: (request: Asks) => string | unde
 
   /** Forgets files nobody is being sent and addresses that may take all again. */
   function tidy(): void {
+    lengths.clear();
     for (const [name, bytes] of held) if (bytes.deref() === undefined) held.delete(name);
     const full = Date.now() - (TAKES_AT_ONCE / TAKES_A_SECOND) * 1000;
     for (const [address, { at }] of left) if (at < full) left.delete(address);
@@ -208,15 +217,26 @@ interface Listening {
   close(): Promise<void>;
 }
 
-/** Has `server` listen at one address. It rejects with the system's error if it cannot. */
-async function listen(server: Server, bind: string, port: number): Promise<Listening> {
+/** Has `server` listen at one address, and take at most `each` connections from one. It rejects with the system's error if it cannot. */
+async function listen(server: Server, bind: string, port: number, each: number): Promise<Listening> {
   const sockets = new Set<Socket>();
+  const from = new Map<string, number>();
   server.maxConnections = MAX_CONNECTIONS;
   server.on('connection', (socket: Socket) => {
-    sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
     // What breaks a connection is its visitor's to notice.
     socket.on('error', () => {});
+    const address = socket.remoteAddress ?? '';
+    const open = from.get(address) ?? 0;
+    // Nobody alone keeps the others out, nor the authority that comes to look at the proof.
+    if (open >= each) return void socket.destroy();
+    from.set(address, open + 1);
+    sockets.add(socket);
+    socket.on('close', () => {
+      sockets.delete(socket);
+      const left = from.get(address)! - 1;
+      if (left > 0) from.set(address, left);
+      else from.delete(address);
+    });
   });
   await new Promise<void>((settle, failed) => {
     server.once('error', failed);
@@ -300,7 +320,7 @@ async function behind(how: { port: number; url: string }, host: FilesHost): Prom
   });
   let listening: Listening;
   try {
-    listening = await listen(createServer({ keepAliveTimeout: STILL_MS }, answer), '127.0.0.1', how.port);
+    listening = await listen(createServer({ keepAliveTimeout: STILL_MS }, answer), '127.0.0.1', how.port, MAX_CONNECTIONS);
   } catch (error) {
     throw new Refusal(`--files: port ${how.port} of 127.0.0.1 cannot be had (${codeOf(error)})`);
   }
@@ -385,7 +405,7 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
   async function takePort(): Promise<void> {
     portAt = Date.now() + PORT_AGAIN_MS;
     try {
-      main = await listen(make(), host.rtc.bind, mainPort);
+      main = await listen(make(), host.rtc.bind, mainPort, MAX_FROM_ONE);
       noPort = undefined;
     } catch (error) {
       const code = codeOf(error);
@@ -449,7 +469,7 @@ function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFi
     if (main === undefined && Date.now() >= portAt) await takePort();
     // The certificate of another host of this machine is good for this one too, at any port.
     if (main === undefined && beside === undefined && kept !== undefined && host.rtc.port !== undefined) {
-      beside = await listen(make(), host.rtc.bind, host.rtc.port).catch(() => undefined);
+      beside = await listen(make(), host.rtc.bind, host.rtc.port, MAX_FROM_ONE).catch(() => undefined);
     }
     // What is there already is served while more is asked for.
     if (kept !== undefined) say();

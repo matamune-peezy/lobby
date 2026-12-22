@@ -6,7 +6,9 @@
 //
 // What a script on the page can read, its policy is the second step that keeps from leaving: `connect-src` lets the
 // page reach its own server, the world's nodes and the world's relays and the two Hyperliquid endpoints. The files
-// of blocks come from wherever their hosts are, so a frame of its own fetches them (FILES_FRAME_PATH). A page
+// of blocks come from wherever their hosts are, so a frame of its own fetches them (FILES_FRAME_PATH). A script on the
+// page could have that frame carry something out, as it could a link to a host or a change of the page's address, which
+// no policy here bounds either: what keeps strangers' scripts off the page is the first step. A page
 // that is open while the list gains a node does not reach that node before it is loaded again. A world file it cannot
 // make a policy of is refused, and then nothing is deployed.
 

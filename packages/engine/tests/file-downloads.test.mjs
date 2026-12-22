@@ -15,10 +15,12 @@ const blobs = (from, count) => Array.from({ length: count }, (_, i) => ({ blob: 
 
 /** A page with one frame, whose clock the test turns. */
 function page(t) {
-  const kept = Object.fromEntries(['document', 'addEventListener', 'removeEventListener', 'performance', 'setTimeout'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const kept = Object.fromEntries(['document', 'addEventListener', 'removeEventListener', 'performance', 'setTimeout', 'location'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   t.after(() => { for (const [key, value] of Object.entries(kept)) value ? Object.defineProperty(globalThis, key, value) : delete globalThis[key]; });
   const given = (key, value) => Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   const it = { now: 1000, sent: [], frames: [], listeners: new Set(), timers: [] };
+  it.at = (hostname) => given('location', { hostname });
+  it.at('example.com');
   given('performance', { now: () => it.now });
   given('setTimeout', (run, ms) => void it.timers.push({ run, at: it.now + ms }));
   given('addEventListener', (_, heard) => it.listeners.add(heard));
@@ -52,6 +54,24 @@ test('an address is one of HTTPS with a path at most, and is taken without the s
   for (const none of ['', 'lamp', 'http://1.2.3.4', 'wss://1.2.3.4', 'javascript:alert(1)', 'https://me@example.com', 'https://:pw@example.com', 'https://example.com/?a', 'https://example.com/#a']) {
     assert.equal(filesAddress(none), undefined, none);
   }
+});
+
+test('no host has the page of a visitor knock at that visitor\'s own network, but where the page is served from there', (t) => {
+  const near = ['127.0.0.1', '0x7f.1', '2130706433', '0.0.0.0', '10.1.2.3', '172.16.0.1', '172.31.0.1', '192.168.1.1', '169.254.1.1', '100.64.0.1', '224.0.0.1', '[::1]', '[::ffff:192.168.1.1]', '[fd00::1]', '[fe80::1]', 'localhost', 'localhost.', 'a.localhost', 'router', 'printer.local', 'nas.lan', 'x.home.arpa'];
+  for (const host of near) {
+    assert.equal(filesAddress(`https://${host}`), undefined, host);
+    assert.ok(filesAddress(`https://${host}`, true), host);
+  }
+  for (const host of ['1.2.3.4', '172.32.0.1', '100.128.0.1', '192.169.1.1', '[2606:4700::1]', 'example.com', 'local.example.com']) assert.ok(filesAddress(`https://${host}`), host);
+
+  const it = page(t);
+  const { heard, hears } = ears();
+  createFileDownloads().get('host', 'https://192.168.1.1', blobs(1, 1), hears);
+  assert.equal(it.frames.length, 0);
+  it.at('192.168.1.7');
+  createFileDownloads().get('host', 'https://192.168.1.1', blobs(1, 1), hears);
+  assert.equal(it.frames.length, 1);
+  assert.deepEqual(heard, []);
 });
 
 test('files are fetched by one frame with no origin, 64 at a time, and each is handed over once', (t) => {
