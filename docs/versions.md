@@ -38,7 +38,7 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 
 ### Insides of any size (API 2)
 
-Existing blocks need no changes. An inside used to stop at 2,000,000 triangles, 1,000 objects, 200,000 instances, 256 materials and 120 seconds of sound. It now draws as many as fit in the 1 GiB it may hold. Visitors still have to open and draw it, so try it on an ordinary laptop or a phone. The other limits stay, among them 4,096 solid objects: what comes later is drawn and passable. A page opened before this release keeps the old limits until it is reloaded, and leaves out what passes them. For existing programs, `block.limits` still has `objects`, `triangles`, `instances`, `materials` and `soundSeconds`, each `Infinity`.
+Existing blocks need no changes. An inside used to stop at 2,000,000 triangles, 1,000 objects, 200,000 instances, 256 materials and 120 seconds of sound. It now draws as many as fit in the 1 GiB it may hold. Visitors still have to open and draw it, so try it on an ordinary laptop or a phone. The files of a block may be 64 MiB together, up from 16, with 16 MiB for each. The other limits stay, among them 4,096 solid objects: what comes later is drawn and passable. A page opened before this release keeps the old limits until it is reloaded: it leaves out what passes them, and cannot enter a block of more than 16 MiB of files. For existing programs, `block.limits` still has `objects`, `triangles`, `instances`, `materials` and `soundSeconds`, each `Infinity`.
 
 ### Visitors in a hidden tab (API 2)
 

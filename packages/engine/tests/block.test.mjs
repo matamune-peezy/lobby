@@ -47,7 +47,7 @@ const SIZE_RULE = `[x, y, z] in whole metres, each at least 1, x and z at most $
 test('the limits are the ones the manifest and the node hold a block to', () => {
   assert.deepEqual(
     [BLOCK_FILE, DEFAULT_MAIN, BLOCK_FILE_LIMIT, MAX_FILES, MAX_PATH_BYTES, MAX_FILE_BYTES, MAX_PROGRAM_BYTES, MAX_SIDE_M, MAX_HEIGHT_M],
-    ['block.json', 'main.js', 262144, 1024, 128, 16777216, 16777216, 232, 64],
+    ['block.json', 'main.js', 262144, 1024, 128, 16777216, 67108864, 232, 64],
   );
   assert.deepEqual(
     [FORMAT.blockFile, FORMAT.blockFileLimit, FORMAT.fileLimit, FORMAT.totalLimit],
@@ -237,7 +237,7 @@ test('every file that cannot be used is a line that begins with its path, and al
       'f.js: the system does not let this host read it',
       'g.js: it cannot be read',
       'h.js: it is 16777217 bytes long, and may be at most 16777216',
-      'i.js: it was not read: the files before it are more than 16777216 bytes together already',
+      'i.js: it was not read: the files before it are more than 67108864 bytes together already',
       'j.js: the file has 0 bytes, and a file of a program has 1 to 16777216',
       'k.js: it was not read',
     ],
@@ -245,22 +245,22 @@ test('every file that cannot be used is a line that begins with its path, and al
   assert.equal(packs, before, 'files that cannot be used reached the packing');
 });
 
-test('the files are at most 16 MiB together, counted as the folder holds them', () => {
-  const half = new Uint8Array(MAX_PROGRAM_BYTES / 2).fill(47);
-  const said = { size: [6, 4, 6], files: ['main.js', 'a.bin', 'b.bin'] };
+test('the files are at most 64 MiB together, counted as the folder holds them', () => {
+  const most = new Uint8Array(MAX_FILE_BYTES).fill(47);
+  const said = { size: [6, 4, 6], files: ['main.js', 'a.bin', 'b.bin', 'c.bin', 'd.bin'] };
   const before = packs;
   // Two files with the same bytes are one blob of a manifest, and two files of a folder.
-  const over = load(said, { 'main.js': '/', 'a.bin': half, 'b.bin': half });
+  const over = load(said, { 'main.js': '/', 'a.bin': most, 'b.bin': most, 'c.bin': most, 'd.bin': most });
   assert.deepEqual(over.errors, [`block.json: the files it names are ${MAX_PROGRAM_BYTES + 1} bytes together, and a program has at most ${MAX_PROGRAM_BYTES}`]);
   assert.deepEqual(over.files, said.files);
   assert.equal(packs, before);
 
   // A reading that stopped at the budget says how far it got.
-  const stopped = load({ size: [6, 4, 6], files: ['a.bin', 'main.js', 'b.bin'] }, { 'a.bin': half, 'main.js': half.subarray(0, half.length - 1), 'b.bin': { kind: 'not-read' } });
-  assert.deepEqual(stopped.errors, ['b.bin: it was not read: the files before it are more than 16777216 bytes together already']);
+  const stopped = load({ size: [6, 4, 6], files: ['a.bin', 'main.js', 'b.bin'] }, { 'a.bin': most, 'main.js': most.subarray(1), 'b.bin': { kind: 'not-read' } });
+  assert.deepEqual(stopped.errors, ['b.bin: it was not read: the files before it are more than 67108864 bytes together already']);
 
   // Exactly the budget is a program.
-  const whole = load({ size: [6, 4, 6], files: ['main.js', 'a.bin'] }, { 'main.js': half, 'a.bin': half.map(() => 48) });
+  const whole = load({ size: [6, 4, 6], files: ['main.js', 'a.bin', 'b.bin', 'c.bin'] }, { 'main.js': most, 'a.bin': most.map(() => 48), 'b.bin': most.map(() => 49), 'c.bin': most.map(() => 50) });
   assert.deepEqual(whole.errors, []);
 });
 

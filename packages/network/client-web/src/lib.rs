@@ -207,13 +207,11 @@ pub const POSE_FLOATS: usize = 29;
 pub const CROWD_NUMBERS: usize = 9;
 
 /// The most bytes of blobs a tab holds for one block (`ContentConfig::scene_budget_bytes`): a
-/// scene whose blobs add up to more is refused before any of them is fetched. It is twice the
-/// largest blob. A tab cannot give memory back once this module has grown into it, and a phone
-/// closes a tab that takes much, so a tab holds less for a block than `mv-content` would by
-/// itself. A valid manifest lists at most `mv_proto::MAX_PROGRAM_LEN` bytes of blobs, which is
-/// half of this, so no scene is refused for this budget as it stands: it is a second bound,
-/// and the one that counts for a client that is made with less
-/// ([`ClientOptions::set_scene_budget_bytes`]).
+/// scene whose blobs add up to more is refused before any of them is fetched. A valid manifest
+/// lists at most that many (`mv_proto::MAX_PROGRAM_LEN`), so no scene is refused for this budget
+/// as it stands: it is the bound that counts for a client that is made with less
+/// ([`ClientOptions::set_scene_budget_bytes`]). A tab cannot give memory back once this module
+/// has grown into it, and a phone closes a tab that takes much.
 ///
 /// The budgets count the bytes of blobs. They bound the tab's memory only if a blob takes no
 /// more memory than its bytes, also while it arrives: `mv-content` has to make room for a blob
@@ -221,14 +219,15 @@ pub const CROWD_NUMBERS: usize = 9;
 /// end at up to twice the blob's bytes and, each time it moved, hold the old and the new
 /// together: three times the blob's bytes. A test of this crate fetches a blob through the
 /// client and holds `mv-content` to that.
-pub const SCENE_BUDGET_BYTES: u64 = 32 * 1024 * 1024;
+pub const SCENE_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
 
 /// How many bytes of blobs a tab keeps beyond the scenes of the blocks it visits
 /// (`ContentConfig::cache_budget_bytes`), for the reason given on [`SCENE_BUDGET_BYTES`]. With
 /// the four blocks a client visits at once (`ClientConfig::max_visits`), the two budgets allow
-/// the blobs the scenes list and the cache 192 MiB together. The scenes of four valid manifests
-/// take at most 64 MiB of that (`mv_proto::MAX_PROGRAM_LEN` each), which with the cache is 128
-/// MiB, and the four manifests at most `mv_proto::MAX_MANIFEST_LEN` each besides.
+/// the blobs the scenes list and the cache 320 MiB together, if all four are as large as a block
+/// can be, and the four manifests at most `mv_proto::MAX_MANIFEST_LEN` each besides. A page
+/// fetches a block's files at its door alone, so it holds one such block, and what the cache
+/// keeps of the ones before it.
 pub const CACHE_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
 
 /// How long the device certificate of a tab is valid, counted from when its client is made: one
@@ -4065,15 +4064,13 @@ mod tests {
             config,
             ContentConfig { scene_budget_bytes: SCENE_BUDGET_BYTES, cache_budget_bytes: CACHE_BUDGET_BYTES, ..default }
         );
-        // The numbers the two constants' docs give: twice the largest blob for a block, which is
-        // twice what a valid manifest lists, less than `mv-content` holds by itself, and 192 MiB
-        // with the blocks a client visits at once, of which valid scenes and the cache take 128.
-        assert_eq!(SCENE_BUDGET_BYTES, 2 * u64::from(MAX_BLOB_LEN));
-        assert_eq!(SCENE_BUDGET_BYTES, 2 * MAX_PROGRAM_LEN);
-        assert!(SCENE_BUDGET_BYTES < default.scene_budget_bytes && CACHE_BUDGET_BYTES < default.cache_budget_bytes);
+        // The numbers the two constants' docs give: what a valid manifest lists at most for a
+        // block, no more than `mv-content` holds by itself, and 320 MiB with the blocks a client
+        // visits at once.
+        assert_eq!(SCENE_BUDGET_BYTES, MAX_PROGRAM_LEN);
+        assert!(SCENE_BUDGET_BYTES <= default.scene_budget_bytes && CACHE_BUDGET_BYTES < default.cache_budget_bytes);
         let visited = ClientConfig::default().max_visits as u64;
-        assert_eq!(visited * SCENE_BUDGET_BYTES + CACHE_BUDGET_BYTES, 192 * 1024 * 1024);
-        assert_eq!(visited * MAX_PROGRAM_LEN + CACHE_BUDGET_BYTES, 128 * 1024 * 1024);
+        assert_eq!(visited * SCENE_BUDGET_BYTES + CACHE_BUDGET_BYTES, 320 * 1024 * 1024);
     }
 
     // ---- what the page keeps ----
@@ -4404,10 +4401,11 @@ mod tests {
             refused(&[6, 3, 6], "main.js", &given[..3], &long[..3]),
             "scene.js: the file has 16777217 bytes, and a file of a program has 1 to 16777216"
         );
-        long[0].pop();
+        let mut largest: Vec<Vec<u8>> = (0..4).map(|byte| vec![byte; MAX_BLOB_LEN as usize]).collect();
+        largest.push(vec![4]);
         assert_eq!(
-            refused(&[6, 3, 6], "main.js", &given[..3], &long[..3]),
-            format!("the program is {} bytes, over the limit of 16777216", MAX_PROGRAM_LEN + 40_300)
+            refused(&[6, 3, 6], "main.js", &["main.js", "a.js", "b.js", "c.js", "d.js"], &largest),
+            format!("the program is {} bytes, over the limit of 67108864", MAX_PROGRAM_LEN + 1)
         );
         // The manifest's own length: as many files as a program may have, with the longest paths.
         let long_paths: Vec<String> = (0..MAX_PROGRAM_FILES).map(|place| format!("{place:0128}")).collect();

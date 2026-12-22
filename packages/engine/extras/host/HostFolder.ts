@@ -131,7 +131,7 @@ export const MAX_PATH_BYTES = 128;
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
 
 /** The most bytes of all the files of a program together (`mv_proto::MAX_PROGRAM_LEN`). */
-export const MAX_PROGRAM_BYTES = 16 * 1024 * 1024;
+export const MAX_PROGRAM_BYTES = 64 * 1024 * 1024;
 
 /**
  * The longest side of a block's box along x and z, and its greatest height, in whole metres (`BLOCK_MAX_SIDE_M`,

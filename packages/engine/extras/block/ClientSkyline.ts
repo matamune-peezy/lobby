@@ -34,7 +34,7 @@ export class ClientSkyline {
 
   readonly #frustum = new Frustum();
   readonly #matrix = new Matrix4();
-  readonly #store = createBlobStore({ database: 'mv-exteriors', limits: { entries: 2048, bytes: 4 * 1024 * 1024 } });
+  readonly #store = createBlobStore({ database: 'mv-exteriors', limits: { entries: 2048, bytes: 4 * 1024 * 1024, ownerBytes: 1024 * 1024 } });
   readonly #recent = new Map<string, Uint8Array>();
   #loading = false;
   #next = 0;

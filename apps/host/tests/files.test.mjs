@@ -238,7 +238,10 @@ test('behind a web server the files are served by plain HTTP on the loopback, un
   }
   // Whom it names is, by the last address there: the ones before it are the visitor's own words.
   const takes = async (told) => (await get(`http://${ADDRESS}:${port}`, `/lamp/${names[0]}`, { plain: true, headers: { 'x-forwarded-for': told } })).status;
-  assert.deepEqual([await takes('203.0.113.7'), await takes('1.1.1.1, 203.0.113.7'), await takes('2.2.2.2,203.0.113.7'), await takes('3.3.3.3, 203.0.113.7')], [200, 200, 200, 429]);
+  // Thirteen of these are what one address may take at once.
+  const statuses = [await takes('203.0.113.7')];
+  for (let i = 0; i < 13; i += 1) statuses.push(await takes(`${i}.1.1.1,${i % 2 ? ' ' : ''}203.0.113.7`));
+  assert.deepEqual(statuses, [...Array(13).fill(200), 429]);
   assert.deepEqual([await takes('203.0.113.8'), await takes('nobody')], [200, 200]);
   await assert.rejects(serveFiles({ how: { port, url: 'https://example.com/lamp' }, folder: '/nowhere' }, { rtc: { bind: ADDRESS }, limited: false, blob, admits() {}, said() {} }), (error) => {
     assert.ok(error instanceof Refusal);
@@ -274,9 +277,10 @@ test('one address may take the largest block four times over at once and no more
     const request = https.get(`${address}/${names[0]}`, { rejectUnauthorized: false, agent: false }, (response) => response.once('data', () => (request.destroy(), done())));
     request.on('error', () => {});
   });
+  // The largest block is four of the largest file.
   const taken = [];
-  for (let i = 0; i < 4; i += 1) taken.push((await get(address, `/${names[0]}`)).status);
-  assert.deepEqual(taken, [200, 200, 200, 429]);
+  for (let i = 0; i < 16; i += 1) taken.push((await get(address, `/${names[0]}`)).status);
+  assert.deepEqual(taken, [...Array(15).fill(200), 429]);
   const refused = await get(address, `/${names[0]}`);
   assert.deepEqual([refused.status, refused.headers['access-control-allow-origin'], refused.headers['retry-after']], [429, '*', '60']);
 
@@ -315,8 +319,8 @@ test('one address takes no more than its share of the connections, and no file i
   silent.splice(0).forEach((socket) => socket.destroy());
 
   const statuses = [];
-  for (let i = 0; i < 4; i += 1) statuses.push((await get(address, `/${names[0]}`)).status);
-  assert.deepEqual(statuses, [200, 200, 200, 200]);
+  for (let i = 0; i < 16; i += 1) statuses.push((await get(address, `/${names[0]}`)).status);
+  assert.deepEqual(statuses, Array(16).fill(200));
   read = 0;
   for (const method of ['GET', 'HEAD']) assert.equal((await get(address, `/${names[0]}`, { method })).status, 429);
   assert.equal(read, 0);

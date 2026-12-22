@@ -54,7 +54,7 @@ const ASK_AGAIN_MOST_MS = 6 * 60 * 60_000;
 /** The least time between two askings, in milliseconds, also of a host that is started over and over. */
 const ASK_APART_MS = 2 * 60_000;
 /** What one address may take at once, and in a second in the long run, in bytes: the largest block four times over, and more than a link gives. */
-const TAKES_AT_ONCE = 64 * 1024 * 1024;
+const TAKES_AT_ONCE = 256 * 1024 * 1024;
 const TAKES_A_SECOND = 1024 * 1024;
 /** How many connections there may be, and how many of them from one address: a browser has one, and an office one address. */
 const MAX_CONNECTIONS = 512;

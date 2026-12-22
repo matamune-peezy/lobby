@@ -21,9 +21,10 @@ pub const MAX_MANIFEST_BLOBS: usize = 1024;
 pub const MAX_PROGRAM_FILES: usize = 1024;
 /// The longest path of a program's file, in bytes of UTF-8. See [`program_path_allowed`].
 pub const MAX_PROGRAM_PATH_LEN: usize = 128;
-/// The most bytes the blobs of a program have together ([`Manifest::blobs_len`]). It is the
-/// length of the largest blob, so a program may be one file of that length or many smaller ones.
-pub const MAX_PROGRAM_LEN: u64 = 16 * 1024 * 1024;
+/// The most bytes the blobs of a program have together ([`Manifest::blobs_len`]): four of the
+/// largest blob. Up to [`RELEASE`](crate::RELEASE) 1.495 it was one, and a visitor of those
+/// refuses a manifest that lists more.
+pub const MAX_PROGRAM_LEN: u64 = 64 * 1024 * 1024;
 
 /// What a host declares is in its block: one program, as the files it is made of, the file that
 /// is run, and the box it is written for.
@@ -538,7 +539,7 @@ mod tests {
     #[test]
     fn each_list_has_its_limit() {
         // The most blobs, each named by a file.
-        let blobs: Vec<BlobRef> = (0..MAX_MANIFEST_BLOBS as u16).map(|name| blob(name, 16 * 1024)).collect();
+        let blobs: Vec<BlobRef> = (0..MAX_MANIFEST_BLOBS as u16).map(|name| blob(name, 64 * 1024)).collect();
         let mut most = Manifest::numbered(blobs);
         assert_eq!((most.blobs.len(), most.files.len()), (1024, 1024));
         assert_eq!(most.blobs_len(), MAX_PROGRAM_LEN);
@@ -696,20 +697,18 @@ mod tests {
     }
 
     #[test]
-    fn a_program_is_at_most_sixteen_mebibytes_of_blobs() {
-        assert_eq!(MAX_PROGRAM_LEN, u64::from(MAX_BLOB_LEN));
-        // One blob of the whole length, and two halves.
-        assert_eq!(Manifest::numbered(vec![blob(1, MAX_BLOB_LEN)]).validate(), Ok(()));
-        let half = MAX_BLOB_LEN / 2;
-        assert_eq!(Manifest::numbered(vec![blob(1, half), blob(2, half)]).validate(), Ok(()));
-        let over = Manifest::numbered(vec![blob(1, half), blob(2, half + 1)]);
+    fn a_program_is_at_most_sixty_four_mebibytes_of_blobs() {
+        assert_eq!(MAX_PROGRAM_LEN, 4 * u64::from(MAX_BLOB_LEN));
+        let largest = || (1..=4).map(|name| blob(name, MAX_BLOB_LEN));
+        assert_eq!(Manifest::numbered(largest().collect()).validate(), Ok(()));
+        let over = Manifest::numbered(largest().chain([blob(5, 1)]).collect());
         assert_eq!(refused(&over), ManifestError::ProgramTooLong { len: MAX_PROGRAM_LEN + 1 });
         assert_eq!(
             ManifestError::ProgramTooLong { len: MAX_PROGRAM_LEN + 1 }.to_string(),
-            "the program is 16777217 bytes, over the limit of 16777216"
+            "the program is 67108865 bytes, over the limit of 67108864"
         );
         // A file that is there twice is counted once: the bytes are fetched once.
-        let mut twice = Manifest::numbered(vec![blob(1, MAX_BLOB_LEN)]);
+        let mut twice = Manifest::numbered(largest().collect());
         twice.files.push(file("copy", 0));
         assert_eq!(twice.validate(), Ok(()));
     }
@@ -769,7 +768,9 @@ mod tests {
         bad.files[2].blob = 2;
         assert_eq!(refused(&bad), ManifestError::NoMain);
         bad.main = 2;
-        assert_eq!(refused(&bad), ManifestError::ProgramTooLong { len: 3 * u64::from(MAX_BLOB_LEN) });
+        bad.blobs.extend([blob(3, MAX_BLOB_LEN), blob(4, 1)]);
+        bad.files.extend([file("e", 3), file("f", 4)]);
+        assert_eq!(refused(&bad), ManifestError::ProgramTooLong { len: MAX_PROGRAM_LEN + 1 });
         bad.blobs.iter_mut().for_each(|blob| blob.len = 9);
         assert_eq!(bad.validate(), Ok(()));
     }

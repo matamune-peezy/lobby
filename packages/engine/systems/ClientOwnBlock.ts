@@ -22,7 +22,7 @@ import { middleOf, sideFacingStart } from '../extras/block/BlockPlace';
 import type { Box, Side } from '../extras/block/BlockPlace';
 import { changeLibrary, entryOf, hostSeed, readBlock, readLibrary } from '../extras/stores/OwnBlockStore';
 import type { BlockEntry, BlockLibrary, KeptBlock } from '../extras/stores/OwnBlockStore';
-import { BLOCK_FILE, KeptFolder, OpenedFolder, STATUS_FILE, TabFolder, blockErrors, filesPicked, namedIn, resized, sizeIn } from '../extras/tab/TabFolder';
+import { BLOCK_FILE, KeptFolder, MAX_FILE_BYTES, MAX_PROGRAM_BYTES, OpenedFolder, STATUS_FILE, TabFolder, blockErrors, filesPicked, namedIn, resized, sizeIn } from '../extras/tab/TabFolder';
 import type { Files } from '../extras/tab/TabFolder';
 import type { Transport } from '../extras/transport/Transport';
 import { TabPreviews } from '../extras/tab/TabPreview';
@@ -551,13 +551,12 @@ export class ClientOwnBlock extends System<OwnBlockEvents> {
 
   /** The block's files as they lie in a folder, or `otherwise` if there is no block to be read there. */
   async #read(folder: OpenedFolder, otherwise: Files): Promise<Files> {
-    const limit = 16 * 1024 * 1024;
-    const first = await folder.read(BLOCK_FILE, limit);
+    const first = await folder.read(BLOCK_FILE, MAX_FILE_BYTES);
     if (!('bytes' in first)) return otherwise;
     const files = new Map([[BLOCK_FILE, first.bytes]]);
-    let remaining = limit;
+    let remaining = MAX_PROGRAM_BYTES;
     for (const path of namedIn(first.bytes)) {
-      const file = await folder.read(path, remaining);
+      const file = await folder.read(path, Math.min(MAX_FILE_BYTES, remaining));
       if ('bytes' in file) {
         files.set(path, file.bytes);
         remaining -= file.bytes.length;

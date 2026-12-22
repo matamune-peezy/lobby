@@ -1198,7 +1198,8 @@
  *
  *     files of one program                              1,024
  *     bytes of one path                                   128
- *     bytes of all the files together              16,777,216
+ *     bytes of one file                            16,777,216
+ *     bytes of all the files together              67,108,864
  *     metres of the box along x and along z               232
  *     metres of the box along y                            64
  *
@@ -1224,7 +1225,7 @@
  *     nodeCost            2,048   of all the tables of one material together
  *     materialTextures       12   textures one material reads
  *     frameBytes      4,194,304   of what one frame sends
- *     programBytes   16,777,216   the files together, as above
+ *     programBytes   67,108,864   the files together, as above
  *     voices                  8   sounds playing at once
  *     actions                32   actions shown at a time; one declared beyond that waits
  *     buffers                16   storage buffers held (their bytes count in bytes), and those world.compute() used in the last 300 frames

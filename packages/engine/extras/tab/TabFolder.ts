@@ -6,11 +6,11 @@
 // as they are to be, and writes down there what became of the last reading (`STATUS_FILE`), so that the agent
 // need not be told what the page shows.
 
-import { BLOCK_FILE, guideFiles, readBlockFile } from '../host/HostFolder';
+import { BLOCK_FILE, MAX_FILE_BYTES, MAX_PROGRAM_BYTES, guideFiles, readBlockFile } from '../host/HostFolder';
 import type { FolderSource, Look, Unusable } from '../../systems/HostBlock';
 
 // The page makes its guides as mv-host does, and comes to the host's files through here alone.
-export { BLOCK_FILE, guideFiles };
+export { BLOCK_FILE, MAX_FILE_BYTES, MAX_PROGRAM_BYTES, guideFiles };
 
 /** The bytes of a block's files by their paths. */
 export type Files = ReadonlyMap<string, Uint8Array>;

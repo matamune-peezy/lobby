@@ -1444,7 +1444,7 @@ async function stores(browser, node) {
   const { page, errors } = await openPage(browser, node, { query: 'at=200,200' });
   const bounds = await page.evaluate(async (file) => {
     const { createBlobStore } = await import(file);
-    const make = (person, limits = { entries: 8, bytes: 8 * 1256 }) => {
+    const make = (person, limits = { entries: 8, bytes: 8 * 1256, ownerBytes: 2 * 1256 }) => {
       const store = createBlobStore({ database: 'mv-test', limits });
       store.begin(person);
       return store;

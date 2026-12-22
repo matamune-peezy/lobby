@@ -174,6 +174,7 @@ test('every row of the LIMITS tables is the number the code holds a program to',
   assert.deepEqual(rows(tables.folder), {
     'files of one program': block.MAX_FILES,
     'bytes of one path': block.MAX_PATH_BYTES,
+    'bytes of one file': block.MAX_FILE_BYTES,
     'bytes of all the files together': block.MAX_PROGRAM_BYTES,
     'metres of the box along x and along z': block.MAX_SIDE_M,
     'metres of the box along y': block.MAX_HEIGHT_M,

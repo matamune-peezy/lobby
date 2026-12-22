@@ -62,7 +62,7 @@ export const LIMITS = Object.freeze({
   maxHeight: 64,
   files: 1024,
   pathBytes: 128,
-  programBytes: 16 * 1024 * 1024,
+  programBytes: 64 * 1024 * 1024,
 });
 
 const KNOWN = ['size', 'main', 'files', 'api'];

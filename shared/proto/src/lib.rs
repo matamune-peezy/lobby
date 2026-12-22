@@ -117,7 +117,8 @@ pub const MAX_ROUTES: u16 = 1024;
 /// The newest version of what two peers say to each other that this crate describes: the messages
 /// on their link, and what a block's host serves. Version 1 is everything this crate describes, as of
 /// [`RELEASE`] 1. Version 2 adds [`PeerReliable::Files`]. Version 3 adds links to a standalone host over a
-/// WebSocket (*Links over a WebSocket* at [`Signal`]).
+/// WebSocket (*Links over a WebSocket* at [`Signal`]), and has room for programs of [`MAX_PROGRAM_LEN`], of which
+/// an older peer takes a fourth.
 ///
 /// Each peer tells its nodes the newest and the oldest version it speaks
 /// ([`ClientToNode::Speaks`]). Two peers are **compatible** if the newest of each is at least the

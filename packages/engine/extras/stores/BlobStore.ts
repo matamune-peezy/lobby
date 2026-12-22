@@ -24,11 +24,11 @@
 // So a host learns from what a returning visitor leaves out that this person has been at this owner's
 // block before, and which version was there. Their identity, which every link proves, told it the first.
 //
-// HOW MUCH. At most `BLOB_LIMITS`, of which one owner's blobs take at most an `OWNER_SHARE`th. Over that,
-// those used longest ago go first. Used is: kept, recalled, or part of a scene that became known. A store
-// that does not take new blobs, for want of room most likely, gives up the older half of what it has beside
-// them, and they are tried once more. A note that something was used is not worth that: it is let go.
-// What was not used for `ageMs` goes too. `clear` forgets everything, which the page does when it is
+// HOW MUCH. At most `BLOB_LIMITS`, of which one owner's blobs take at most `ownerBytes` and an `OWNER_SHARE`th
+// of the entries. Over that, those used longest ago go first. Used is: kept, recalled, or part of a scene that
+// became known. A store that does not take new blobs, for want of room most likely, gives up the older half of
+// what it has beside them, and they are tried once more. A note that something was used is not worth that: it is
+// let go. What was not used for `ageMs` goes too. `clear` forgets everything, which the page does when it is
 // opened with `?forget`.
 //
 // WHAT THE STORE TELLS, AND WHOM. The owners of the blocks this person has visited, when, and their files. It
@@ -46,22 +46,25 @@ import type { KeptBlobs } from '../../systems/Network';
 
 /** How much is kept, at most. */
 export interface BlobLimits {
-  /** The most blobs, and the most bytes of them, for everybody together. One owner has an `OWNER_SHARE`th of each. */
+  /** The most blobs, and the most bytes of them, for everybody together. One owner has an `OWNER_SHARE`th of the blobs. */
   entries: number;
   bytes: number;
+  /** The most bytes of one owner's blobs. */
+  ownerBytes: number;
   /** How long a blob is kept after it was last used, in milliseconds. */
   ageMs: number;
 }
 
 /**
- * The limits of the page's store. One owner's share, 2048 blobs and 32 MiB, has room for the largest
- * program there can be (1024 files, 16 MiB) and the manifest, and for most of the version before it. The
+ * The limits of the page's store. One owner's share, 2048 blobs and 72 MiB, has room for the largest
+ * program there can be (1024 files, 64 MiB) and the manifest, and for a little of the version before it. The
  * three public homes are 240 KB together, so it holds hundreds of blocks like them. Thirty days are
  * those of the outsides.
  */
 export const BLOB_LIMITS: BlobLimits = {
   entries: 8192,
   bytes: 128 * 1024 * 1024,
+  ownerBytes: 72 * 1024 * 1024,
   ageMs: 30 * 24 * 60 * 60 * 1000,
 };
 
@@ -104,7 +107,7 @@ export function createBlobStore(options: { limits?: Partial<BlobLimits>; databas
     entries: limits.entries,
     bytes: limits.bytes,
     ownerEntries: limits.entries / OWNER_SHARE,
-    ownerBytes: limits.bytes / OWNER_SHARE,
+    ownerBytes: limits.ownerBytes,
   };
 
   /** The database, once it was asked for and however long it takes, or null where there is none to be had. */
