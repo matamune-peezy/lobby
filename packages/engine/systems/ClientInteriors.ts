@@ -51,6 +51,9 @@
 // whom its host has not named to it, it cannot draw, so the page goes on doing that. The visitor is always
 // the page's to draw, but for while the program holds them.
 //
+// ON A MOUNT (./ClientMounts) nobody goes in, and no step into a side begins: the walls and the top of every block
+// stop the rider, as those of a closed one do (./ClientPhysics). Whoever rides into one is told to get off.
+//
 // SOLID THINGS. What a program draws may be solid to people (`Interior.solids`): ./ClientPhysics has a copy of each in
 // its world at the block's place, for every inside that is held, and cooks them in the frames after the inside is
 // ready. Nobody steps into a block before they are all in, and its box
@@ -417,6 +420,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
     openSince?: number;
   };
   #blocked?: { block: BlockInfo; reason: string };
+  /** The block whose side the visitor rides into. */
+  #ridden?: BlockInfo;
 
   get entering(): string | undefined {
     return this.#entry?.block.host;
@@ -708,8 +713,9 @@ export class ClientInteriors extends System<InteriorsEvents> {
   /** Once the visitor heads in, keep that block through loading and the last step.
    * Only a failure or the block going away interrupts entry. */
   #approach(near: BlockInfo[]): void {
-    const { entities: { player: { body } }, graphics, programs, physics, time } = this.world;
+    const { entities: { player: { body } }, graphics, mounts, programs, physics, time } = this.world;
     const { position, requested } = body;
+    this.#ridden = undefined;
     if (this.#blocked && !near.includes(this.#blocked.block)) this.#blocked = undefined;
     if (this.#entry && !near.includes(this.#entry.block)) {
       // The wall can disappear with the claim. Stop the automatic step too.
@@ -726,6 +732,10 @@ export class ClientInteriors extends System<InteriorsEvents> {
         const feet = { x: position.x - min.x - size.x / 2, y: position.y, z: position.z - min.z - size.z / 2 };
         const direction = entryDirection(feet, size, requested);
         if (!direction) continue;
+        if (mounts?.riding) {
+          this.#ridden = block;
+          break;
+        }
         this.#entry = { block, direction, lastProgress: time, bytes: 0 };
         break;
       }
@@ -778,6 +788,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
       if (this.#blocked?.block === block) return this.#blocked.reason;
       const why = this.world.programs.closed(block) ?? this.#uncooked(block);
       if (why && (this.#isInside(block) || !this.world.programs.loading(block))) return why;
+      if (this.#ridden === block) return 'Get off your mount to go in';
     }
     return '';
   }
@@ -1041,7 +1052,8 @@ export class ClientInteriors extends System<InteriorsEvents> {
       this.#arrive(one, block);
     }
     const inside = this.#isInside(block);
-    if (one.state === 'ready' && inside && cooked) this.#stepIn(one);
+    // Over a low block a rider can be in the box of its inside, which is higher.
+    if (one.state === 'ready' && inside && cooked && !this.world.mounts?.riding) this.#stepIn(one);
     else if (one.state === 'entered' && !inside) this.#stepOut(one);
     if (one.state !== 'entered') {
       one.unvisited = block.visit === 'visiting' ? 0 : one.unvisited + delta;

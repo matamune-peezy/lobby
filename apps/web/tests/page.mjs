@@ -2422,11 +2422,15 @@ async function through(browser, node) {
   await go('Space', 'they do not fly up', { flying: true, y: [8, 80] });
   await go('KeyW', 'they do not fly over the block', { z: [-3, 1.5] });
   await page.waitForTimeout(400);
-  await go('KeyC', 'they do not sink into the block', { inside: true, y: [0, 1.6] });
+  // A mount stays outside: it stops at the roof, and they come in on their feet, and may fly in there if the block lets them.
+  const roof = await page.evaluate(() => [...window.mv.entities.blocks.values()][0].size.y);
+  await page.keyboard.down('KeyC');
+  await until('they do not sink to the roof', { y: [roof - 0.01, roof + 0.01] });
   await page.waitForTimeout(300);
-  const within = await stands();
-  // A mount stays outside: they come in on their feet, and may fly in there if the block lets them.
-  check(!within.flying, `flown in through the top they are at ${JSON.stringify(within)}`);
+  await page.keyboard.up('KeyC');
+  const above = await stands();
+  check(above.flying && !above.inside && Math.abs(above.y - roof) < 0.01, `on their mount on the roof they are at ${JSON.stringify(above)}`);
+  await press('KeyF');
   await until('they do not come down to the floor', { inside: true, grounded: true, told: true });
   await press('KeyF');
   await go('Space', 'they do not fly up inside', { inside: true, flying: true, told: false, y: [0.5, 1.6] });
@@ -2465,10 +2469,18 @@ async function through(browser, node) {
   await until('they cannot jump where flight is forbidden', { grounded: false, told: false, y: [0.3, 1.6] });
   await until('they did not land', { grounded: true, told: true });
   await go('KeyS', 'they did not walk out', { inside: false, z: [5, 40] });
-  // Who came in on a mount is back on it as they come out.
-  await go('Space', 'they cannot fly outside', { flying: true, y: [0.5, 2] });
-  await page.waitForTimeout(400);
-  await go('KeyW', 'they fly in where the program forbids it', { inside: true, flying: false });
+  // They were put into the block while on their mount, and so are back on it. On it they get as far as the wall, and
+  // in once they are off it.
+  await until('they are not back on their mount', { flying: true, inside: false });
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => document.getElementById('notice').textContent === 'Get off your mount to go in' || window.mv.interiors.drawn, null, { timeout: WAIT_MS });
+  await page.waitForTimeout(500);
+  await page.keyboard.up('KeyW');
+  const wall = await stands();
+  check(wall.flying && !wall.inside, `on their mount at the wall they are at ${JSON.stringify(wall)}`);
+  await press('KeyF');
+  await until('they do not get off outside', { inside: false, grounded: true });
+  await go('KeyW', 'they do not walk in', { inside: true, flying: false });
   await until('they do not fall once they are in', { grounded: true, y: [-1e-4, 1e-4] });
   await press('KeyL');
   await page.waitForTimeout(200);
@@ -3000,9 +3012,13 @@ async function spawnPoint(browser, node) {
   const { page, errors } = await openPage(browser, node);
   if ((await page.evaluate(() => window.mv.world.backend)) !== 'webgpu') return 'skipped without WebGPU';
   await standBefore(page, 3, 2);
+  // On a mount they stay outside, and with the key still down the entry starts as they get off.
   await page.keyboard.press('KeyF');
   await page.waitForFunction(() => window.mv.player.body.flying);
   await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => document.getElementById('notice').textContent === 'Get off your mount to go in', null, { timeout: WAIT_MS });
+  check(await page.evaluate(() => !window.mv.interiors.entering && window.mv.engine.entry.progress === 0), 'a rider was pulled in');
+  await page.keyboard.press('KeyF');
   await page.waitForFunction(() => window.mv.engine.entry.progress > 0.25, null, { timeout: WAIT_MS });
   await shot(page, 'dissolve-out');
   await page.waitForFunction(() => window.mv.engine.entry.progress === 1);

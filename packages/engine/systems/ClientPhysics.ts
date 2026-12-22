@@ -9,7 +9,8 @@
 //                    higher one of a low block whose inside is ready (`ClientInteriors.box`)
 //   a closed block   a solid box, for a block that `ClientPrograms.closed` says lets nobody in, and for one whose
 //                    inside is ready but whose solid things are not all cooked yet. It does not stop
-//                    whoever stands in it by the middle of their body: they go about in it and out, and not in again
+//                    whoever stands in it by the middle of their body: they go about in it and out, and not in again.
+//                    So is every block to whoever is on a mount (./ClientMounts), who gets off to go in
 //   enclosed walls   the walls and the top of a block whose inside has them solid (`ClientInteriors.enclosed`),
 //                    thin and solid from both sides
 //   solid things     the drawn things of the insides that are held, ready or entered, that their programs have
@@ -539,15 +540,16 @@ export class ClientPhysics extends System {
 
   /** Makes again what of the blocks nearby has changed, and takes away what of those that went is left. */
   #syncBlocks(): void {
-    const { entities, interiors, programs } = this.world;
+    const { entities, interiors, mounts, programs } = this.world;
     const seen = new Set<string>();
+    const riding = !!mounts?.riding;
     const bodies = [...this.#bodies];
     for (const block of entities.blocks.values()) {
       seen.add(block.host);
       const box = interiors.box(block);
       const enclosed = interiors.enclosed(block);
       const near = bodies.some(({ at }) => outside(at, 0, block) <= NEAR_M);
-      const closed = !enclosed && near && (programs.closed(block) !== null || (interiors.state(block.host) === 'ready' && !this.cooked(block.host)));
+      const closed = !enclosed && near && (riding || programs.closed(block) !== null || (interiors.state(block.host) === 'ready' && !this.cooked(block.host)));
       // Whoever is in it by the middle of their body when it closes is not stopped by it: they walk out, and not in again.
       const stops = closed && !bodies.some(({ at, geometry }) => outside(at, geometry.height, block) < 0);
       const faces = `${box.min.x},${box.min.z},${box.size.x},${box.size.y},${box.size.z}`;

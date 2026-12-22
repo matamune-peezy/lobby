@@ -64,7 +64,7 @@ What is kept outside the two stays. Metres, seconds and radians.
   speed fade. Also clamp(value, low, high), lerp(from, to, part), damp(from, to, rate, dt),
   smooth(value, low, high), rad(degrees), wrap(angle).
 
-The page keeps the walls, the doors of blocks and the top speed, ${FASTEST} m/s. There is no network, no storage and no page in there. A ride that throws, or does
+The page keeps the walls and the top speed, ${FASTEST} m/s. Blocks are solid to a mount: people get off to go in. There is no network, no storage and no page in there. A ride that throws, or does
 not answer for a while, is stopped and says why.
 `;
 

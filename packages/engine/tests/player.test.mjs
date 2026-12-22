@@ -551,9 +551,7 @@ test('running, jumping, flying and the third person go on through the open sides
     'as fast as one runs': [[0, 0, -4], 0, 0, ['KeyW', 'ShiftLeft']],
     backwards: [[0, 0, -8], Math.PI, 0, ['KeyS']],
     'in a jump': [[-8, 0, -16], -Math.PI / 2, 0, ['KeyW', 'Space']],
-    'in flight': [[0, 2, 6], 0, 0, ['KeyF', 'KeyW', 'ShiftLeft']],
-    'through the top, head first': [[0, 12, -15], 0, -1.4, ['KeyF', 'KeyW']],
-    'and out of it': [[0, 0, -15], 0, 1.4, ['KeyF', 'KeyW']],
+    'in flight out through the top': [[0, 0, -15], 0, 1.4, ['KeyF', 'KeyW']],
     'up backwards': [[0, 0, -15], 0, -1.4, ['KeyF', 'KeyS']],
   };
   for (const [name, [from, yaw, pitch, keys]] of Object.entries(ways)) {
@@ -562,10 +560,9 @@ test('running, jumping, flying and the third person go on through the open sides
       if (furnished) await one.furnish(box);
       const { body, player, view, world, down, run } = one;
       body.reset(at(...from));
-      if (from[1] > 0) world.mounts.ride(true);
       player.face(yaw, pitch);
       run(1, { rate });
-      for (const code of keys) if (code !== 'KeyF' || !body.flying) down(code);
+      for (const code of keys) down(code);
       // The point the camera turns about, which is in the person.
       const pivot = () => body.position.clone().add(at(0, 1.44, 0));
       const within = new Set();
@@ -582,7 +579,7 @@ test('running, jumping, flying and the third person go on through the open sides
         assert.equal(one.shown(), true);
       } });
       assert.deepEqual([...within].length, 2, `${name}: they went through no wall`);
-      // A block has them get off, and on the street nobody flies but on a mount.
+      // On the street nobody flies but on a mount.
       assert.equal(body.flying, keys.includes('KeyF') && !world.entities.blockAt(body.position), name);
       assert.equal(world.mounts.riding, body.flying, name);
     }
@@ -695,11 +692,17 @@ test('whoever goes about in a low block and jumps there stays in it, with the ca
     // Out over the top and in again is another visit.
     down('KeyF');
     down('Space');
-    run(1);
+    run(1.5);
     assert.equal(world.graphics.covered, false);
     inside.asks = ask;
     up('Space');
     down('KeyC');
+    run(2);
+    // They are on their mount now, which stops at the roof until they get off.
+    assert.deepEqual([world.mounts.riding, inside.entered, world.graphics.covered], [true, 1, false]);
+    near(body.position.y, y, MM, 'on the roof');
+    up('KeyF');
+    down('KeyF');
     run(1);
     assert.equal(world.interiors.steering, true);
   }
@@ -997,7 +1000,78 @@ test('standing still, passing along the wall or pressing into a sealed block lea
   assert.equal(world.interiors.entering, undefined);
 });
 
-test('a ready enclosed block admits a flyer at street level, including on a return visit', async () => {
+test('a mount stops at every side of a block, whatever its state, and its rider goes in once they are off it', async () => {
+  const kinds = {
+    'without an inside': [],
+    'with its inside ready': [{ ready: true }],
+    'with solid walls': [{ ready: true, walls: true }],
+    'still loading': [{ loading: true }],
+  };
+  for (const [name, [{ ready, walls, loading } = {}]] of Object.entries(kinds)) for (const rate of [30, 144]) {
+    const box = { ...block(-4, -20, !!loading), loading };
+    const { world, body, player, down, up, run, furnish } = await page([box], motorbike.ride);
+    const inside = ready && await furnish(box);
+    if (walls) Object.assign(inside, { walls: true, doors: [{ face: 2, at: 2, width: 2, height: 2.4, arrive: [-2, 0, -2], yaw: 0 }] });
+    let notice = '';
+    world.interiors.on('closed', (why) => { notice = why; });
+    const outside = () => {
+      assert.deepEqual([world.mounts.riding, world.interiors.entering, world.graphics.covered, world.entities.blockAt(body.position)], [true, undefined, false, null], `${name} at ${rate}`);
+    };
+    world.mounts.ride(true);
+    // Along the wall, close by, which says nothing.
+    body.reset(at(-3, 0, -11.5));
+    player.face(-Math.PI / 2, 0);
+    down('KeyW');
+    run(1, { rate, each: outside });
+    assert.equal(notice, '');
+    up('KeyW');
+    // At the wall from each side, as fast as it goes.
+    for (const [x, z, yaw] of [[0, 14, 0], [0, -46, Math.PI], [30, -16, Math.PI / 2], [-30, -16, -Math.PI / 2]]) {
+      body.reset(at(x, 0, z));
+      world.mounts.ride(false);
+      player.face(yaw, 0);
+      world.mounts.ride(true);
+      down('KeyW');
+      down('ShiftLeft');
+      run(4, { rate, each: outside });
+      up('ShiftLeft');
+      near(Math.max(Math.abs(body.position.x), Math.abs(body.position.z + 16)), 4.3, 0.01, `${name} at ${rate}: at the wall`);
+      assert.equal(notice, 'Get off your mount to go in');
+      up('KeyW');
+      run(1, { rate, each: outside });
+    }
+    down('KeyF');
+    run(0.1, { rate });
+    assert.equal(world.mounts.riding, false);
+    down('KeyW');
+    run(1, { rate });
+    if (loading) assert.equal(world.interiors.entering, box.host);
+    else assert.ok(world.entities.blockAt(body.position), `${name} at ${rate}: they walk in`);
+    if (ready) assert.equal(inside.entered, 1);
+  }
+});
+
+test('a rider around whom a block is put up is on their feet in it, walks out, and is back on their mount', async () => {
+  const { world, body, down, up, run } = await page();
+  world.mounts.ride(true);
+  body.reset(at(0, 0, -16));
+  // Held down to the ground in flight, which leaves the feet a hair under it.
+  down('KeyC');
+  run(1);
+  up('KeyC');
+  const box = block(-4, -20);
+  world.entities.blocks.set(box.host, box);
+  body.position.y = -3e-6;
+  run(0.1);
+  assert.deepEqual([world.mounts.riding, world.entities.blockAt(body.position)], [false, box]);
+  down('KeyW');
+  run(3);
+  up('KeyW');
+  assert.ok(body.position.z < -20.3, `at ${body.position.z}`);
+  assert.equal(world.mounts.riding, true);
+});
+
+test('a ready enclosed block has a flyer get off at street level, and puts nobody back into it on a mount', async () => {
   const { body, down, up, run, world, inside } = await walled();
   body.reset(at(0, 2, -10));
   down('KeyF');
@@ -1012,24 +1086,27 @@ test('a ready enclosed block admits a flyer at street level, including on a retu
   down('KeyC');
   run(1);
   up('KeyC');
+  assert.deepEqual([inside.entered, world.interiors.entering, world.mounts.riding], [0, undefined, true]);
+  down('KeyF');
+  run(0.5);
+  up('KeyF');
   up('KeyW');
   assert.equal(inside.entered, 1);
   assert.equal(body.flying, false);
 
   assert.ok(world.interiors.leave());
   run(0.3);
-  assert.deepEqual([world.mounts.riding, body.flying], [true, true], 'back on their mount');
+  assert.deepEqual([world.mounts.riding, body.flying], [false, false], 'on their feet, as they came');
+  down('KeyF');
   down('KeyS');
-  run(0.2);
-  assert.equal(inside.entered, 2);
-  assert.equal(body.flying, false);
+  run(0.5);
+  assert.deepEqual([inside.entered, world.mounts.riding], [1, true]);
 });
 
-test('the automatic step stays level in flight even when looking up', async () => {
+test('the automatic step stays level even when looking up', async () => {
   const box = { ...block(-4, -20, true), loading: true };
   const { body, player, down, up, run, furnish, world } = await page([box]);
   body.reset(at(0, 0, -11.05));
-  world.mounts.ride(true);
   player.face(0, Math.PI / 4);
   down('KeyW');
   down('KeyC');
@@ -1043,7 +1120,6 @@ test('the automatic step stays level in flight even when looking up', async () =
   box.closed = false;
   run(1);
   assert.equal(inside.entered, 1);
-  assert.deepEqual([world.mounts.riding, body.flying], [false, false], 'off at the door');
   near(body.pitch, Math.PI / 4, MM);
 });
 

@@ -2,7 +2,9 @@
 // button): on the motorbike that everybody has, or on a mount of their own, which is two files in the folder of their
 // avatar (./ClientAvatars). One is how it looks (../extras/avatar/MountDesign), and is data. The other is how it goes
 // (../extras/avatar/MountRides), and is code, which this page alone runs, behind a wall (../extras/world/Riding). A save
-// of either is ridden at once. Whoever comes into a block is on their feet, and back on their mount as they come out.
+// of either is ridden at once. Blocks are gone into on foot: every side of one stops whoever rides (./ClientPhysics), until
+// they get off. Who is in one all the same, since it was put up around them, is on their feet there, and back on their
+// mount as they come out.
 //
 // Others are told by the statement that also carries the avatar (./ClientAccount): it has the look in it while its
 // person rides. Nothing else of it is sent: what all the mounts around leave behind and sound like is worked out here from
@@ -321,7 +323,9 @@ export class ClientMounts extends System<{ changed: [] }> {
     const { entities, interiors } = this.world;
     const { player } = entities;
     const { body, avatar } = player;
-    const away = interiors.steering || !!entities.blockAt(body.position);
+    // PhysX leaves the feet of somebody in flight a few thousandths of a millimetre under the ground, and a box begins at it.
+    const { x, y, z } = body.position;
+    const away = interiors.steering || !!entities.blockAt({ x, y: Math.max(0, y), z });
     if (this.riding && away) {
       this.ride(false);
       this.#resume = true;
