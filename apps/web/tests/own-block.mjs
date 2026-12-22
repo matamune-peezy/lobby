@@ -173,6 +173,7 @@ async function panel(page) {
   // Whoever has their mouse in the world has no pointer to press a button with.
   const [there, locked] = await page.evaluate(() => [document.getElementById('holder').open, document.pointerLockElement !== null]);
   if (!there) await (locked ? page.keyboard.press('Tab') : page.click('#tablet'));
+  if (await page.isVisible('#home')) await page.click('#home');
   await page.click('nav [aria-controls=own]');
 }
 

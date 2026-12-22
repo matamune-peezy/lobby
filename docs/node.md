@@ -57,7 +57,7 @@ Create an incoming webhook in a private Discord channel. Set `DISCORD_WEBHOOK_UR
 
 Deploy the updated node and page together. The page reports when it enters the world on node protocol 4. Earlier pages, standalone hosts, hosting tabs' extra connections and the supplied bots do not report arrivals. Earlier nodes still accept the page without alerts. With the current lobby.ws list each page connects to both nodes, so enabling both would duplicate alerts. A node can only report pages connected to it. If it restarts, reconnecting pages appear as new arrivals.
 
-Alerts show a short guest ID by default. Players can choose **More → Share my name in activity alerts** in the tablet to share their signed name with nodes and hosts of blocks they enter. The node checks the signature and the identity it names. Discord receives the label, an online count and, on departure, the visit length. Multiple connections with the same world identity count once. Leaving starts a 30-second wait for reconnection, excluded from the duration. Delivery is best effort, with a bounded queue and no history on disk.
+Alerts show a short guest ID by default. Players can choose **Settings → More → Share my name in activity alerts** in the tablet to share their signed name with nodes and hosts of blocks they enter. The node checks the signature and the identity it names. Discord receives the label, an online count and, on departure, the visit length. Multiple connections with the same world identity count once. Leaving starts a 30-second wait for reconnection, excluded from the duration. Delivery is best effort, with a bounded queue and no history on disk.
 
 ## 4. Let the world in
 

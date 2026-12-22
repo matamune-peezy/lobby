@@ -82,6 +82,7 @@ export class AvatarPanel {
   #draw(): void {
     const { folder, draft, worn, error, warning } = this.world.avatars;
     const wearing = !!draft && draft.code === worn?.code;
+    get('folder').classList.toggle('primary', !draft);
     get('folder').textContent = this.#live ? folder ? 'Change folder' : 'Choose folder' : 'Import avatar.json';
     get('note').textContent = folder
       ? 'Open “' + folder + '” in your coding agent. Each save updates this private preview.'

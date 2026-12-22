@@ -536,8 +536,7 @@ async function player(browser, node) {
   await page.keyboard.press('v');
   await page.waitForFunction(visible, false);
   await stands('in the first person', 0, 1.6, 0);
-  await page.click('#tablet');
-  await page.click('#wave');
+  await page.keyboard.press('e');
   await waitFor('rightHand', 1.53, true);
   await waitFor('rightHand', 1.3, false);
   await page.click('#tablet');
@@ -622,7 +621,8 @@ async function fly(browser, node) {
   // Opening the tablet deliberately brings the camera to the eye. Measure
   // from its return, without changing focus before pressing Space.
   await page.click('#tablet');
-  await page.click('nav [aria-controls=more]');
+  await page.click('nav [aria-controls=settings]');
+  await page.click('.pages [aria-controls=more]');
   await page.click('#stats');
   await until(page, 'camera stayed on the tablet', () => window.mv.stage.scene.getObjectByName('local player').visible);
   // Every frame from here on, in which they are not to be in the first person.
@@ -3094,7 +3094,7 @@ async function closed(browser, node) {
   return `stopped at each side at 21.6 m/s, on the roof flying at 21.6 m/s and falling at 30, jumped there and walked off; in the box in none of ${frames} frames`;
 }
 
-/** What `?at=` makes of the start: the place, as the Place tab says it too, and the way to look. */
+/** What `?at=` makes of the start: the place, as Find My says it too, and the way to look. */
 async function start(browser, node) {
   const stands = ({ page }) => page.evaluate(() => {
     const { position, rotation } = window.mv.world.rig;
@@ -3131,6 +3131,7 @@ async function address(browser, node) {
   check(new URL(page.url()).searchParams.get('node') === node, 'walking lost the node');
   check(await page.evaluate(() => history.length) === entries, 'walking added history');
   await page.keyboard.press('Tab');
+  await page.click('nav [aria-controls=place]');
   await page.click('#share');
   const shared = new URL(await page.evaluate(() => navigator.clipboard.readText()));
   check(shared.search === '?at=32,34,90', 'share link ' + shared);
@@ -3320,9 +3321,8 @@ async function arrival(browser, node) {
 
 /** One tablet for both orientations. Exercise real focus, camera ownership and handoff. */
 async function tablet(browser, node) {
-  const block = resolve(here, 'runtime/programs/steer');
-  startHostOf(node, block, '12,-20');
-  startHostOf(node, block, '-20,-20');
+  startHostOf(node, 'tower', '12,12');
+  startHostOf(node, 'tower', '-22,-22');
   const { page, errors, complaints, context } = await openPage(browser, node, { query: 'at=0,0,0' });
   page.setDefaultTimeout(9000);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -3330,21 +3330,90 @@ async function tablet(browser, node) {
   const choose = name => page.click('nav [aria-controls="' + name + '"]');
   const settled = p => p.waitForFunction(() => {
     const { view, camera, rig } = window.mv.world;
-    return window.mv.player.grip && view.position.distanceTo(rig.position) < 1.7
+    return window.mv.player.grip && getComputedStyle(document.querySelector('#face .plate')).opacity === '1'
+      && view.position.distanceTo(rig.position) < 1.7
       && Math.abs(view.position.y - rig.position.y - camera.position.y) < .01;
+  });
+  const fits = p => p.evaluate(async () => {
+    const nav = document.getElementById('launcher');
+    await Promise.all(nav.getAnimations({ subtree: true }).map(animation => animation.finished));
+    const face = document.getElementById('face').getBoundingClientRect();
+    const screen = nav.parentElement.getBoundingClientRect();
+    const icons = [...nav.querySelectorAll('button:not([hidden])')].map(button => button.getBoundingClientRect());
+    const clock = nav.querySelector('.clock').getBoundingClientRect();
+    const overlap = (a, b) => a.right > b.left && a.left < b.right && a.top < b.bottom && a.bottom > b.top;
+    const rows = new Set(icons.map(icon => Math.round(icon.top)));
+    return face.left >= 0 && face.right <= innerWidth && face.top >= 0 && face.bottom <= innerHeight
+      && !nav.hidden && !document.querySelector('#face section:not([hidden])') && clock.height > 0
+      && rows.size === (innerHeight >= innerWidth ? 3 : 2)
+      && icons.every(icon => icon.width >= 44 && icon.height >= 44 && !overlap(clock, icon)
+        && icon.left >= screen.left && icon.right <= screen.right && icon.bottom <= screen.bottom
+        && !icons.some(other => other !== icon && overlap(icon, other)));
   });
   check(await page.title() === 'lobby', 'wrong page title');
   await page.waitForSelector('#arrival', { state: 'detached' });
   await page.waitForFunction(() => document.getElementById('population').textContent === 'Connected');
   await page.waitForFunction(() => window.mv.entities.blocks.size === 2);
+  await page.waitForFunction(() => window.mv.outsides.list().filter(site => site.corner).length === 2);
   await shot(page, 'street');
   await page.keyboard.press('Tab');
   await settled(page);
+  check(await fits(page), 'the clock and app grid should fit the home screen');
+  check(await page.evaluate(() => getComputedStyle(document.querySelector('.screen .wallpaper')).opacity === '1'),
+    'the home screen lost its wallpaper');
+  // The two towers are diagonally opposite across the crossing. Their blue
+  // windows should fit on either side of the clock, including the tower behind us.
+  if (await page.evaluate(() => mv.world.backend === 'webgpu' && mv.world.mirrors)) {
+    check(await page.evaluate(() => {
+      const canvas = document.querySelector('.lock canvas');
+      if (!canvas || document.querySelectorAll('.wallpaper canvas').length !== 3) return false;
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let left = 0, right = 0;
+      for (let y = Math.floor(canvas.height / 2); y < canvas.height * .88; y++) {
+        for (let x = Math.floor(canvas.width / 4); x < canvas.width * .75; x++) {
+          const i = (y * canvas.width + x) * 4;
+          if (data[i] > 80 && data[i + 2] > 145 && data[i + 2] - data[i] > 45) {
+            if (x < canvas.width / 2) left++;
+            else right++;
+          }
+        }
+      }
+      return left > 20 && right > 20;
+    }), 'the wallpaper did not frame both sides of the crossing');
+  }
+  await shot(page, 'home');
+  const apps = await page.locator('#face nav button').allTextContents();
+  check(apps.map(name => name.trim()).join() === 'Social,Block,Avatar,Find My,Settings', 'unexpected apps ' + apps);
+  await choose('place');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.screen .wallpaper')).opacity === '0');
+  check(await page.isHidden('#launcher') && await page.textContent('#title') === 'Find My' && await page.isVisible('#cell')
+    && await page.isVisible('#coords') && !await page.locator('#wave').count(), 'Find My did not replace Home with the location');
+  check(await page.evaluate(() => document.querySelector('#place').offsetWidth === document.querySelector('.screen').clientWidth),
+    'Find My should use the entire screen width');
   await shot(page, 'place');
+  await page.click('#home');
+  await choose('people');
+  check(await page.isVisible('#people') && await page.textContent('#title') === 'Social', 'Social did not open People');
+  await shot(page, 'social');
+  await page.click('.pages [aria-controls=social-chat]');
+  await page.fill('#social-chat #chat-input', 'draft');
+  await page.keyboard.press('Escape');
+  check(await page.isVisible('body > #chat') && await page.inputValue('#chat-input') === 'draft', 'chat did not return to the street');
+  await page.keyboard.press('Tab');
+  await settled(page);
+  await choose('people');
+  await page.click('.pages [aria-controls=social-chat]');
+  await page.click('#social-chat #chat-send');
+  await page.waitForSelector('#social-chat .chat-line');
+  check(await page.textContent('#chat-list .chat-text') === 'draft', 'Social did not send the draft');
+  await shot(page, 'social-chat');
+  await page.click('#home');
+  check(await page.isVisible('#launcher') && !await page.isVisible('#chat'), 'Home did not return to the apps');
   await page.keyboard.down('Tab');
   await page.keyboard.down('Tab');
   await page.keyboard.up('Tab');
   check(!await menu.isVisible() && !await page.evaluate(() => window.mv.player.grip), 'Tab did not lower the tablet');
+  check(!await page.locator('.wallpaper canvas').count(), 'a closed tablet kept the previous skyline');
   await page.keyboard.down('Tab');
   await page.keyboard.down('Tab');
   await page.keyboard.up('Tab');
@@ -3352,37 +3421,48 @@ async function tablet(browser, node) {
   await page.keyboard.press('w');
   await page.keyboard.press('f');
   check(await page.evaluate(() => !window.mv.player.body.flying && !window.mv.controls.given.keys.size), 'tablet input reached the world');
+  await page.click('nav [aria-controls=place]');
   await page.click('#share');
   const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
   check([...link.searchParams.keys()].join() === 'at' && link.searchParams.get('at') === '0,0,0', 'share link ' + link);
   await page.keyboard.press('Tab');
   check(!await menu.isVisible(), 'Tab did not close from Copy link');
   await page.keyboard.press('Tab');
-  // The button that closes the tablet has the focus to begin with, and those of its list come after it.
+  // From Close, use the horizontal arrows to reach Settings on the home screen.
   const presses = await page.evaluate(() => [...document.querySelectorAll('#holder nav button')]
     .filter((button) => button.getClientRects().length)
     .findIndex((button) => button.getAttribute('aria-controls') === 'settings') + 1);
-  for (let n = 0; n < presses; n++) await page.keyboard.press('ArrowDown');
+  for (let n = 0; n < presses; n++) await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
   check(await page.isVisible('#settings'), 'keyboard could not reach Settings');
   await settled(page);
   check(await page.evaluate(() => !mv.world.blockOutlines &&
     document.querySelector('[data-outlines=off]').getAttribute('aria-pressed') === 'true'), 'block outlines started on');
+  check(await page.evaluate(() => {
+    const panel = document.getElementById('settings');
+    const group = panel.querySelector('.settings-group');
+    return group.clientWidth <= 600 && Math.abs(2 * group.offsetLeft + group.offsetWidth - panel.clientWidth) < 2
+      && panel.scrollWidth === panel.clientWidth;
+  }), 'wide settings should be a centered column');
   await shot(page, 'settings');
   await page.click('[data-outlines=on]');
   check(await page.evaluate(() => mv.world.blockOutlines && localStorage.getItem('lobby.outlines') === 'on'), 'outlines did not turn on');
   await page.focus('#volume');
   await page.keyboard.press('ArrowLeft');
+  check(await page.textContent('#volume-value') === '99%', 'volume readout did not follow the slider');
   check(await page.evaluate(() => Math.abs(window.mv.engine.audio.voice.gain.value - .99) < .001), 'the slider does not set how loud voices are');
   await page.click('[data-quality=low]');
   await page.waitForFunction(() => window.mv.world.renderer.getPixelRatio() === .75);
   await page.focus('#speed');
   await page.keyboard.press('ArrowRight');
   check(await page.evaluate(() => window.mv.controls.sensitivity === 1.05), 'look speed did not change');
+  check(await page.textContent('#speed-value') === '105%', 'speed readout did not follow the slider');
   await page.keyboard.press('Tab');
   check(!await menu.isVisible(), 'Tab did not close from a slider');
   await page.keyboard.press('Tab');
+  await choose('settings');
   await page.click('#first');
+  check(!await page.locator('.wallpaper canvas').count(), 'Low rendered the extra view');
   // A drag that slips off the tablet leaves it open.
   const title = await page.locator('#title').boundingBox();
   await page.mouse.move(title.x + 5, title.y + 5);
@@ -3397,7 +3477,8 @@ async function tablet(browser, node) {
   check(!await menu.isVisible(), 'Escape did not close tablet');
   await page.waitForFunction(() => !window.mv.player.grip && window.mv.player.distance === 0);
   await page.click('#tablet');
-  await choose('more');
+  await choose('settings');
+  await page.click('.pages [aria-controls=more]');
   await page.click('#clear');
   await page.click('#cancel');
   check(!await page.isVisible('#confirm'), 'clear confirmation did not cancel');
@@ -3418,12 +3499,31 @@ async function tablet(browser, node) {
   await shot(p, 'phone');
   await p.tap('#tablet');
   await settled(p);
-  await p.tap('nav [aria-controls=controls]');
+  check(await fits(p), 'the clock and app grid should fit in portrait');
+  await shot(p, 'phone-home');
+  await p.tap('nav [aria-controls=place]');
+  check(await p.evaluate(() => document.getElementById('place').scrollWidth === document.getElementById('place').clientWidth),
+    'Find My should not scroll sideways');
+  await shot(p, 'phone-place');
+  await p.tap('#home');
+  await p.tap('nav [aria-controls=people]');
+  await p.tap('.pages [aria-controls=social-chat]');
+  check(await p.isVisible('#social-chat #chat-send'), 'no send button in the Social app');
+  await p.tap('#home');
+  await p.tap('nav [aria-controls=settings]');
+  check(await p.evaluate(() => {
+    const panel = document.getElementById('settings');
+    return panel.scrollWidth === panel.clientWidth && document.getElementById('speed').offsetTop > document.getElementById('speed-label').offsetTop;
+  }), 'portrait settings should fit with sliders under their labels');
+  await shot(p, 'phone-settings');
+  await p.tap('.pages [aria-controls=controls]');
   await shot(p, 'phone-controls');
   check(!await p.isVisible('#jump') && await p.isVisible('#replay'), 'touch controls beneath tablet');
-  await p.tap('nav [aria-controls=more]');
+  await p.tap('.pages [aria-controls=more]');
   await shot(p, 'phone-more');
   await p.setViewportSize({ width: 844, height: 390 });
+  await p.tap('#home');
+  check(await fits(p), 'the clock and app grid should fit after rotation');
   await p.tap('nav [aria-controls=settings]');
   await shot(p, 'landscape-settings');
   await p.tap('#close');
@@ -3453,8 +3553,8 @@ async function tablet(browser, node) {
     await touch('touchEnd', [second]);
     await p.waitForFunction(open => document.getElementById('holder').open === open, open)
       .catch(() => { throw new Error('with a thumb on the stick #' + id + ' did nothing'); });
-    // The tablet comes up from below.
-    await p.waitForTimeout(500);
+    // Locate Close after the cover has unfolded and its grip has settled.
+    if (open) await settled(p);
   }
   await touch('touchEnd', []);
   await p.tap('#jump');
@@ -3568,6 +3668,7 @@ async function microphone(browser, node) {
     await heard();
     check(await page.innerText('#mic-status') === '0 can hear you', 'somebody is said to hear');
     await shot(page, phone ? 'mic-phone' : 'mic-desktop');
+    await press('#home');
     await press('nav [aria-controls=settings]');
     if (!phone) {
       await page.focus('#speed');
@@ -3587,7 +3688,8 @@ async function microphone(browser, node) {
     await is('open');
     if (phone) await press('#tablet');
     else await page.keyboard.press('Tab');
-    await press('nav [aria-controls=voices]');
+    await press('nav [aria-controls=people]');
+    await press('.pages [aria-controls=voices]');
     await press('#mic-stop');
     await ended();
     await is('off');
@@ -3608,7 +3710,8 @@ async function recovery(browser, node) {
     await page.waitForSelector('#arrival', { state: 'detached' });
     await page.waitForFunction(() => document.getElementById('population').textContent === 'Connected');
     await page.keyboard.press('Tab');
-    await page.click('[aria-controls=more]');
+    await page.click('nav [aria-controls=settings]');
+    await page.click('.pages [aria-controls=more]');
   };
   const reload = async (button, option) => {
     const [request] = await Promise.all([

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 900" preserveAspectRatio="none">
+  <defs>
+    <radialGradient id="sky" cx=".88" cy=".59" r=".79">
+      <stop stop-color="#76faff"/>
+      <stop offset=".16" stop-color="#28aeff"/>
+      <stop offset=".38" stop-color="#245aff"/>
+      <stop offset=".67" stop-color="#182888"/>
+      <stop offset="1" stop-color="#070c2b"/>
+    </radialGradient>
+    <linearGradient id="rim" x2=".36" y2="1">
+      <stop stop-color="#cfdfff"/>
+      <stop offset=".08" stop-color="#8384ff"/>
+      <stop offset=".38" stop-color="#5935f6"/>
+      <stop offset=".74" stop-color="#158aff"/>
+      <stop offset=".91" stop-color="#8dffff"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".2" cy=".06" r=".95">
+      <stop stop-color="#0b103d"/>
+      <stop offset=".54" stop-color="#000627"/>
+      <stop offset=".76" stop-color="#0a2370"/>
+      <stop offset=".9" stop-color="#155ff9"/>
+      <stop offset=".98" stop-color="#5bd5ff"/>
+      <stop offset="1" stop-color="#e7ffff"/>
+    </radialGradient>
+    <linearGradient id="plane" x1=".2" y1=".1" x2=".6" y2="1">
+      <stop stop-color="#aabaff"/>
+      <stop offset=".16" stop-color="#5052ef"/>
+      <stop offset=".34" stop-color="#2112a2"/>
+      <stop offset=".58" stop-color="#060e44"/>
+      <stop offset="1" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="flare">
+      <stop stop-color="#5828ff"/>
+      <stop offset=".34" stop-color="#88afff"/>
+      <stop offset=".58" stop-color="#fff"/>
+      <stop offset=".79" stop-color="#aaffff"/>
+      <stop offset="1" stop-color="#32acff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h800v900H0z"/>
+  <g transform="rotate(-32 390 490)">
+    <ellipse cx="245" cy="454" rx="670" ry="187" fill="url(#rim)"/>
+    <ellipse cx="239" cy="454" rx="662" ry="183" fill="url(#glass)"/>
+    <ellipse cx="204" cy="447" rx="676" ry="176" fill="none" stroke="url(#flare)" stroke-width="2"/>
+    <ellipse cx="672" cy="777" rx="745" ry="179" fill="url(#plane)" stroke="url(#flare)" stroke-width="4"/>
+    <ellipse cx="681" cy="799" rx="742" ry="197" fill="none" stroke="url(#rim)" stroke-width="5"/>
+    <ellipse cx="688" cy="859" rx="721" ry="234" fill="url(#plane)" stroke="url(#flare)" stroke-width="2"/>
+  </g>
+</svg>

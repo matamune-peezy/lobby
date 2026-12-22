@@ -1,6 +1,6 @@
 # Versions
 
-A release is the whole of one deploy of lobby.ws: the page, the node and `mv-host` as they were deployed together. `RELEASE` in `shared/proto` says which: a deploy that asks nobody to update is the next hundredth (1.01 after 1), one that raises a version below, so that nodes or hosts should be updated, the next tenth (1.1 after 1.01, 1.11 after 1.1), and the next whole number is what the owner names so. The page shows it in the tablet under More, `mv-host status` on its `release` line, and the node with the versions it speaks.
+A release is the whole of one deploy of lobby.ws: the page, the node and `mv-host` as they were deployed together. `RELEASE` in `shared/proto` says which: a deploy that asks nobody to update is the next hundredth (1.01 after 1), one that raises a version below, so that nodes or hosts should be updated, the next tenth (1.1 after 1.01, 1.11 after 1.1), and the next whole number is what the owner names so. The page shows it in the tablet under **Settings → More**, `mv-host status` on its `release` line, and the node with the versions it speaks.
 
 Each release names three versions, each of which goes up only when what it covers changes:
 

@@ -25,18 +25,19 @@ const desktop = [
   ['Jump / rise', 'Space'], ['Fly', 'F'], ['Crouch / descend', 'C'],
   ['Camera', 'V or scroll'], ['Wave outside / block action', 'E'], ['Open / close tablet', 'Tab'],
   ['Navigate tablet', '↑ ↓ and Enter'], ['Chat', 'Enter, then Enter to send'],
-  ['Diagnostics', 'I'], ['Release mouse', 'Esc'], ['Leave a block', 'Tab, then Leave block'],
+  ['Diagnostics', 'I'], ['Release mouse', 'Esc'], ['Leave a block', 'Home → Leave block'],
 ];
 const mobile = [
   ['Move', 'Left stick'], ['Run', 'Push farther'], ['Look', 'Drag'], ['Jump / rise', 'A'],
   ['Fly', 'Double-tap A'], ['Camera', 'Pinch'], ['Crouch / descend', 'Hold ↓'],
-  ['Wave outside', 'Place → Wave'], ['Leave a block', 'Tablet → Leave block'], ['Chat', 'Speech button, top right'],
+  ['Leave a block', 'Home → Leave block'], ['Chat', 'Speech button, top right'],
 ];
 
 export class Tablet {
   readonly dialog = get('holder') as HTMLDialogElement;
   readonly held: HeldTablet;
-  readonly #tabs = this.dialog.querySelectorAll('nav button');
+  readonly #launcher = get('launcher');
+  readonly #pages = this.dialog.querySelectorAll<HTMLElement>('.pages');
   #audio?: (level: number) => void;
   #resumeLock = false;
   #voice?: VoicePanel;
@@ -47,7 +48,9 @@ export class Tablet {
 
   constructor(readonly world: World, replay: () => void) {
     this.held = new HeldTablet(world, this.dialog, get('face'));
-    for (const tab of this.#tabs) tab.addEventListener('click', () => this.#select(tab));
+    for (const tab of this.dialog.querySelectorAll('#home, nav button, .pages button')) {
+      tab.addEventListener('click', () => this.#select(tab.getAttribute('aria-controls')!));
+    }
     get('tablet').addEventListener('click', () => this.open());
     get('close').addEventListener('click', () => this.close());
     // Both ends of the press: a drag that begins on the tablet and slips off its edge leaves it open.
@@ -66,7 +69,6 @@ export class Tablet {
       this.close();
       replay();
     });
-    get('wave').addEventListener('click', () => this.close());
     // The page's own way out of a block, which no program has a say in.
     get('leave-block').addEventListener('click', () => {
       this.world.interiors.leave();
@@ -90,8 +92,14 @@ export class Tablet {
     });
     get('forget').addEventListener('click', () => this.#reload('forget', true));
 
+    const percent = (slider: HTMLInputElement) => {
+      const show = () => { get(slider.id + '-value').textContent = slider.value + '%'; };
+      slider.addEventListener('input', show);
+      show();
+    };
     const speed = input('speed');
     speed.value = read('speed') ?? '100';
+    percent(speed);
     world.controls.sensitivity = speed.valueAsNumber / 100;
     speed.oninput = () => {
       world.controls.sensitivity = speed.valueAsNumber / 100;
@@ -99,6 +107,7 @@ export class Tablet {
     };
     const volume = input('volume');
     volume.value = read('volume') ?? '100';
+    percent(volume);
     volume.oninput = () => {
       this.#audio?.(volume.valueAsNumber / 100);
       save('volume', volume.value);
@@ -159,7 +168,7 @@ export class Tablet {
     if (this.world.chat) this.#chat = new ChatBox(this.world, () => this.dialog.open, () => {
       this.open();
       if (!this.dialog.open) return;
-      this.#select(this.dialog.querySelector('[aria-controls=people]')!);
+      this.#select('people');
       if (!this.world.account.me) get('new-name').focus({ preventScroll: true });
     });
     if (this.world.avatars) this.#avatar = new AvatarPanel(this.world);
@@ -167,7 +176,7 @@ export class Tablet {
     if (!this.world.voice) return;
     this.#voice = new VoicePanel(this.world, () => {
       this.open();
-      if (this.dialog.open) this.#select(this.dialog.querySelector('[aria-controls=voices]')!);
+      if (this.dialog.open) this.#select('voices');
     });
   }
 
@@ -193,6 +202,12 @@ export class Tablet {
         event.preventDefault();
         event.stopPropagation();
         if (!event.repeat) this.close();
+      } else if (!this.#launcher.hidden && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault();
+        const icons = [...this.#launcher.querySelectorAll<HTMLButtonElement>('button:not([hidden])')];
+        const index = icons.findIndex(item => item === document.activeElement);
+        const next = event.key === 'ArrowRight' ? index + 1 : (index < 0 ? -1 : index - 1);
+        icons[(next + icons.length) % icons.length]?.focus();
       } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         // Leave Left/Right to sliders and Shift+Tab to the browser.
         event.preventDefault();
@@ -215,7 +230,7 @@ export class Tablet {
     this.#chat?.close(false);
     this.#chat?.closeCard();
     this.#resumeLock = !!document.pointerLockElement;
-    this.#reset();
+    this.#select('launcher');
     get('speed-label').textContent = touch() ? 'Look speed' : 'Mouse speed';
     get('bindings').replaceChildren(...(touch() ? mobile : desktop).flatMap(([action, keys]) => {
       const dt = document.createElement('dt'), dd = document.createElement('dd');
@@ -231,6 +246,7 @@ export class Tablet {
     if (!this.dialog.open) return;
     // The browser may otherwise keep focus on a hidden button until the next frame.
     this.dialog.querySelector<HTMLElement>(':focus')?.blur();
+    this.#chat?.embed(false);
     this.held.lower();
     get('tablet').blur();
     const canvas = this.world.graphics.renderer.domElement;
@@ -239,15 +255,28 @@ export class Tablet {
     }
   }
 
-  #select(tab: Element): void {
+  #select(page: string): void {
+    const fromLauncher = this.#launcher.contains(document.activeElement);
     this.#reset();
-    get('title').textContent = tab.textContent!.trim();
-    for (const item of this.#tabs) {
-      if (item === tab) item.setAttribute('aria-current', 'page');
-      else item.removeAttribute('aria-current');
-      const page = get(item.getAttribute('aria-controls')!);
-      page.hidden = item !== tab;
-      if (!page.hidden) page.scrollTop = 0;
+    const tab = this.dialog.querySelector(`.pages [aria-controls="${page}"]`);
+    const app = tab?.parentElement?.dataset.app ?? page;
+    for (const group of this.#pages) {
+      group.hidden = group.dataset.app !== app;
+      for (const button of group.querySelectorAll('button')) {
+        if (button === tab) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      }
+    }
+    const home = page === 'launcher';
+    const icon = this.#launcher.querySelector(`[aria-controls="${app}"]`);
+    this.#launcher.hidden = !home;
+    get('home').hidden = home;
+    get('title').textContent = icon?.textContent?.trim() ?? 'Home';
+    for (const section of this.dialog.querySelectorAll('section')) section.hidden = section.id !== page;
+    get(page).scrollTop = 0;
+    this.#chat?.embed(page === 'social-chat');
+    if (this.dialog.open && (home || fromLauncher)) {
+      get(home ? 'close' : 'home').focus({ preventScroll: true });
     }
     this.#people?.draw();
   }

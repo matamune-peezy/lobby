@@ -234,7 +234,7 @@ Run `mv-host` on the owner’s computer or on a Linux VPS. Use the top of a dedi
 
 **For a new block, ask where it should go and how big it should be.** Ask both together, using any details the owner already gave. Wait for their choices or permission to choose before claiming ground. For an existing block, preserve its size and placement unless asked to change them.
 
-- **Where?** Offer a free spot near the world start, a spot near a point they choose, or an exact corner. For a point, they can walk there and read X and Z from **Place** on the tablet.
+- **Where?** Offer a free spot near the world start, a spot near a point they choose, or an exact corner. For a point, they can walk there and read X and Z from **Find My** on the tablet.
 - **How big?** Ask for the footprint and height in whole metres. Offer the starter (12 × 12 m, 6 m high) or suggest dimensions that fit their idea. The maximum footprint is 60 × 60 m in the four central districts and 232 × 232 m farther out. The height limit is 64 m. If a choice won't fit, explain why and ask which part to change.
 
 For a new block, copy the starter into a fresh folder. Skip this command for an existing block.
@@ -272,7 +272,7 @@ A few seconds after the start `status` says `live` on its `block` line, and on i
 
 For a standalone block, create an incoming webhook in a private Discord channel. Set `DISCORD_WEBHOOK_URL` in the environment of that block’s `mv-host run` process and restart it. Use the complete `https://discord.com/api/webhooks/…` URL. Keep it outside the block folder and out of block code, host program secrets and version control. Remove it and restart to stop alerts.
 
-The host reports when a visitor’s feet enter or leave the box. Walking past can preload a block without triggering an alert. Messages include the block folder’s name, a short guest ID or a signed name shared through **More → Share my name in activity alerts**, the number inside and how long a departing visitor stayed. The host waits 30 seconds for a visitor to return before sending a departure. It counts each world identity once, including any bots that walk in. Alerts can be lost on restart, during an outage or when the queue fills.
+The host reports when a visitor’s feet enter or leave the box. Walking past can preload a block without triggering an alert. Messages include the block folder’s name, a short guest ID or a signed name shared through **Settings → More → Share my name in activity alerts**, the number inside and how long a departing visitor stayed. The host waits 30 seconds for a visitor to return before sending a departure. It counts each world identity once, including any bots that walk in. Alerts can be lost on restart, during an outage or when the queue fills.
 
 ### Keep it running
 

@@ -72,7 +72,8 @@ export class ChatBox {
   readonly #depth = new THREE.Vector3();
   readonly #eye = new THREE.Vector3();
   readonly #off: (() => void)[] = [];
-  /** Whether the box is there at all, and whether its list is unfolded. */
+  #embedded = false;
+  /** Whether the box is there on the street, and whether its list is unfolded. */
   #displayed = false;
   #unfolded = true;
   /** Lines of others that came while they could not be read, and whether the list is at its newest end. */
@@ -82,6 +83,7 @@ export class ChatBox {
   #last = performance.now() / 1000;
 
   constructor(readonly world: World, readonly tabletOpen: () => boolean, readonly signIn: () => void) {
+    document.querySelector<HTMLButtonElement>('[aria-controls=social-chat]')!.hidden = false;
     const { account, follows, network } = world;
     const redraw = () => this.#drawCard();
     this.#off.push(
@@ -179,6 +181,21 @@ export class ChatBox {
     this.#relock = false;
   }
 
+  /** Share the draft, history and person cards with Social, preserving how the street chat was left. */
+  embed(on: boolean): void {
+    if (this.#embedded === on) return;
+    this.closeCard();
+    this.#embedded = on;
+    if (on) get('social-chat').append(this.#box);
+    else get('bubbles').after(this.#box);
+    this.#toggle.hidden = on;
+    this.#input.placeholder = on ? 'Message nearby' : 'enter...';
+    this.#typing(false);
+    this.#display(this.#displayed);
+    this.#list.hidden = !on && !this.#unfolded;
+    if (on) this.#toBottom();
+  }
+
   #submit(): void {
     const text = this.#input.value;
     if (!text.trim()) return this.close();
@@ -189,19 +206,19 @@ export class ChatBox {
     }
     this.#input.value = '';
     this.#toBottom();
-    this.close();
+    if (!this.#embedded) this.close();
   }
 
   #typing(typing: boolean): void {
     this.#box.classList.toggle('typing', typing);
-    this.#send.hidden = !(typing && this.#touch.matches);
+    this.#send.hidden = !this.#embedded && !(typing && this.#touch.matches);
   }
 
   #display(displayed: boolean): void {
     this.#displayed = displayed;
-    this.#box.hidden = !displayed;
+    this.#box.hidden = !this.#embedded && !displayed;
     this.#show.hidden = displayed;
-    this.#back.hidden = !this.#touch.matches;
+    this.#back.hidden = this.#embedded || !this.#touch.matches;
     this.#seen();
   }
 
@@ -223,14 +240,14 @@ export class ChatBox {
 
   /** Counts what came from others while it could not be read, and clears the count once the newest is in sight. */
   #seen(came = 0): void {
-    if (this.#displayed && this.#unfolded && this.#atBottom) this.#unread = 0;
+    if ((this.#embedded || (this.#displayed && this.#unfolded)) && this.#atBottom) this.#unread = 0;
     else this.#unread += came;
     const unread = this.#unread;
     this.#badge.hidden = this.#unfolded || unread === 0;
     this.#badge.textContent = compact.format(unread);
     this.#dot.hidden = this.#displayed || unread === 0;
     this.#show.setAttribute('aria-label', unread ? `Show chat, ${unread} unread` : 'Show chat');
-    this.#unreads.hidden = !(this.#unfolded && !this.#atBottom && unread > 0);
+    this.#unreads.hidden = !((this.#embedded || this.#unfolded) && !this.#atBottom && unread > 0);
   }
 
   /** The list runs from the bottom up: what is newest is first. */
@@ -356,7 +373,8 @@ export class ChatBox {
     item.append(said);
     this.#add(item);
     for (const old of Array.from(this.#list.querySelectorAll('.chat-alert')).slice(ALERTS)) old.remove();
-    this.#unfold(true);
+    if (this.#embedded) this.#toBottom();
+    else this.#unfold(true);
   }
 
   #bubble(line: Line): void {

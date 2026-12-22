@@ -150,6 +150,7 @@ async function linger(times = 1) {
 async function openPeople(person) {
   const { page } = person;
   if (!(await page.evaluate(() => document.getElementById('holder').open))) await page.click('#tablet');
+  if (await page.isVisible('#home')) await page.click('#home');
   await page.click('nav button[aria-controls=people]');
   await page.waitForSelector('#people:not([hidden])');
 }
@@ -209,7 +210,8 @@ async function main() {
 
     // Activity names are opt-in, independently of names shown to other players.
     await pat.page.click('#tablet');
-    await pat.page.click('nav button[aria-controls=more]');
+    await pat.page.click('nav button[aria-controls=settings]');
+    await pat.page.click('.pages [aria-controls=more]');
     const sharing = pat.page.locator('#share-name');
     check(await sharing.getAttribute('aria-pressed') === 'false', 'activity starts anonymous');
     await sharing.click();
@@ -218,7 +220,7 @@ async function main() {
     check(await pat.page.evaluate(() => localStorage.getItem('lobby.share-name')) === 'no', 'choice remembered');
 
     // Pat makes an account with a passkey.
-    await caption(pat, 'opens the tablet: People');
+    await caption(pat, 'opens People in Social');
     await openPeople(pat);
     check((await pat.page.textContent('#nearby-list')).includes('Guest'), 'a guest nearby is listed as a guest');
     await linger();
@@ -244,6 +246,12 @@ async function main() {
     await linger(1.5);
     await sam.page.click('#key-hide');
     check((await sam.page.inputValue('#key-text')) === '', 'the key goes from the screen');
+
+    await sam.page.click('#show-key');
+    await sam.page.click('.pages [aria-controls=social-chat]');
+    check((await sam.page.inputValue('#key-text')) === '', 'switching to chat left a key in People');
+    await sam.page.click('.pages [aria-controls=people]');
+    check(!await sam.page.isVisible('#key-shown'), 'returning to People exposed a key');
 
     // Names over heads.
     await Promise.all([closeTablet(pat), closeTablet(sam)]);

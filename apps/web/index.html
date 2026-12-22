@@ -20,7 +20,8 @@
       [hidden], .inside .outside, body:not(.inside) .in-block,
       .steered :is(#action, #crouch, #hint, #hud), .inside #hint,
       body:has(#placing:not([hidden])) :is(#action, #hint),
-      body:has(dialog[open]) :is(header, .pad, #stick, #messages, #action, #hud, #placing, #chat, #bubbles) { display: none !important; }
+      body:has(dialog[open]) > #chat,
+      body:has(dialog[open]) :is(header, .pad, #stick, #messages, #action, #hud, #placing, #bubbles) { display: none !important; }
       html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
       body {
         background: #050812; color: #f6f8ff; font: 15px/1.4 system-ui, sans-serif;
@@ -53,8 +54,8 @@
       .steered #quick-mic span { display: none; }
       :is(#voices, #own) h2 { font-size: 1.28em; margin-bottom: 6px; }
       :is(#voices, #own) p { margin: 8px 0 16px; }
-      :is(#voices, #own) .pair { flex-wrap: wrap; }
-      #own .pair button { flex: 1; }
+      #own .pair button { max-width: 100%; }
+      #own-prompt .pair { justify-content: flex-end; }
       #own { overflow-wrap: anywhere; }
       #own button { font-size: .94em; }
       #own button:disabled { opacity: .45; cursor: default; }
@@ -67,8 +68,8 @@
       #own #own-forget { color: #ffae9f; margin-left: 8px; }
       #own #own-confirm.danger { background: #ffae9f; color: #2c0906; }
       #own .own-sub { color: var(--muted); font-size: .87em; }
-      #own-list { display: grid; gap: 8px; margin: 16px 0 12px; }
-      #own-list button { width: 100%; justify-content: flex-start; text-align: left; padding: 12px; gap: 12px; }
+      #own-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 16px 0 12px; }
+      #own-list button { min-width: 0; width: 100%; justify-content: flex-start; text-align: left; padding: 12px; gap: 12px; border-radius: 16px; }
       #own-list button:hover { border-color: #86ccff80; }
       #own-list .own-summary { display: grid; gap: 2px; min-width: 0; flex: 1; }
       #own-list small { font-size: .84em; }
@@ -79,7 +80,6 @@
       #own .own-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
       #own .own-status[data-tone=live] { color: #83f4c4; }
       #own .own-status[data-tone=warning], #own-storage { color: #ffce87; }
-      #own-import, #own-backup { width: 100%; }
       #own-import { border: 1px dashed #ffffff38; background: transparent; color: var(--ice); }
       #own-import:hover { background: #86ccff0d; }
       #own-prompt { padding-top: 6px; }
@@ -87,16 +87,17 @@
       #own-name { width: 100%; min-width: 0; background: #060b11; color: white; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--edge); }
       #own-backup { margin: 0 0 22px; color: var(--ice); }
       #own .own-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
-      #own .own-title h2 { margin: 0; }
+      #own .own-title h2 { margin: 0; min-width: 0; }
+      .own-title svg { width: 32px; height: 32px; flex: none; color: #ba90ff; }
       #own-storage:empty, #own-said:empty { display: none; }
-      #own-detail > small { margin-top: 12px; }
+      #own-detail > small { margin-top: 18px; }
       @media (max-width: 500px) {
         #own-list button { gap: 6px; padding-inline: 9px; }
         #own-list .own-cube { display: none; }
         #own .own-link { padding-inline: 1px; }
         #own #own-forget { margin-left: 0; }
       }
-      #own-files { border-top: 1px solid var(--edge); padding-top: 16px; margin-top: 20px; }
+      #own #own-files { border-top: 1px solid var(--edge); padding-top: 18px; margin-top: 22px; }
       #own-wrong { font: 12px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
         color: #ffce87; background: #ffffff08; border: 1px solid var(--edge); border-radius: 12px; padding: 12px; margin: 14px 0 0; }
       #avatar-message, #own-message { display: block; width: 100%; resize: none; font: 12px/1.5 monospace; color: var(--muted);
@@ -109,16 +110,24 @@
       #own-online-said { color: var(--ice); font-size: 13px; padding-block: 8px; min-height: 1.4em; }
       #own-said { color: var(--ice); font-size: 13px; padding-block: 8px; min-height: 1.4em; }
       #own small { display: block; }
-      #avatar-preview { float: right; width: min(38%, 185px); margin: 0 0 8px 12px; border-radius: 16px;
+      #face #avatar { --column: 460px; text-align: center; }
+      #avatar-preview { width: min(54%, 184px); margin: 0 auto 16px; border-radius: 24px;
         background: radial-gradient(ellipse at 50% 60%, #244662, #101d30); }
       #avatar-preview canvas { display: block; width: 100%; height: auto; }
-      #avatar p { margin: 10px 0; overflow-wrap: anywhere; }
-      #avatar .pair { flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-      #avatar button { padding: 9px 12px; }
-      #avatar-error { color: #ffce87; }
+      #avatar:has(#avatar-preview[hidden]) { display: flex; flex-direction: column; justify-content: safe center; }
+      #avatar:has(#avatar-preview[hidden]) > * { flex-shrink: 0; }
+      #avatar-placeholder { width: 106px; height: 106px; margin: 0 auto 16px; stroke: none;
+        border-radius: 50%; background: radial-gradient(ellipse at bottom, #fa773046, #251317 80%); }
+      #avatar-preview:not([hidden]) + #avatar-placeholder { display: none; }
+      #avatar-state { display: block; font-size: 1.25em; text-wrap: balance; }
+      #avatar-preview:not([hidden]) ~ #avatar-state { font-size: 1em; }
+      #avatar p { margin: 10px 0 16px; overflow-wrap: anywhere; text-wrap: pretty; }
+      #avatar .pair { justify-content: center; margin: 10px 0; }
+      #avatar-error { color: #ffae9f; }
       #avatar-said { color: var(--ice); font-size: 14px; }
-      #avatar small { display: block; clear: both; }
-      #mic { flex: 1; }
+      #avatar small { display: block; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--edge); text-wrap: balance; }
+      #face #voices { --column: 480px; }
+      #mic { min-width: 146px; }
       #mic-input { display: flex; align-items: center; gap: 14px; margin: 20px 0; padding: 18px;
         background: #ffffff08; border: 1px solid var(--edge); border-radius: 14px; }
       #mic-input svg { color: var(--muted); flex: none; }
@@ -135,10 +144,22 @@
       #voice-list small { color: #85efc6; }
       #voice-list :disabled, #mic:disabled { color: var(--muted); background: transparent; cursor: default; }
       #people h2 { font-size: 1.28em; margin-bottom: 6px; display: flex; align-items: center; gap: 10px; }
-      #people h3 { font-size: 1em; margin: 22px 0 4px; color: var(--muted); font-weight: 600; }
+      #people h3 { font-size: 1.06em; margin: 18px 0 6px; font-weight: 650; }
+      #signed-out, #signed-in { padding: 18px; background: #101113; border-radius: 18px; }
+      #people #other-ways { background: none; padding: 4px 0; color: var(--ice); }
+      #other-ways::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+        transform: translateY(-2px) rotate(45deg); }
+      #other-ways[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
+      #people #signed-out:has(#ways[hidden]) { padding-bottom: 8px; }
+      #people .pair button:not(.primary), #voices .pair button:not(.primary) { background-color: #292b30; }
+      #people .pair button:not(.primary):hover { background-color: #34363b; }
+      #people #sign-out { color: #ffae9f; }
+      #people bdi { overflow-wrap: anywhere; }
+      #account-said:empty { display: none; }
       #people p { margin: 8px 0 14px; }
-      #people .pair { flex-wrap: wrap; margin-block: 8px; }
-      #people .field { min-height: 0; border: 0; padding-block: 6px; gap: 12px; }
+      #people .pair { margin: 8px 0 0; }
+      #ways .field { margin-top: 12px; }
+      #people .field { min-height: 0; padding: 0 0 6px; gap: 12px; }
       #people .field input { flex: 1; min-width: 0; }
       #people input:not([type=range]) { background: #ffffff0d; border: 1px solid var(--edge); border-radius: 10px; padding: 10px 12px; min-height: 44px; user-select: text; }
       #people .warn { color: #ffce87; }
@@ -148,7 +169,7 @@
       #me-dot { width: 14px; height: 14px; }
       .people { margin: 0; padding: 0; list-style: none; }
       .people li { border-top: 1px solid var(--edge); display: flex; align-items: center; gap: 8px; padding: 6px 0; flex-wrap: wrap; }
-      .people li > span { display: grid; min-width: 0; flex: 1; }
+      .people li > span { display: grid; min-width: min(100%, 130px); flex: 1; overflow-wrap: anywhere; }
       .people small { font-size: 13px; }
       .people small.friend { color: #85efc6; }
       .people button { font-size: 14px; min-height: 40px; padding: 6px 12px; }
@@ -317,87 +338,273 @@
       dialog { position: fixed; margin: 0; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none;
         border: 0; padding: 0; background: transparent; color: inherit; overflow: hidden; }
       dialog::backdrop { background: #02060a30; }
+      #holder { overflow: clip; }
+      /* One continuous screen. The lid only exists during the fold, before the menu lights up. */
       #face {
-        position: absolute; display: flex; flex-direction: column; row-gap: 14px;
-        width: min(790px, 88vw, 111dvh); height: min(510px, 76dvh); padding: 18px 20px 20px;
-        background: linear-gradient(126deg, #121923, #0a0f15 75%); border: 1px solid #ffffff3b;
-        border-radius: 26px; box-shadow: inset 0 1px 1px #ffffff12, 0 15px 45px #0007;
+        --column: 560px;
+        --rim: 8px; --radius: 34px; --inset: 22px; --screen: #000;
+        --edge: #2f3336; --tile: #16181c; --muted: #9199a1; --ice: #1d9bf0;
+        --shell: linear-gradient(135deg, #d7e1ef, #515d6c 9%, #94a0af 29%, #262e39 62%, #b4bdc7 89%, #424c5a);
+        position: absolute; perspective: max(1950px, 310dvh);
+        width: round(min(860px, 93vw, 134dvh), 4px); height: round(min(564px, 82dvh), 2px);
+        color: #e7e9ea; font-size: 15px; letter-spacing: -.015em;
       }
-      .bar, .setting, label, .pair, .connection, .choices { display: flex; align-items: center; gap: 10px; }
-      .bar, .setting, label { justify-content: space-between; }
+      .display, .cover, .inner { position: absolute; inset: 0; border-radius: var(--radius);
+        background: var(--shell); box-shadow: inset 0 0 0 1px #ffffff95, inset 0 -2px 2px #0007; }
+      .display { padding: var(--rim); box-shadow: inset 0 0 0 1px #ffffff95, 0 12px 28px #01081352; }
+      .screen, .lock { background: var(--screen); border-radius: calc(var(--radius) - var(--rim));
+        box-shadow: 0 0 0 calc(var(--rim) - 3px) #06080c; overflow: clip; }
+      .screen { position: relative; height: 100%; display: grid; container-type: size; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+      /* The rotating carrier is transparent. Only the face turned towards us paints its rim. */
+      .lid { display: none; position: absolute; inset: 0 50% 0 0; z-index: 1;
+        transform-style: preserve-3d; transform-origin: right center; --shut: rotateY(180deg); }
+      .folding .lid { display: block; }
+      .folding .display { clip-path: inset(0 0 0 50%); }
+      .closed .display { clip-path: inset(0 0 0 50% round var(--radius) 0 0 var(--radius)); }
+      .folding .screen > :not(.wallpaper) { opacity: 0; pointer-events: none; }
+      .cover, .inner { overflow: clip; }
+      .closed .inner, #face:not(.closed) .cover { visibility: hidden; }
+      .cover { transform: var(--shut) translateZ(7px); padding: var(--rim); }
+      .lock { position: relative; height: 100%; container-type: size; text-align: center; color: white; isolation: isolate; }
+      .lock .wallpaper { z-index: -1; }
+      .lock .wallpaper::after { content: ''; position: absolute; inset: 0; background: linear-gradient(#0009 24%, transparent 52%, #0005); }
+      .lock::before { content: ''; position: absolute; top: 3%; left: 50%; transform: translateX(-50%);
+        width: 4%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 54% 42%, #383a75, #000 36%);
+        box-shadow: 0 0 0 1px #ffffff21; }
+      .lock span { display: block; margin-top: 11cqh; font-size: 5cqmin; font-weight: 530; letter-spacing: -.03em; }
+      .lock time { display: block; font: 500 27cqmin/1 system-ui; letter-spacing: -.04em; padding-right: .04em; }
+      .lock i { position: absolute; inset: auto 0 7%; height: 16%; background: white;
+        mask: url(/icon-512.png) center / auto 140% no-repeat; mask-mode: luminance; }
+      .lock::after { content: ''; position: absolute; inset: auto 34% 2.5%; height: 1%; background: #ffffffdc; border-radius: 6px; }
+      .cover::after { content: ''; position: absolute; inset: 0;
+        background: linear-gradient(112deg, transparent 32%, #d3eaff30 48%, #fff2 50%, transparent 56%);
+        transform: translateX(var(--shine)); }
+      .lid::after { content: ''; position: absolute; inset: var(--radius) auto var(--radius) 0; width: 7px;
+        transform-origin: left; transform: rotateY(90deg); border-radius: 50% / 12px;
+        background: linear-gradient(var(--axis, 180deg), #364255, #f7faff 8%, #8494a7 16%, #384355 58%, #becadd 95%, #333946); }
+      /* Both moving and stationary portions sample the same full-width wallpaper. */
+      .inner { border-radius: var(--radius) 0 0 var(--radius); }
+      .wallpaper { position: absolute; inset: 0; background: #090f2e url(/orbit.svg) center / 100% 100%;
+        overflow: clip; pointer-events: none; }
+      .skyline .wallpaper { background: #050812; }
+      .wallpaper canvas { width: 100%; height: 100%; object-fit: cover; }
+      .inner .wallpaper { inset: var(--rim) 0 var(--rim) var(--rim); border-radius: calc(var(--radius) - var(--rim)) 0 0 calc(var(--radius) - var(--rim));
+        background-size: 200% 100%; background-position: left; box-shadow: 0 0 0 calc(var(--rim) - 3px) #06080c; }
+      .inner canvas { width: 200%; }
+      .inner::after { content: ''; position: absolute; inset: 0; opacity: var(--bend);
+        background: linear-gradient(90deg, transparent 50%, #0006); }
+      .screen .wallpaper { opacity: 0; }
+      .screen:has(#launcher:not([hidden])) .wallpaper, .folding .screen .wallpaper { opacity: 1; }
+      .screen .wallpaper::after { content: ''; position: absolute; inset: 0;
+        background: linear-gradient(#0009, #0305143d 35%, transparent 53%, #030510b5); }
+      .folding .screen .wallpaper::after { display: none; }
+      .plate { position: relative; height: 74px; display: flex; align-items: center; border-bottom: 1px solid var(--edge); }
+      .plate:has(#home:not([hidden])) { height: clamp(50px, 12cqh, 62px); }
+      #home { margin-left: var(--inset); padding: 0; background: transparent; color: var(--ice); gap: 2px; }
+      #home svg { width: 18px; }
+      #home:hover { color: #78c9ff; }
+      .plate h1 { font-size: 19px; letter-spacing: -.025em; }
+      #home:not([hidden]) + h1 { position: absolute; left: 50%; transform: translateX(-50%); }
+      .plate:has(#home[hidden]) { border-color: transparent; color: white; }
+      #home[hidden] + h1 { font-size: 0; width: clamp(72px, 15cqw, 98px); height: 100%; margin-left: 12px;
+        background: white; mask: url(/icon-512.png) no-repeat center / 100%; mask-mode: luminance; }
+      #home[hidden] ~ .connection { color: white; text-shadow: 0 1px 5px #000; }
+      #leave-block { margin-left: 12px; background: #16181ccc; border-color: #ffffff45; font-size: 13px; }
+      #home:not([hidden]) ~ #leave-block { display: none; }
+      .connection { margin-left: auto; font-weight: 500; font-size: 13px; color: var(--muted); }
+      #status { width: 7px; height: 7px; border-radius: 50%; background: #ffc78d; }
+      #status.online { background: #00ba7c; }
+      #face :focus-visible { outline: 2px solid var(--ice); outline-offset: 1px; }
+      button.primary, button[aria-pressed=true] { background: var(--ice); color: #061423; font-weight: 650; }
+      :where(#face) button { border-radius: 999px; letter-spacing: -.015em; }
+      #face button:active { filter: none; }
+      #face button.primary, #face button[aria-pressed=true] { background: #eff3f4; color: #0f1419; font-weight: 700; }
+      #face :is(input:not([type=range]), textarea) { background: #000; color: inherit; border-color: #333639; }
+      .setting, label, .pair, .connection, .choices { display: flex; align-items: center; gap: 10px; }
+      .pair { flex-wrap: wrap; }
+      .setting, label { justify-content: space-between; }
+      #face section :where(p, small) { line-height: 1.5; }
+      #face section small { font-size: 13px; }
+      #face section .pair button { font-size: 14px; }
+      #avatar .pair:not(:has(button:not([hidden]))) { display: none; }
       h1, h2, p, dl, dd { margin: 0; }
-      h1 { font-size: 25px; line-height: 1.1; padding-left: 6px; }
-      h2 { font-size: 31px; letter-spacing: -.03em; }
-      #close { padding: 8px; }
-      .layout { display: flex; flex: 1; gap: 16px; min-height: 0; }
-      nav { display: flex; flex: none; flex-direction: column; gap: 5px; overflow: auto; padding-right: 6px;
-        scrollbar-width: thin; scrollbar-color: #46505b transparent; scrollbar-gutter: stable; }
-      nav button { width: 106px; min-height: 45px; height: 84px; padding: 0; flex-direction: column; gap: 3px; color: var(--muted); font-size: 14px; }
-      nav svg { width: 21px; height: 21px; color: white; }
-      nav button[aria-current] { background-color: #72c4ff42; color: var(--ice); }
-      [aria-current] svg { color: inherit; }
-      section { flex: 1; min-width: 0; border: 1px solid var(--edge); border-radius: 16px;
-        background: #060b1159; padding: 20px 14px 20px 20px; overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #46505b transparent; }
+      h1 { font-size: 26px; line-height: 1.1; letter-spacing: -.04em; }
+      h2 { font-size: 28px; letter-spacing: -.035em; }
+      #face #close { margin: 0 var(--inset); border-radius: 50%; padding: 8px; background: transparent; }
+      #close svg { width: 18px; height: 18px; stroke-width: 2; }
+      #launcher { --icon: min(74px, 16cqh, 14cqw); position: relative; grid-row: 2 / 4; display: grid; place-items: center;
+        grid-template-columns: 1fr 1.25fr 1fr; grid-template-rows: repeat(2, minmax(0, 1fr));
+        padding: 0 4cqw 4cqh; color: white; }
+      .clock { grid-column: 2; grid-row: 1; align-self: start; text-align: center; text-shadow: 0 2px 14px #0008; }
+      .clock span { font-size: clamp(14px, 3.6cqmin, 21px); font-weight: 550; letter-spacing: -.03em; }
+      .clock time { display: block; font: 530 min(18cqh, 13cqw)/1 system-ui; letter-spacing: -.055em; padding-right: .055em; }
+      #launcher button { flex-direction: column; padding: 4px 10px; gap: clamp(4px, 1.6cqmin, 9px);
+        font-size: clamp(12px, 3cqmin, 15px); font-weight: 600; white-space: nowrap; background: none;
+        border-radius: 18px; text-shadow: 0 1px 4px #000, 0 1px 10px #000b; }
+      #launcher svg { width: var(--icon); height: var(--icon); padding: calc(var(--icon) * .17); border-radius: 25%;
+        box-shadow: inset 0 1px 1px #ffffff96, inset 0 -2px 4px #0003, 0 4px 12px #0005; }
+      #launcher .solid { stroke: none; fill: currentColor; }
+      nav [aria-controls=people] svg { background: linear-gradient(160deg, #61e3ff, #0088ff 55%, #1640dc); }
+      #own-tab svg { background: linear-gradient(145deg, #e193ff, #9553ff 48%, #5225da); }
+      #avatar-tab svg { background: linear-gradient(150deg, #ffca67, #ff7540 50%, #ed2553); }
+      nav [aria-controls=place] svg { background: radial-gradient(circle, #0353ce 0 16%, white 17% 21%, #3be393 22%, #0aae67 68%, #007c62); }
+      nav [aria-controls=settings] svg { background: linear-gradient(170deg, #dce4ef, #8392a6 48%, #454e62); }
+      .screen:has(.pages:not([hidden])) .plate { border-color: transparent; }
+      .pages { grid-row: 2; display: flex; justify-content: center; border-bottom: 1px solid var(--edge); }
+      .pages button { flex: 1; max-width: 160px; position: relative; padding: 6px 2px; background: none; border: none;
+        border-radius: 0; color: var(--muted); }
+      .pages button[aria-current] { color: white; font-weight: 700; }
+      .pages button[aria-current]::after { content: ''; position: absolute; inset: auto calc(50% - 25px) 0; height: 3px; background: var(--ice); border-radius: 4px; }
+      #face .pages button:focus-visible { outline-offset: -3px; }
+      /* Keep the scroll area edge to edge while limiting the line length inside it. */
+      #face section { grid-row: 3; min-width: 0; overflow: auto; overscroll-behavior: contain;
+        padding: var(--inset) max(var(--inset), (100% - var(--column)) / 2);
+        scrollbar-width: thin; scrollbar-color: #ffffff40 transparent; }
+      #social-chat #chat { position: relative; inset: auto; transform: none; width: 100%; height: 100%; max-width: none; }
+      #social-chat #chat-list { flex: 1; max-height: none; mask-image: none; padding: 0 0 12px; }
+      #social-chat #chat-list:empty::after { content: 'Say hello to people nearby'; margin: auto; text-align: center; color: var(--muted); }
+      #social-chat #chat .glass { background: var(--tile); box-shadow: none; backdrop-filter: none; border-color: var(--edge); }
+      #social-chat #chat .chat-bubble { min-width: min(150px, 80%); max-width: min(90%, 410px); }
+      #social-chat #chat .chat-bubble:has(span.chat-name) { margin-left: auto; background: #004c88; border-color: transparent; }
+      #social-chat :is(.chat-text, .chat-card-name, span.chat-name) { color: white; }
+      #social-chat #chat button.glass { background-color: #333639; }
+      #social-chat #chat button.primary { background-color: #eff3f4; color: #0f1419; }
+      #social-chat #chat #chat-field { flex-direction: row; border-radius: 24px; }
+      #social-chat #chat #chat-field:focus-within { border-color: var(--ice); }
+      #social-chat #chat-input { font-size: 16px; outline: none; background: none; }
+      #social-chat #chat-send { width: 34px; height: 34px; border-radius: 50%; background: var(--ice); }
+      #social-chat #chat-bar { flex: none; }
+      @media (hover:hover) {
+        #launcher button:hover svg { filter: brightness(1.12); transform: translateY(-3px); }
+        .pages button:hover, #face #close:hover { background-color: #ffffff18; }
+        #face button:is(.primary, [aria-pressed=true]):hover { background-color: #d7dbdc; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .screen > :not(.wallpaper) { transition: opacity .16s ease-out; }
+        .folding .screen > * { transition: none; }
+        #face button { transition: transform .18s, background-color .18s; }
+        #face button:enabled:active { transform: scale(.96); }
+        #launcher svg { transition: transform .18s ease-out; }
+        #face:not(.folding) #launcher button { animation: rise .32s cubic-bezier(.18,.84,.3,1.15); }
+        #face section { animation: appear .2s ease-out; }
+        @keyframes rise { from { transform: translateY(12px) scale(.88); opacity: 0; } }
+        @keyframes appear { from { transform: translateY(7px) scale(.98); opacity: .35; } }
+      }
       p, small, dd, #coords { color: var(--muted); }
       p { margin: 18px 0 14px; }
-      #status { width: 11px; height: 11px; border-radius: 50%; background: #ffa674; }
-      #status.online { background: #41de86; }
-      .position { border-block: 1px solid var(--edge); padding: 18px 0; margin-top: 18px; display: grid; gap: 3px; }
-      #address { width: 100%; border: 0; padding: 8px; user-select: all; }
-      button.primary, button[aria-pressed=true] { background: var(--ice); color: #061423; font-weight: 650; }
-      #share { flex: 1; font-size: 1.1em; }
-      @media (min-width: 900px) and (min-height: 650px) {
-        #face { font-size: 17px; }
-        #place { padding: 24px; }
-        #place .pair button { min-height: 54px; }
-        .position { padding: 21px 0; }
-        #place p { margin: 22px 0; }
-      }
-      #copied { color: var(--ice); font-size: 13px; padding-top: 6px; }
-      .setting, label { min-height: 74px; flex-wrap: wrap; padding-block: 10px; }
-      .setting, label + label { border-top: 1px solid var(--edge); }
-      input[type=range], .choices { width: 64%; }
-      input[type=range] { height: 32px; accent-color: var(--ice); }
-      .choices { background-color: #ffffff07; border-radius: 12px; gap: 3px; }
-      .choices button { flex: 1; font-size: 14px; padding: 5px; }
-      dl { display: grid; grid-template-columns: auto 1fr; }
-      dt, dd { border-bottom: 1px solid var(--edge); padding-block: 11px; }
-      dd { text-align: right; }
-      #replay { width: 100%; margin-top: 16px; }
-      #more > button { position: relative; width: 100%; align-items: flex-start; gap: 3px; flex-direction: column;
+      #place { display: flex; flex-direction: column; align-items: center; text-align: center; }
+      .position { margin-top: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; gap: 6px; }
+      .beacon { position: relative; overflow: clip; width: 100%; height: clamp(110px, 22dvh, 172px); }
+      .beacon::before { content: ''; position: absolute; inset: 0; background:
+        linear-gradient(#509bff68 1px, transparent 1px) center / 34px 34px,
+        linear-gradient(90deg, #509bff68 1px, transparent 1px) center / 34px 34px;
+        mask-image: radial-gradient(ellipse, black, transparent 69%);
+        transform: translateY(28%) perspective(340px) rotateX(64deg); }
+      .beacon svg { position: relative; height: 100%; width: 100%; stroke: none; }
+      #cell { font-size: clamp(26px, 4vw, 38px); line-height: 1.15; overflow-wrap: anywhere; max-width: 100%; }
+      #coords { font: 550 14px/1.5 ui-monospace, monospace; }
+      #place p { margin: 28px 0 12px; font-size: .94em; }
+      #place button { width: min(100%, 280px); min-height: 52px; border-radius: 32px; font-weight: 620; }
+      #copied { margin-bottom: auto; color: var(--ice); font-size: 13px; min-height: 24px; padding-top: 6px; }
+      #address { width: min(100%, 360px); border: 0; padding: 8px; user-select: all; }
+      .setting, #signed-in > label { min-height: 60px; padding-block: 6px; }
+      .settings-group { padding-inline: 16px; background: #121315; border-radius: 18px; }
+      .settings-group + .settings-group { margin-top: 16px; }
+      .settings-group > .setting:not(:first-child) { border-top: 1px solid var(--edge); }
+      .settings-group .caption { flex: 1; display: flex; align-items: center; gap: 9px; font-weight: 530; }
+      .caption svg { width: 19px; height: 19px; color: #bdc5ce; }
+      .caption label { cursor: pointer; }
+      .caption output { margin-left: auto; font-size: 13px; font-weight: 450; color: #adb6c0; }
+      input[type=range], .choices { width: 56%; }
+      input[type=range] { height: 40px; accent-color: var(--ice); margin: 0; }
+      .choices { background: #24262a; border-radius: 12px; gap: 2px; padding: 2px; }
+      #face .choices button { flex: 1; font-size: 13px; min-height: 42px; padding: 4px; border-radius: 10px; }
+      #face .choices button[aria-pressed=false]:not(:hover) { background: transparent; }
+      dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+      dt, dd { border-bottom: 1px solid var(--edge); padding-block: 12px; }
+      dd { text-align: right; padding-left: 12px; }
+      #replay { margin-top: 20px; }
+      #confirm { padding-block: 8px 16px; }
+      #face #more > button { color: inherit; box-shadow: none; border-color: transparent; position: relative; width: 100%; align-items: flex-start; gap: 3px; flex-direction: column;
         background: none; border-bottom-color: var(--edge); border-radius: 0; text-align: left; padding: 14px 20px 14px 0; }
-      #more > button:hover { color: var(--ice); }
-      #more > button::after { content: '›'; position: absolute; right: 4px; top: 18px; font-size: 20px; }
+      #face #more > button:hover { color: var(--ice); }
+      #more > button:not(#share-name)::after { content: '›'; position: absolute; right: 4px; top: 18px; font-size: 20px; }
+      #face #more #share-name { flex-direction: row; justify-content: space-between; align-items: center; padding-right: 0; }
+      #share-name small { color: var(--ice); font-weight: 600; }
       #more p, small { font-size: 14px; font-weight: 400; }
       #forget { color: #ffae9f; }
       #release { color: var(--muted); }
-      @media (orientation: portrait), (max-width: 620px) and (min-height: 510px) {
-        #face { width: min(92vw, 510px); height: min(81dvh, 800px); padding: 14px; font-size: 14px; }
-        .layout { flex-direction: column; gap: 10px; }
-        nav { flex-direction: row; gap: 5px; padding: 2px; }
-        nav button { width: auto; min-width: 0; flex: 1 0 43px; font-size: clamp(10px, 3vw, 12px); height: 62px; }
-        section { padding: 12px; }
-        .setting, label { flex-direction: column; align-items: flex-start; gap: 3px; }
-        .choices, input[type=range] { width: 100%; }
+      @media (max-height: 650px), (max-width: 780px) {
+        #face { --radius: 26px; --rim: 7px; --inset: 14px; font-size: 14px; height: round(min(540px, 90dvh), 2px); }
+        .plate { height: 62px; }
+        h1 { font-size: 23px; }
+        #place button { font-size: 14px; padding-inline: 7px; min-height: 46px; }
+        #place p { margin: 8px 0; }
+        .beacon { height: 120px; }
+        #cell { font-size: 26px; }
+      }
+      @media (orientation: portrait) {
+        #face { width: round(min(94vw, 554px), 2px); height: round(min(92dvh, 880px), 4px); }
+        .lock time { font-size: 24cqmin; }
+        #launcher { --icon: min(72px, 16cqw, 10cqh); grid-template-columns: 1fr 1fr;
+          grid-template-rows: 1.3fr repeat(3, minmax(0, 1fr)); padding: 0 6cqw 4cqh; }
+        .clock { grid-column: 1 / -1; align-self: center; }
+        .clock time { font-size: min(23cqw, 12cqh); }
+        #launcher [aria-controls=settings] { grid-column: 1 / -1; }
+        .clock span { font-size: clamp(15px, 4.8cqw, 22px); }
+        #leave-block { margin-left: 4px; padding: 6px 10px; }
+        .inside #population { display: none; }
+        .lid { right: 0; bottom: 50%; --shut: rotateX(-180deg); transform-origin: center bottom; }
+        .lid::after { inset: 0 var(--radius) auto; width: auto; height: 7px; transform-origin: top; transform: rotateX(-90deg);
+          border-radius: 12px / 50%; --axis: 90deg; }
+        .inner { border-radius: var(--radius) var(--radius) 0 0; }
+        .inner canvas { width: 100%; height: 200%; }
+        .inner .wallpaper { inset: var(--rim) var(--rim) 0; border-radius: calc(var(--radius) - var(--rim)) calc(var(--radius) - var(--rim)) 0 0;
+          background-size: 100% 200%; background-position: top; }
+        .folding .display { clip-path: inset(50% 0 0); }
+        .closed .display { clip-path: inset(50% 0 0 round var(--radius) var(--radius) 0 0); }
+        #face #close { margin-inline: 10px; }
+        .plate { height: 66px; }
+        .connection { font-size: 11px; gap: 6px; }
+        .plate h1 { font-size: 17px; }
+        .pages button { font-size: 13px; }
+        .beacon { height: 154px; }
         #messages { top: calc(var(--top) + 53px); max-width: 90vw; }
         #placing { padding: 10px; gap: 6px; }
         #placing div { flex-basis: 60%; min-width: 0; margin: 0 6px; order: -2; }
         #placing-cancel { order: -1; }
       }
-      @media (max-width: 510px) and (min-height: 521px) {
-        nav { display: grid; grid-template-columns: repeat(4, 1fr); scrollbar-gutter: auto; }
-        nav button { height: 48px; font-size: 11px; }
-        nav svg { width: 18px; height: 18px; }
-      }
-      @media (max-height: 520px) {
-        #face { height: 88dvh; width: min(84vw, 670px); padding: 9px 13px; row-gap: 6px; font-size: 14px; }
-        nav button { flex: 1; height: 54px; min-height: 44px; width: 80px; font-size: 12px; }
-        nav svg { width: 18px; height: 18px; }
-        .layout { gap: 8px; }
-        h1, h2 { font-size: 21px; }
-        section { padding: 10px; }
-        .position, .setting, label, #more > button { min-height: 0; margin: 0; padding-block: 5px; }
+      @media (orientation: landscape) and (max-height: 520px) {
+        #face { height: round(92dvh, 2px); width: round(min(92vw, 780px), 4px); }
+        .plate { height: 50px; }
+        #home[hidden] + h1 { width: 72px; }
+        .clock { margin-top: -2cqh; }
         .touch #action { bottom: var(--bottom); max-width: 43vw; }
+        .beacon { height: clamp(44px, 100dvh - 285px, 102px); }
+        #copied:empty { display: none; }
+      }
+      @media (max-height: 520px), (max-width: 360px) {
+        #cell { font-size: 22px; }
+        #place button { min-height: 44px; }
+        #face { --inset: 10px; }
+      }
+      @media (max-width: 360px) {
+        .beacon { height: 105px; }
+        .connection { font-size: 10px; }
+      }
+      @media (max-height: 340px) { .beacon { display: none; } }
+      @container (max-width: 510px) {
+        #home:not([hidden]) ~ .connection #population { display: none; }
+        .settings-group { padding-inline: 14px; }
+        .settings-group > .setting { flex-direction: column; align-items: stretch; gap: 5px; padding-block: 10px; }
+        .choices, input[type=range] { width: 100%; }
+        #people .field { flex-direction: column; align-items: stretch; gap: 6px; }
+        #people .field input { width: 100%; font-size: 16px; }
+        #signed-out, #signed-in { padding: 14px; }
+        #signed-out .pair button { width: 100%; }
+        #people #signed-in > label { flex-wrap: wrap; }
+        #avatar-placeholder { width: 88px; height: 88px; }
+        #face section :is(input, textarea) { max-width: 100%; }
       }
       @media (prefers-reduced-motion: reduce) { #arrival { transition: none; } #hint { animation: none; } }
       .wallet-sheet[open] { display: grid; place-items: center; }
@@ -499,230 +706,330 @@
     <button id="crouch" class="pad" aria-label="Hold to crouch or descend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M4 21h16"/></svg></button>
     <dialog id="holder" aria-labelledby="title">
       <div id="face">
-        <div class="bar"><h1 id="title">Place</h1><button id="close" aria-label="Close tablet" autofocus>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg>
-        </button></div>
-        <div class="layout">
-          <nav aria-label="Tablet">
-            <button aria-controls="place" aria-current="page">
-              <svg viewBox="0 0 24 24"><path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Place
-            </button>
-            <button id="own-tab" aria-controls="own" hidden>
-              <svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Z M3 7l9 5 9-5M12 12v10"/></svg>Block
-            </button>
-            <button id="avatar-tab" aria-controls="avatar" hidden>
-              <svg viewBox="0 0 24 24"><path d="M8 3 2 7l3 5 2-1v10h10V11l2 1 3-5-6-4a4 4 0 0 1-8 0Z"/></svg>Avatar
-            </button>
-            <button aria-controls="settings">
-              <svg viewBox="0 0 24 24"><path d="m9.5 2-.7 2.6-1.5.9-2.7-.6-2.4 4 2 2v2.2l-2 2 2.4 4 2.7-.6 1.5.9.7 2.6h5l.7-2.6 1.5-.9 2.7.6 2.4-4-2-2v-2.2l2-2-2.4-4-2.7.6-1.5-.9L14.5 2Z"/><circle cx="12" cy="12" r="3.4"/></svg>Settings
-            </button>
-            <button aria-controls="people">
-              <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>People
-            </button>
-            <button aria-controls="voices" hidden>
-              <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>Voice
-            </button>
-            <button aria-controls="controls">
-              <svg viewBox="0 0 24 24"><path d="M8 6h8q4 0 5 6l1 5q-.5 5-6-1H8q-5.5 6-6 1l1-5q1-6 5-6Z M6 11h4M8 9v4m7-1h.1m2-2h.1"/></svg>Controls
-            </button>
-            <button aria-controls="more">
-              <svg viewBox="0 0 24 24"><path stroke-width="3.5" d="M4 12h.1M12 12h.1M20 12h.1"/></svg>More
-            </button>
-          </nav>
-          <section id="place" aria-label="Place">
-            <h2>Lobby</h2>
-            <div class="connection"><i id="status"></i><span id="population">Connecting</span></div>
-            <div class="position"><strong id="cell">District 0, 0</strong><span id="coords">X 0.0 · Z 0.0</span></div>
-            <p>Invite someone to this spot.</p>
-            <div class="pair">
-              <button class="primary" id="share"><svg viewBox="0 0 24 24"><path d="m9 15 6-6m-5-2 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3"/></svg>Copy link</button>
-              <button class="outside" id="wave" title="Wave (E)">Wave</button>
+        <div class="lid" aria-hidden="true">
+          <div class="cover"><div class="lock"><div class="wallpaper"></div><span></span><time></time><i></i></div></div>
+          <div class="inner"><div class="wallpaper"></div></div>
+        </div>
+        <div class="display">
+          <div class="screen">
+            <div class="wallpaper" aria-hidden="true"></div>
+            <div class="plate">
+              <button id="home" aria-label="Home" title="Home" aria-controls="launcher" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4-8 8 8 8"/></svg>Home
+              </button>
+              <h1 id="title">Home</h1>
               <button class="in-block" id="leave-block">Leave block</button>
+              <div class="connection"><i id="status"></i><span id="population">Connecting</span></div>
+              <button id="close" aria-label="Close tablet" autofocus>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg>
+              </button>
             </div>
-            <div id="copied" role="status"></div>
-            <input id="address" aria-label="Select and copy this link" readonly hidden />
-          </section>
-          <section id="own" aria-label="My block" hidden>
-            <div id="own-library" hidden>
-              <div class="own-head">
-                <h2>My blocks</h2>
-                <button id="own-new" class="primary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>New block</button>
-              </div>
-              <p class="own-sub" id="own-summary"></p>
-              <div id="own-list"></div>
-              <button id="own-import"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 2h20"/></svg>Open existing folder</button>
-              <template id="own-row">
-                <button>
-                  <svg aria-hidden="true" class="own-cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10"/></svg>
-                  <span class="own-summary"><bdi></bdi><small></small></span>
-                  <span class="own-status"></span>
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
-                </button>
-              </template>
+            <nav id="launcher" aria-label="Apps">
+              <div class="clock"><span></span><time></time></div>
+              <button aria-controls="people">
+                <svg viewBox="0 0 32 32" aria-hidden="true" class="solid">
+                  <path opacity=".55" d="M29 20c0 2-1 4-3 6l2 4-6-2c-6 1-11-1-12-6l11-12c5 1 8 5 8 10Z"/>
+                  <path d="M14 3C7 3 2 7 2 13c0 3 1 5 4 7l-2 5 7-3c8 1 15-3 15-9S21 3 14 3Z"/>
+                </svg>Social
+              </button>
+              <button id="own-tab" aria-controls="own" hidden>
+                <svg viewBox="0 0 32 32" aria-hidden="true" class="solid">
+                  <path d="m16 1 13 7-13 7L3 8Z"/><path opacity=".84" d="m2 10 13 7v14L2 24Z"/><path opacity=".52" d="m30 10-13 7v14l13-7Z"/>
+                </svg>Block
+              </button>
+              <button id="avatar-tab" aria-controls="avatar" hidden>
+                <svg viewBox="0 0 32 32" aria-hidden="true" class="solid">
+                  <circle cx="16" cy="10" r="7"/><path d="M3 26c0-5 6-8 13-8s13 3 13 8c0 5-26 5-26 0Z"/>
+                </svg>Avatar
+              </button>
+              <button aria-controls="place">
+                <svg viewBox="0 0 32 32" aria-hidden="true">
+                  <path d="M16 16V1a15 15 0 0 1 13 7.5Z" fill="white" opacity=".38" stroke="none"/>
+                  <circle cx="16" cy="16" r="15" stroke-width="1.3"/><circle cx="16" cy="16" r="9" opacity=".55" stroke-width="1"/>
+                </svg>Find My
+              </button>
+              <button aria-controls="settings">
+                <svg viewBox="0 0 24 24" aria-hidden="true" stroke-width="2"><path d="m9.5 2-.7 2.6-1.5.9-2.7-.6-2.4 4 2 2v2.2l-2 2 2.4 4 2.7-.6 1.5.9.7 2.6h5l.7-2.6 1.5-.9 2.7.6 2.4-4-2-2v-2.2l2-2-2.4-4-2.7.6-1.5-.9L14.5 2Z"/><circle cx="12" cy="12" r="3.4"/></svg>Settings
+              </button>
+            </nav>
+            <div class="pages" data-app="people" role="group" aria-label="Social" hidden>
+              <button aria-controls="people">People</button>
+              <button aria-controls="social-chat" hidden>Chat</button>
+              <button aria-controls="voices" hidden>Voice</button>
             </div>
-            <div id="own-prompt" hidden>
-              <h2 id="own-question"></h2>
-              <p id="own-explain"></p>
-              <label id="own-edit">Block name<input id="own-name" maxlength="48" autocomplete="off" /></label>
-              <button id="own-backup" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download saved files (.zip)</button>
-              <div class="pair">
-                <button id="own-cancel">Cancel</button>
-                <button id="own-confirm" class="primary"></button>
-              </div>
+            <div class="pages" data-app="settings" role="group" aria-label="Settings" hidden>
+              <button aria-controls="settings">General</button>
+              <button aria-controls="controls">Controls</button>
+              <button aria-controls="more">More</button>
             </div>
-            <div id="own-detail">
-              <div class="own-head">
-                <button id="own-back" class="own-link"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>My blocks</button>
-                <button id="own-rename" class="own-link" hidden>Rename</button>
-                <button id="own-forget" class="own-link" hidden>Forget block</button>
-              </div>
-              <div class="own-title"><h2 id="own-title"></h2><span class="own-status" id="own-state" role="status"></span></div>
-              <p id="own-note"></p>
-              <div class="pair">
-                <button class="outside" id="own-place"></button>
-                <button id="own-up" hidden>Put it up again</button>
-                <button id="own-down" hidden></button>
-              </div>
-              <pre id="own-wrong" role="status" hidden></pre>
-              <p id="own-exterior" role="status" hidden></p>
-              <p id="own-files"></p>
-              <textarea id="own-message" aria-label="What to tell your agent" rows="7" readonly hidden></textarea>
-              <div class="pair">
-                <button class="primary" id="own-again" hidden></button>
-                <button class="primary" id="own-agent" hidden>Copy for your agent</button>
-                <button id="own-folder"></button>
-                <input id="own-picked" type="file" webkitdirectory hidden />
-              </div>
-              <div id="own-online-part" hidden>
-                <h3>Keep it online</h3>
-                <p id="own-online-note"></p>
-                <textarea id="own-online-message" aria-label="What to tell your agent to keep it online" rows="7" readonly hidden></textarea>
-                <div class="pair"><button id="own-online"></button></div>
-                <div id="own-online-said" role="status"></div>
-              </div>
-              <small>This tab serves your block through a relay by default. Visitors connect directly to a standalone host.</small>
-            </div>
-            <div id="own-said" role="status"></div>
-            <div id="own-storage" role="alert"></div>
-          </section>
-          <section id="avatar" aria-label="Avatar" hidden>
-            <div id="avatar-preview" role="img" aria-label="Avatar preview" hidden></div>
-            <strong id="avatar-state"></strong>
-            <p id="avatar-note"></p>
-            <div class="pair">
-              <button id="avatar-folder"></button>
-              <button id="avatar-copy" hidden>Copy for your agent</button>
-              <input type="file" id="avatar-file" accept=".json" hidden />
-            </div>
-            <textarea id="avatar-message" aria-label="Prompt for your coding agent" rows="4" readonly hidden></textarea>
-            <p id="avatar-error" role="alert" hidden></p>
-            <div class="pair">
-              <button id="avatar-wear" class="primary" hidden>Wear</button>
-              <button id="avatar-turn" hidden>Turn</button>
-              <button id="avatar-reset" hidden>Use default</button>
-              <button id="avatar-disconnect" hidden>Close folder</button>
-            </div>
-            <p id="avatar-said" role="status"></p>
-            <small>Wear saves this look in this browser and shares it with nearby players. Only the drawing is shared. Your folder stays private.</small>
-          </section>
-          <section id="people" aria-label="People" hidden>
-            <div id="signed-out">
-              <h2>You're a guest</h2>
-              <p>Sign in to have a name over your head and to follow people. Your account is a Nostr key, made by your passkey.</p>
-              <label class="field">Name <input id="new-name" maxlength="24" autocomplete="nickname" placeholder="What people call you" /></label>
-              <div class="pair">
-                <button class="primary" id="create-passkey">Create account with passkey</button>
-                <button id="signin-passkey">Sign in with passkey</button>
-              </div>
-              <button id="other-ways" aria-expanded="false">Other ways to sign in</button>
-              <div id="ways" hidden>
-                <div class="pair">
-                  <button id="signin-extension">Nostr extension</button>
-                  <button id="create-key">Make a key I save myself</button>
+            <section id="place" aria-label="Find My" hidden>
+              <div class="position">
+                <div class="beacon" aria-hidden="true">
+                  <svg viewBox="0 0 320 170">
+                    <defs>
+                      <radialGradient id="pool">
+                        <stop stop-color="#2069ff"/><stop offset=".3" stop-color="#458eff" stop-opacity=".54"/>
+                        <stop offset="1" stop-color="#69eeff" stop-opacity="0"/>
+                      </radialGradient>
+                      <linearGradient id="pin" x2=".78" y2="1">
+                        <stop stop-color="#efffff"/><stop offset=".24" stop-color="#65e9ff"/><stop offset=".53" stop-color="#2880ff"/>
+                        <stop offset=".78" stop-color="#2441e9"/><stop offset="1" stop-color="#a62eff"/>
+                      </linearGradient>
+                      <linearGradient id="glint" x2=".25" y2="1">
+                        <stop stop-color="#fff"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#8affff"/>
+                      </linearGradient>
+                    </defs>
+                    <ellipse cx="160" cy="132" rx="145" ry="37" fill="url(#pool)"/>
+                    <g stroke="white" stroke-width="1.5">
+                      <ellipse cx="160" cy="132" rx="105" ry="25" opacity=".65"/>
+                      <ellipse cx="160" cy="132" rx="67" ry="16"/>
+                      <ellipse cx="160" cy="132" rx="31" ry="7" fill="#78eeff"/>
+                    </g>
+                    <path fill="url(#pin)" fill-rule="evenodd" stroke="url(#glint)" stroke-width="2"
+                      d="M160 120C150 120 113 79 113 55a47 47 0 1 1 94 0c0 24-37 65-47 65ZM160 75a20 20 0 1 0 0-40 20 20 0 1 0 0 40"/>
+                    <circle cx="160" cy="55" r="21" stroke="url(#glint)" stroke-width="3"/>
+                    <path fill="url(#glint)" d="M119 61C112 18 164-7 192 29Q140 12 119 61M202 53Q200 80 163 116Q189 84 202 53"/>
+                  </svg>
                 </div>
-                <label class="field">Secret key <input id="paste-key" type="password" placeholder="nsec1…" autocomplete="off" /></label>
-                <button id="signin-key">Sign in with this key</button>
+                <h2 id="cell">District 0, 0</h2><span id="coords">X 0.0 · Z 0.0</span>
               </div>
-            </div>
-            <div id="signed-in" hidden>
-              <h2><i id="me-dot"></i><bdi id="me-label"></bdi></h2>
-              <p id="me-how"></p>
+              <p>Invite someone to this spot.</p>
+              <button class="primary" id="share"><svg viewBox="0 0 24 24"><path d="m9 15 6-6m-5-2 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3"/></svg>Copy link</button>
+              <div id="copied" role="status"></div>
+              <input id="address" aria-label="Select and copy this link" readonly hidden />
+            </section>
+            <section id="own" aria-label="My block" hidden>
+              <div id="own-library" hidden>
+                <div class="own-head">
+                  <h2>My blocks</h2>
+                  <button id="own-new" class="primary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>New block</button>
+                </div>
+                <p class="own-sub" id="own-summary"></p>
+                <div id="own-list"></div>
+                <button id="own-import"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 2h20"/></svg>Open existing folder</button>
+                <template id="own-row">
+                  <button>
+                    <svg aria-hidden="true" class="own-cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10"/></svg>
+                    <span class="own-summary"><bdi></bdi><small></small></span>
+                    <span class="own-status"></span>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+                  </button>
+                </template>
+              </div>
+              <div id="own-prompt" hidden>
+                <h2 id="own-question"></h2>
+                <p id="own-explain"></p>
+                <label id="own-edit">Block name<input id="own-name" maxlength="48" autocomplete="off" /></label>
+                <button id="own-backup" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download saved files (.zip)</button>
+                <div class="pair">
+                  <button id="own-cancel">Cancel</button>
+                  <button id="own-confirm" class="primary"></button>
+                </div>
+              </div>
+              <div id="own-detail">
+                <div class="own-head">
+                  <button id="own-back" class="own-link"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>My blocks</button>
+                  <button id="own-rename" class="own-link" hidden>Rename</button>
+                  <button id="own-forget" class="own-link" hidden>Forget block</button>
+                </div>
+                <div class="own-title">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10"/></svg>
+                  <h2 id="own-title"></h2><span class="own-status" id="own-state" role="status"></span>
+                </div>
+                <p id="own-note"></p>
+                <div class="pair">
+                  <button class="outside" id="own-place"></button>
+                  <button id="own-up" hidden>Put it up again</button>
+                  <button id="own-down" hidden></button>
+                </div>
+                <pre id="own-wrong" role="status" hidden></pre>
+                <p id="own-exterior" role="status" hidden></p>
+                <p id="own-files"></p>
+                <textarea id="own-message" aria-label="What to tell your agent" rows="7" readonly hidden></textarea>
+                <div class="pair">
+                  <button class="primary" id="own-again" hidden></button>
+                  <button class="primary" id="own-agent" hidden>Copy for your agent</button>
+                  <button id="own-folder"></button>
+                  <input id="own-picked" type="file" webkitdirectory hidden />
+                </div>
+                <div id="own-online-part" hidden>
+                  <h3>Keep it online</h3>
+                  <p id="own-online-note"></p>
+                  <textarea id="own-online-message" aria-label="What to tell your agent to keep it online" rows="7" readonly hidden></textarea>
+                  <div class="pair"><button id="own-online"></button></div>
+                  <div id="own-online-said" role="status"></div>
+                </div>
+                <small>This tab serves your block through a relay by default. Visitors connect directly to a standalone host.</small>
+              </div>
+              <div id="own-said" role="status"></div>
+              <div id="own-storage" role="alert"></div>
+            </section>
+            <section id="avatar" aria-label="Avatar" hidden>
+              <div id="avatar-preview" role="img" aria-label="Avatar preview" hidden></div>
+              <svg id="avatar-placeholder" viewBox="0 0 100 100" aria-hidden="true">
+                <defs><linearGradient id="portrait" x2=".3" y2="1">
+                  <stop stop-color="#ffe8b5"/><stop offset=".52" stop-color="#ff9d56"/><stop offset="1" stop-color="#f54b55"/>
+                </linearGradient></defs>
+                <g fill="url(#portrait)"><circle cx="50" cy="38" r="18"/><path d="M14 86c0-34 72-34 72 0a51 51 0 0 1-72 0Z"/></g>
+              </svg>
+              <strong id="avatar-state"></strong>
+              <p id="avatar-note"></p>
               <div class="pair">
-                <button id="rename">Change name</button>
-                <button id="show-key">Secret key</button>
-                <button id="sign-out">Sign out</button>
+                <button id="avatar-folder"></button>
+                <button id="avatar-copy" hidden>Copy for your agent</button>
+                <input type="file" id="avatar-file" accept=".json" hidden />
               </div>
-              <div id="renaming" hidden>
-                <label class="field">Name <input id="rename-input" maxlength="24" autocomplete="nickname" /></label>
-                <div class="pair"><button class="primary" id="rename-save">Save</button><button id="rename-cancel">Cancel</button></div>
+              <textarea id="avatar-message" aria-label="Prompt for your coding agent" rows="4" readonly hidden></textarea>
+              <p id="avatar-error" role="alert" hidden></p>
+              <div class="pair">
+                <button id="avatar-wear" class="primary" hidden>Wear</button>
+                <button id="avatar-turn" hidden>Turn</button>
+                <button id="avatar-reset" hidden>Use default</button>
+                <button id="avatar-disconnect" hidden>Close folder</button>
               </div>
-              <div id="key-shown" hidden>
-                <p class="warn">Anyone with this key can be you, forever. Keep it in a password manager and never share it.</p>
-                <label class="field">Key <input id="key-text" readonly /></label>
-                <div class="pair"><button id="key-copy">Copy</button><button id="key-hide">Hide</button></div>
+              <p id="avatar-said" role="status"></p>
+              <small>Wear saves your avatar in this browser. Nearby players see the drawing. Your folder stays private.</small>
+            </section>
+            <section id="people" aria-label="People" hidden>
+              <div id="signed-out">
+                <h2>You're a guest</h2>
+                <p>Sign in to display your name and follow people. Your passkey creates your Nostr key.</p>
+                <label class="field">Name <input id="new-name" maxlength="24" autocomplete="nickname" placeholder="What people call you" /></label>
+                <div class="pair">
+                  <button class="primary" id="create-passkey">Create account with passkey</button>
+                  <button id="signin-passkey">Sign in with passkey</button>
+                </div>
+                <button id="other-ways" aria-expanded="false">Other ways to sign in</button>
+                <div id="ways" hidden>
+                  <div class="pair">
+                    <button id="signin-extension">Nostr extension</button>
+                    <button id="create-key">Make a key I save myself</button>
+                  </div>
+                  <label class="field">Secret key <input id="paste-key" type="password" placeholder="nsec1…" autocomplete="off" /></label>
+                  <button id="signin-key">Sign in with this key</button>
+                </div>
               </div>
-              <div id="leaving" hidden>
-                <p id="leaving-note"></p>
-                <div class="pair"><button id="leave-cancel">Cancel</button><button id="leave-confirm">Sign out</button></div>
+              <div id="signed-in" hidden>
+                <h2><i id="me-dot"></i><bdi id="me-label"></bdi></h2>
+                <p id="me-how"></p>
+                <div class="pair">
+                  <button id="rename">Change name</button>
+                  <button id="show-key">Secret key</button>
+                  <button id="sign-out">Sign out</button>
+                </div>
+                <div id="renaming" hidden>
+                  <label class="field">Name <input id="rename-input" maxlength="24" autocomplete="nickname" /></label>
+                  <div class="pair"><button class="primary" id="rename-save">Save</button><button id="rename-cancel">Cancel</button></div>
+                </div>
+                <div id="key-shown" hidden>
+                  <p class="warn">Anyone with this key can be you, forever. Keep it in a password manager and never share it.</p>
+                  <label class="field">Key <input id="key-text" readonly /></label>
+                  <div class="pair"><button id="key-copy">Copy</button><button id="key-hide">Hide</button></div>
+                </div>
+                <div id="leaving" hidden>
+                  <p id="leaving-note"></p>
+                  <div class="pair"><button id="leave-cancel">Cancel</button><button id="leave-confirm">Sign out</button></div>
+                </div>
+                <label>Friends can find me <button id="findable" aria-pressed="true">On</button></label>
               </div>
-              <label>Friends can find me <button id="findable" aria-pressed="true">On</button></label>
-            </div>
-            <div id="account-said" role="status"></div>
-            <h3>Nearby</h3>
-            <ul class="people" id="nearby-list" aria-label="People nearby"></ul>
-            <div id="follow-lists" hidden>
-              <h3>Following</h3>
-              <ul class="people" id="following-list" aria-label="People you follow"></ul>
-              <h3>Followers</h3>
-              <ul class="people" id="followers-list" aria-label="People who follow you"></ul>
-            </div>
-            <p><small>Your name and whom you follow are public, on Nostr. People you follow who follow you back can see roughly where you are, and come to you.</small></p>
-          </section>
-          <section id="voices" aria-label="Voice" hidden>
-            <h2 id="mic-status" role="status">Microphone off</h2>
-            <p id="voice-note"></p>
-            <div id="mic-input">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>
-              <div id="mic-level" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
-            </div>
-            <div class="pair">
-              <button class="primary" id="mic" aria-describedby="voice-note">Turn on mic</button>
-              <button id="mic-stop" hidden>Turn off</button>
-            </div>
-            <ul id="voice-list" aria-label="Nearby voices"></ul>
-          </section>
-          <section id="settings" aria-label="Settings" hidden>
-            <label>Voice volume <input type="range" id="volume" disabled value="100" /></label>
-            <small id="sound-note">This browser plays no voices</small>
-            <label><span id="speed-label">Mouse speed</span><input type="range" id="speed" min="25" max="200" step="5" value="100" /></label>
-            <div class="setting">Graphics<div class="choices" role="group" aria-label="Graphics">
-              <button data-quality="low">Low</button><button data-quality="auto">Auto</button><button data-quality="high">High</button>
-            </div></div>
-            <label><span>View distance <output id="distance-value"></output></span><input type="range" id="distance" step="10" /></label>
-            <div class="setting">Block outlines<div class="choices" role="group" aria-label="Block outlines">
-              <button data-outlines="on">On</button><button data-outlines="off">Off</button>
-            </div></div>
-            <div class="setting">Camera<div class="choices" role="group" aria-label="Camera">
-              <button id="first" aria-pressed="false">First person</button><button id="view" aria-pressed="true">Third person</button>
-            </div></div>
-          </section>
-          <section id="controls" aria-label="Controls" hidden>
-            <dl id="bindings"></dl>
-            <button id="replay"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>Replay tutorial</button>
-          </section>
-          <section id="more" aria-label="More" hidden>
-            <button id="stats" aria-controls="hud" aria-expanded="false">Diagnostics<small>Connection and performance</small></button>
-            <button id="safe"><span>Safe mode</span><small>Reload without block programs</small></button>
-            <button id="clear">Clear saved data<small>Review what will be removed</small></button>
-            <div id="confirm" hidden>
-              <p>Remove cached block files and previews from this browser? Your identity and settings will stay. Lobby will reload.</p>
-              <div class="pair"><button id="cancel">Cancel</button><button id="forget">Clear and reload</button></div>
-            </div>
-            <button id="share-name" aria-pressed="false">Share my name in activity alerts<small>Off</small></button>
-            <p>Nodes and block hosts may post arrivals and departures to Discord. By default they see a guest ID in alerts. Turning on name sharing sends your signed name and any custom avatar to nodes and hosts of blocks you enter. The avatar stays out of Discord alerts.</p>
-            <p id="privacy-detail">When you walk near a block served by a standalone host, your browser connects directly. You and the host can learn each other’s IP address before you enter. Nodes can learn your IP address when you connect. Player and browser-hosted links use relays by default.</p>
-            <p id="release" hidden></p>
-          </section>
+              <div id="account-said" role="status"></div>
+              <h3>Nearby</h3>
+              <ul class="people" id="nearby-list" aria-label="People nearby"></ul>
+              <div id="follow-lists" hidden>
+                <h3>Following</h3>
+                <ul class="people" id="following-list" aria-label="People you follow"></ul>
+                <h3>Followers</h3>
+                <ul class="people" id="followers-list" aria-label="People who follow you"></ul>
+              </div>
+              <p><small>Your name and whom you follow are public, on Nostr. People you follow who follow you back can see roughly where you are, and come to you.</small></p>
+            </section>
+            <section id="social-chat" aria-label="Chat" hidden></section>
+            <section id="voices" aria-label="Voice" hidden>
+              <h2 id="mic-status" role="status">Microphone off</h2>
+              <p id="voice-note"></p>
+              <div id="mic-input">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>
+                <div id="mic-level" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+              </div>
+              <div class="pair">
+                <button class="primary" id="mic" aria-describedby="voice-note">Turn on mic</button>
+                <button id="mic-stop" hidden>Turn off</button>
+              </div>
+              <ul id="voice-list" aria-label="Nearby voices"></ul>
+            </section>
+            <section id="settings" aria-label="Settings" hidden>
+              <div class="settings-group">
+                <div class="setting">
+                  <span class="caption">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/></svg>
+                    <label for="volume">Voice volume</label> <output id="volume-value" for="volume"></output>
+                  </span>
+                  <input type="range" id="volume" disabled value="100" />
+                </div>
+                <small id="sound-note">This browser plays no voices</small>
+                <div class="setting">
+                  <span class="caption">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18a10 10 0 1 1 18 0M12 14l5-6"/><circle cx="12" cy="14" r="1.5"/></svg>
+                    <label id="speed-label" for="speed">Mouse speed</label><output id="speed-value" for="speed"></output>
+                  </span>
+                  <input type="range" id="speed" min="25" max="200" step="5" value="100" />
+                </div>
+              </div>
+              <div class="settings-group">
+                <div class="setting">
+                  <span class="caption">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></svg>
+                    Graphics
+                  </span>
+                  <div class="choices" role="group" aria-label="Graphics">
+                    <button data-quality="low">Low</button><button data-quality="auto">Auto</button><button data-quality="high">High</button>
+                  </div>
+                </div>
+                <div class="setting">
+                  <span class="caption">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q10-15 20 0Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <label for="distance">View distance</label> <output id="distance-value" for="distance"></output>
+                  </span>
+                  <input type="range" id="distance" step="10" />
+                </div>
+                <div class="setting">
+                  <span class="caption">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10"/></svg>
+                    Block outlines
+                  </span>
+                  <div class="choices" role="group" aria-label="Block outlines">
+                    <button data-outlines="on">On</button><button data-outlines="off">Off</button>
+                  </div>
+                </div>
+                <div class="setting">
+                  <span class="caption">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3l2-3h6l2 3h3q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+                    Camera
+                  </span>
+                  <div class="choices" role="group" aria-label="Camera">
+                    <button id="first" aria-pressed="false">First person</button><button id="view" aria-pressed="true">Third person</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section id="controls" aria-label="Controls" hidden>
+              <dl id="bindings"></dl>
+              <button id="replay"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>Replay tutorial</button>
+            </section>
+            <section id="more" aria-label="More" hidden>
+              <button id="stats" aria-controls="hud" aria-expanded="false">Diagnostics<small>Connection and performance</small></button>
+              <button id="safe"><span>Safe mode</span><small>Reload without block programs</small></button>
+              <button id="clear">Clear saved data<small>Review what will be removed</small></button>
+              <div id="confirm" hidden>
+                <p>Remove cached block files and previews from this browser? Your identity and settings will stay. Lobby will reload.</p>
+                <div class="pair"><button id="cancel">Cancel</button><button id="forget">Clear and reload</button></div>
+              </div>
+              <button id="share-name" aria-pressed="false">Share my name in activity alerts<small>Off</small></button>
+              <p>Nodes and block hosts may post arrivals and departures to Discord. By default they see a guest ID in alerts. Turning on name sharing sends your signed name and any custom avatar to nodes and hosts of blocks you enter. The avatar stays out of Discord alerts.</p>
+              <p id="privacy-detail">When you walk near a block served by a standalone host, your browser connects directly. You and the host can learn each other’s IP address before you enter. Nodes can learn your IP address when you connect. Player and browser-hosted links use relays by default.</p>
+              <p id="release" hidden></p>
+            </section>
+          </div>
         </div>
       </div>
     </dialog>

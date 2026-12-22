@@ -175,7 +175,7 @@ async function startNode(port) {
   return child;
 }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 /**
  * Serves the files of a directory, `dir` of what this gives, which a case may change, with the headers above,
@@ -465,7 +465,7 @@ async function headers() {
   }
   check(await first.page.isVisible('#tablet'), 'missing Lobby tablet');
   await first.page.keyboard.press('Tab');
-  await first.page.waitForSelector('#place', { timeout: WAIT_MS });
+  await first.page.waitForSelector('#launcher', { timeout: WAIT_MS });
   await first.page.keyboard.press('Tab');
   check(!await first.page.isVisible('#holder'), 'Tab left the tablet open');
   web.asked.length = 0;

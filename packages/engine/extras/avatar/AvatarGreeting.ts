@@ -7,18 +7,15 @@ import type { ClientControls } from '../../systems/ClientControls';
 
 const DURATION = 1.85;
 
-/** The wave button and the E key begin a greeting. What this gives says where the right wrist is at a time in seconds meanwhile. */
+/** The E key begins a greeting. What this gives says where the right wrist is at a time in seconds meanwhile. */
 export function createGreeting(controls: ClientControls) {
-  const button = document.getElementById('wave')!;
   const hand: Tracked = { position: new THREE.Vector3(), rotation: new THREE.Quaternion() };
   const angles = new THREE.Euler();
   let start = -Infinity;
   function wave() {
     if (document.body.classList.contains('inside') || performance.now() / 1000 - start < DURATION) return;
     start = performance.now() / 1000;
-    button.classList.add('active');
   }
-  button.addEventListener('click', wave);
   controls.bind({
     priority: ControlPriorities.PLAYER,
     onKeyDown(code, held) {
@@ -30,7 +27,6 @@ export function createGreeting(controls: ClientControls) {
     const t = now - start;
     if (start === -Infinity || t < 0) return null;
     if (t >= DURATION) {
-      button.classList.remove('active');
       start = -Infinity;
       return null;
     }

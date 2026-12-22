@@ -190,7 +190,7 @@ export class PeoplePanel {
           voice?.setMuted(peer, !muted);
           this.draw();
         } });
-      const note = !known ? 'Guest: can be followed once they sign in' : signedIn ? undefined : 'Sign in above to follow';
+      const note = !known ? 'Follow once they sign in' : signedIn ? undefined : 'Sign in above to follow';
       return { key: peer, colour: tint(person.identity), name: (following ? '★ ' : '') + account.label(peer), note, actions };
     });
     this.#list('nearby-list', nearby, 'Nobody is near you.');
