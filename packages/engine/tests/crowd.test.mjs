@@ -63,6 +63,44 @@ test('a level keeps each kind in its order, the eyes whole enough to be eyes, an
   assert.equal(crowdSubset(kinds, kinds.length).keep.length, kinds.length, 'the nearest level is the whole cloud');
 });
 
+test('a ghost on the ground hangs from its head at any speed, and never strides', () => {
+  for (const speed of [0, 1.6, 3, 6]) {
+    const { avatar, drive } = ghost(0);
+    const palms = [];
+    for (let frame = 0; frame < 240; frame++) {
+      drive.position.z -= speed / 60;
+      drive.head.position.z -= speed / 60;
+      avatar.drive(drive, 1 / 60, false);
+      if (frame < 120) continue;
+      const { head, left, right } = avatar.ghost.data;
+      const [x, , z] = head.elements.slice(12);
+      assert.ok(Math.hypot(x, z) < 1e-6, `the head sways by ${Math.hypot(x, z)} m at ${speed} m/s`);
+      palms.push([left.clone(), right.clone()]);
+    }
+    // A stride swings the hands by over a metre a second. Hanging, they only drift.
+    for (let i = 1; i < palms.length; i++) for (const side of [0, 1]) {
+      const pace = palms[i][side].distanceTo(palms[i - 1][side]) * 60;
+      assert.ok(pace < 0.3, `a hand swings at ${pace} m/s at ${speed} m/s`);
+    }
+    avatar.dispose();
+  }
+});
+
+test('the wake of the ghost is drawn out by a climb and gathered by a fall, and stays below the head', () => {
+  const end = (speed) => {
+    const { avatar, drive } = ghost(0);
+    drive.position.y = 100;
+    for (let frame = 0; frame < 180; frame++) {
+      drive.position.y += speed / 60;
+      drive.head.position.y = drive.position.y + 1.6;
+      avatar.drive(drive, 1 / 60, false);
+    }
+    return avatar.ghost.data.farWake.y;
+  };
+  const [falling, still, climbing] = [-30, 0, 21.6].map(end);
+  assert.ok(climbing < still && still < falling && falling < -0.5, `${climbing}, ${still} and ${falling} m from the head`);
+});
+
 test('a body far off is worked out at its rate, and is carried along in between', () => {
   const { avatar, drive } = ghost(0);
   const hips = avatar.object.getObjectByName('hips');

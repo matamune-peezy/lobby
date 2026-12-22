@@ -17,7 +17,7 @@ const ease = (weight: number, on: boolean, delta: number): number => {
 };
 
 export class Locomotion {
-  /** How much the body hangs from its head: 0 on its feet, 1 gliding over the street or in the air. */
+  /** How much the body hangs from its head: 0 on its feet, 1 gliding over the ground or in the air. */
   floating = 0;
   /** How much of it is in the air. */
   airborne = 0;
@@ -27,18 +27,18 @@ export class Locomotion {
   private sinceLaunch = Infinity;
 
   /**
-   * Takes the weights on by `delta` seconds, or all the way if that is Infinity. `street` is whether people
-   * glide here, and `above` how far the feet are from the ground, in metres.
+   * Takes the weights on by `delta` seconds, or all the way if that is Infinity. `gliding` is whether they
+   * go along without walking, and `above` how far the feet are from the ground, in metres.
    */
-  advance(delta: number, street: boolean, above: number, rise = 0): void {
+  advance(delta: number, gliding: boolean, above: number, rise = 0): void {
     const air = above > STEP;
     // Peers send poses, not jump events. Look for a takeoff and let it
     // dissolve into a glide if the person continues flying.
     this.sinceLaunch += delta;
-    if (this.grounded && air && !street && rise > 3 && Number.isFinite(delta)) this.sinceLaunch = 0;
-    this.grounded = !street && !air;
-    this.floating = ease(this.floating, street || air, delta);
+    if (this.grounded && air && !gliding && rise > 3 && Number.isFinite(delta)) this.sinceLaunch = 0;
+    this.grounded = !gliding && !air;
+    this.floating = ease(this.floating, gliding || air, delta);
     this.airborne = ease(this.airborne, air, delta);
-    this.jump = ease(this.jump, !street && this.sinceLaunch < 0.9 && this.airborne > 0, delta);
+    this.jump = ease(this.jump, !gliding && this.sinceLaunch < 0.9 && this.airborne > 0, delta);
   }
 }

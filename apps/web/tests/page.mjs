@@ -519,7 +519,8 @@ async function fingers({ page, context }) {
 /** Both clients start at the origin. The eye, never the camera, drives the network pose. */
 async function player(browser, node) {
   const actor = await openPage(browser, node);
-  const observer = await openPage(browser, node);
+  // They see people as humanoids: a ghost has no legs, and so takes no steps.
+  const observer = await openPage(browser, node, { query: 'avatar=humanoid' });
   await Promise.all([linked(actor), linked(observer)]);
   const { page } = actor;
   // Sample after skinning. Height is measured from the floor, including the arm's parents.

@@ -1,6 +1,6 @@
 // How an avatar goes between its feet and the air (../extras/avatar/AvatarLocomotion.ts and ../extras/avatar/Avatar.ts), without
-// a renderer: what is looked at is the skeleton, which the ghost and the humanoid share. Run it with
-// `node --test 'packages/engine/tests/*.test.mjs'`.
+// a renderer: what is looked at is the skeleton. The humanoid walks here; the ghost, which has no legs to walk
+// on, is in ./crowd.test.mjs. Run it with `node --test 'packages/engine/tests/*.test.mjs'`.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -9,7 +9,7 @@ import * as THREE from 'three';
 
 import './resolve-ts.mjs';
 
-globalThis.location = { search: '' };
+globalThis.location = { search: '?avatar=humanoid' };
 const { Locomotion } = await import('../extras/avatar/AvatarLocomotion.ts');
 const { Avatar } = await import('../extras/avatar/Avatar.ts');
 const { EYE_HEIGHT, JOINTS } = await import('../extras/avatar/AvatarSkeleton.ts');
@@ -342,15 +342,4 @@ test('in the air the head stays at the eye, and the shadow stays on the ground a
   assert.equal(strength[0], 1);
   assert.ok(strength[1] > 0.5 && strength[1] < 1, `the shadow 1 m up is ${strength[1]}`);
   assert.equal(strength[2], 0);
-});
-
-test('the wake of the ghost is drawn out by a climb and gathered by a fall, and stays below the head', () => {
-  const end = (speed) => {
-    const at = person({ street: true, y: 100 });
-    at.velocity.y = speed;
-    at.run(3);
-    return at.avatar.object.getObjectByName('spirit particles').userData.farWake.y;
-  };
-  const [falling, still, climbing] = [-30, 0, 21.6].map(end);
-  assert.ok(climbing < still && still < falling && falling < -0.5, `${climbing}, ${still} and ${falling} m from the head`);
 });

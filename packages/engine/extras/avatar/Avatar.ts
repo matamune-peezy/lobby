@@ -1,8 +1,9 @@
 // The same pose drives the humanoid skin or the ghost's particle emitters.
 //
-// The shared rig walks inside blocks. Outdoors and in the air its head leads, with the
-// other joints swinging below it. Both poses support tracked hands and layers, and the
-// avatar eases from one into the other (./AvatarLocomotion).
+// Whoever has legs walks, on the street and inside blocks. In the air the head leads, with
+// the other joints swinging below it, and so it does everywhere for the ghost and for a
+// drawing without legs. Both poses support tracked hands and layers, and the avatar eases
+// from one into the other (./AvatarLocomotion).
 
 import * as THREE from 'three';
 import { identityTint } from '../world/tint';
@@ -262,6 +263,8 @@ export class Avatar {
 
   get ghost(): Ghost | null { return this.skin ? null : this.defaultGhost; }
   get design(): Design | undefined { return this.drawing; }
+  /** Whether there are no legs to walk on. Of a ghost one sees the head, the hands and what trails behind, and a stride only shakes them. */
+  private get legless(): boolean { return this.drawing ? this.drawing.legless : useGhost; }
   get sprite(): boolean { return this.distant; }
 
   /** Reuse the local ghost rig for ordinary humanoid edits. Other layouts and
@@ -377,10 +380,10 @@ export class Avatar {
   }
 
   /**
-   * Moves the avatar for this frame, `delta` seconds after the last. `street` is whether people glide where
-   * this one is, and do not walk. What the avatar hangs under must stand at the world's origin meanwhile.
+   * Moves the avatar for this frame, `delta` seconds after the last. `glides` is whether this one goes along
+   * without walking even if they have legs. What the avatar hangs under must stand at the world's origin meanwhile.
    */
-  drive(input: Drive, delta: number, street: boolean): void {
+  drive(input: Drive, delta: number, glides: boolean): void {
     // Between two times the body is worked out, it is only carried to where its person is: the particles move
     // on their own, by their clock.
     if (this.started && this.skipped + delta < this.rate) {
@@ -393,7 +396,7 @@ export class Avatar {
     delta += this.skipped;
     this.skipped = 0;
     const { locomotion, mount } = this;
-    if (mount) street = false;
+    const gliding = !mount && (glides || this.legless);
     const headYaw = euler.setFromQuaternion(input.head.rotation, 'YXZ').y;
     const aloft = Math.max(0, input.position.y);
     // On a mount they are on their feet or in the saddle, however high it goes.
@@ -407,7 +410,7 @@ export class Avatar {
       this.yaw = headYaw;
       this.last.copy(input.position);
       this.lastHead.copy(input.head.position);
-      locomotion.advance(Infinity, street, above);
+      locomotion.advance(Infinity, gliding, above);
     }
     this.time += delta;
 
@@ -432,16 +435,16 @@ export class Avatar {
       this.steps?.reset();
       this.ghost?.reset();
       this.float?.reset();
-      locomotion.advance(Infinity, street, above);
+      locomotion.advance(Infinity, gliding, above);
     } else if (delta > 0) this.velocity.lerp(step.divideScalar(delta), 1 - Math.exp(-16 * delta));
     const rise = (input.position.y - this.last.y) / Math.max(delta, 0.001);
     this.last.copy(input.position);
     this.lastHead.copy(input.head.position);
     const wasJumping = locomotion.jump;
-    locomotion.advance(delta, street, above, rise);
+    locomotion.advance(delta, gliding, above, rise);
     if (!wasJumping && locomotion.jump) this.lead = Math.cos(this.phase * 2 * Math.PI) >= 0 ? 1 : -1;
     const { airborne } = locomotion;
-    const floating = mount ? 0 : this.drawing?.legless ? 1 : locomotion.floating;
+    const floating = mount ? 0 : locomotion.floating;
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
     const forward = this.velocity.dot(forwards);
     const strafe = this.velocity.dot(rightwards);
@@ -624,7 +627,7 @@ export class Avatar {
     if (floating > 0) {
       const hanging = floating < 1 ? moving : whole;
       this.float!.pose(hanging.reset(), motion, this.velocity, forwards, rightwards, height + above, delta, airborne);
-      if (this.locomotion.jump && !this.drawing?.legless) {
+      if (this.locomotion.jump) {
         jumpPose(jumping.reset(), motion, this.lead, this.velocity.y, above);
         hanging.blend(jumping, this.locomotion.jump);
       }
