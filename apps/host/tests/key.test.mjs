@@ -43,6 +43,8 @@ test('the default key file is in XDG_CONFIG_HOME, or else in ~/.config', () => {
   assert.equal(defaultKeyPath({ HOME: '/home/a' }), '/home/a/.config/metaverse/host.key');
   // A relative XDG_CONFIG_HOME is not one, as the XDG rules say.
   assert.equal(defaultKeyPath({ XDG_CONFIG_HOME: 'cfg', HOME: '/home/a' }), '/home/a/.config/metaverse/host.key');
+  // A user without a home is told what to name.
+  assert.throws(() => defaultKeyPath({}, () => undefined), { name: 'Refusal', message: /--key, or set XDG_CONFIG_HOME/ });
 });
 
 test('a key file that is absent is made: two fresh seeds, mode 0600, in a folder at 0700', async (t) => {

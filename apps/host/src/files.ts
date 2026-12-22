@@ -26,8 +26,7 @@ import { createSecureServer } from 'node:http2';
 import type { Http2ServerRequest, Http2ServerResponse } from 'node:http2';
 import type { Server, Socket } from 'node:net';
 import { isIP } from 'node:net';
-import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 import { createSecureContext } from 'node:tls';
 
 import { AcmeError, LETS_ENCRYPT, PROOF_PROTOCOL, askCertificate, newAccount, proofName } from './acme.ts';
@@ -36,6 +35,7 @@ import type { FilesCall } from './args.ts';
 import { printable } from './check.ts';
 import { Refusal, codeOf, messageOf } from './errors.ts';
 import { isPublicAddress } from './fetcher.ts';
+import { userFolder } from './home.ts';
 import { cut } from './journal.ts';
 import { linkSockets } from './sockets.ts';
 import type { Admits } from './sockets.ts';
@@ -81,7 +81,7 @@ export interface FilesSaid {
 export interface FilesOptions {
   how: FilesCall;
   /** The folder of the certificates, one folder in it for each address: `defaultCertificates`. */
-  folder: string;
+  folder: string | undefined;
   /** For a test: the authority's directory, the port the proof is looked for on, and which addresses are public. */
   directory?: string;
   port?: number;
@@ -108,10 +108,13 @@ export interface HostFiles {
   stop(): Promise<void>;
 }
 
-/** Where certificates are kept: `metaverse/https` in `$XDG_DATA_HOME`, or in `~/.local/share` if that is not set or is not an absolute path. */
-export function defaultCertificates(env: Record<string, string | undefined>): string {
-  const data = env.XDG_DATA_HOME;
-  return join(data !== undefined && isAbsolute(data) ? data : join(env.HOME ?? homedir(), '.local', 'share'), 'metaverse', 'https');
+/**
+ * Where certificates are kept: `metaverse/https` in `$XDG_DATA_HOME`, or in `~/.local/share` if that is not set or is not
+ * an absolute path. `undefined` for a user without a home, which only a host that gets a certificate itself minds.
+ */
+export function defaultCertificates(env: Record<string, string | undefined>, home?: () => string | undefined): string | undefined {
+  const base = userFolder(env, 'XDG_DATA_HOME', join('.local', 'share'), home);
+  return base === undefined ? undefined : join(base, 'metaverse', 'https');
 }
 
 type Asks = IncomingMessage | Http2ServerRequest;
@@ -333,7 +336,8 @@ export async function serveFiles(options: FilesOptions, host: FilesHost): Promis
   if (isIP(address) !== 4 || !(options.isPublic ?? isPublicAddress)(address)) {
     return none(`this machine's address, ${address}, is not a public one of IPv4, as at home behind a router. On a rented server whose provider leads a public address to it, name that one with --rtc-public`);
   }
-  return bySelf(options, host, address);
+  if (options.folder === undefined) return none('this user has no home folder to keep a certificate in. Set XDG_DATA_HOME to a folder the host may write in, and start it again');
+  return bySelf({ ...options, folder: options.folder }, host, address);
 }
 
 /** Why the files go over the links although there is an address, or `null`. What the owner limits is the links' alone. */
@@ -366,7 +370,7 @@ async function behind(how: { port: number; url: string }, host: FilesHost): Prom
 }
 
 /** The files at this machine's own public `address`, with a certificate the host gets itself. */
-function bySelf(options: FilesOptions, host: FilesHost, address: string): HostFiles {
+function bySelf(options: FilesOptions & { folder: string }, host: FilesHost, address: string): HostFiles {
   const mainPort = options.port ?? HTTPS_PORT;
   const directory = options.directory ?? LETS_ENCRYPT;
   const authority = directory === LETS_ENCRYPT ? "Let's Encrypt" : new URL(directory).host;

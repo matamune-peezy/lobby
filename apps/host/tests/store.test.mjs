@@ -29,6 +29,10 @@ test('the default store is named by the identity, in XDG_DATA_HOME or else in ~/
   assert.equal(defaultStorePath({ HOME: '/home/a' }, IDENTITY), '/home/a/.local/share/metaverse/0123456789abcdef.store');
   // A relative XDG_DATA_HOME is not one, as the XDG rules say.
   assert.equal(defaultStorePath({ XDG_DATA_HOME: 'data', HOME: '/home/a' }, IDENTITY), '/home/a/.local/share/metaverse/0123456789abcdef.store');
+  // A user without a home is told what to name, and may name it.
+  const none = () => undefined;
+  assert.equal(defaultStorePath({ XDG_DATA_HOME: '/data' }, IDENTITY, none), '/data/metaverse/0123456789abcdef.store');
+  assert.throws(() => defaultStorePath({}, IDENTITY, none), { name: 'Refusal', message: /--store, or set XDG_DATA_HOME/ });
   assert.notEqual(defaultStorePath({ HOME: '/h' }, 'fe'.repeat(32)), defaultStorePath({ HOME: '/h' }, IDENTITY));
 });
 

@@ -28,11 +28,11 @@ import { constants } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { lstat, mkdir, open, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { windowsAccess } from '../../../packages/engine/sandbox/hostside/windows.ts';
 import { Refusal, codeOf } from './errors.ts';
+import { userFolder } from './home.ts';
 
 /** What a key file holds: the root seed and the device seed, 32 bytes each, or the device seed and a certificate a page made. */
 export type Seeds = { rootSeed: Uint8Array; deviceSeed: Uint8Array } | { certificate: Uint8Array; deviceSeed: Uint8Array };
@@ -51,11 +51,11 @@ const MAX_CERTIFICATE_LEN = 8 * 1024;
 
 /**
  * Where the key file is when `--key` does not say: `metaverse/host.key` in `$XDG_CONFIG_HOME`, or in
- * `~/.config` if that is not set or is not an absolute path.
+ * `~/.config` if that is not set or is not an absolute path. It throws a `Refusal` for a user without a home.
  */
-export function defaultKeyPath(env: Record<string, string | undefined>): string {
-  const config = env.XDG_CONFIG_HOME;
-  const base = config !== undefined && isAbsolute(config) ? config : join(env.HOME ?? homedir(), '.config');
+export function defaultKeyPath(env: Record<string, string | undefined>, home?: () => string | undefined): string {
+  const base = userFolder(env, 'XDG_CONFIG_HOME', '.config', home);
+  if (base === undefined) throw new Refusal('this user has no home folder to keep the key in. Name the key file with --key, or set XDG_CONFIG_HOME');
   return join(base, 'metaverse', 'host.key');
 }
 

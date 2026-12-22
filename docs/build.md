@@ -286,7 +286,7 @@ systemctl --user enable --now my-block
 loginctl enable-linger                        # it also runs while nobody is logged in
 ```
 
-Check `systemctl --user status my-block` and `node apps/host/bin/mv-host.mjs status blocks/garden` after startup. The service names Node by its full path. If that changes, update the unit and reload systemd. To resize a block, edit `block.json`, restart the host and check the new place.
+Check `systemctl --user status my-block` and `node apps/host/bin/mv-host.mjs status blocks/garden` after startup. The service names Node by its full path. If that changes, update the unit and reload systemd. For a system service whose user has no home (`DynamicUser=yes`), add `StateDirectory=my-block`, `RuntimeDirectory=my-block` and `Environment=XDG_CONFIG_HOME=/var/lib/my-block XDG_DATA_HOME=/var/lib/my-block XDG_RUNTIME_DIR=/run/my-block`. The key, the store and the certificate are then in `/var/lib/my-block`. To resize a block, edit `block.json`, restart the host and check the new place.
 
 What the program keeps in its `store` is in a file beside the host's other data (`$XDG_DATA_HOME/metaverse`, or `--store <file>`), and outlasts restarts. A program's `fetch` reaches a paid API with a key the person keeps in a file of secrets (`--secrets <file>`), which the program never sees: FETCH in the contract says how.
 

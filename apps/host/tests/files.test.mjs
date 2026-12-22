@@ -260,6 +260,11 @@ test('where files cannot or may not go over HTTPS nobody is asked for anything, 
   assert.match(await reasonOf({ isPublic: undefined }, { bind: '192.168.1.20' }), /^this machine's address, 192\.168\.1\.20, is not a public one/);
   assert.match(await reasonOf({ isPublic: undefined }, { bind: '172.26.4.18', announce: '100.64.0.1' }), /^this machine's address, 100\.64\.0\.1, /);
   assert.match(await reasonOf({}, { bind: '2001:db8::1' }), /not a public one of IPv4/);
+  // A service's user may have no home (systemd's DynamicUser). Behind a web server the host needs none.
+  const homeless = defaultCertificates({}, () => undefined);
+  assert.equal(homeless, undefined);
+  assert.match(await reasonOf({ folder: homeless }), /^this user has no home folder .* Set XDG_DATA_HOME/);
+  assert.equal(await reasonOf({ how: { port: await freePort(), url: 'https://example.com/garden' }, folder: homeless }), null);
   assert.deepEqual([asked, await readdir(folder)], [[], []]);
   assert.equal(defaultCertificates({ HOME: '/home/me' }), join('/home/me', '.local', 'share', 'metaverse', 'https'));
   assert.equal(defaultCertificates({ HOME: '/home/me', XDG_DATA_HOME: '/data' }), join('/data', 'metaverse', 'https'));

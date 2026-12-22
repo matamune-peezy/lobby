@@ -16,13 +16,13 @@
 // store, whichever folder it serves. The file is made at mode 0600 in a folder made at 0700.
 
 import { closeSync, mkdirSync, openSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync } from 'node:sqlite';
 
 import type { BlockStore } from '../../../packages/engine/systems/HostPrograms.ts';
 import { Refusal, codeOf, messageOf } from './errors.ts';
+import { userFolder } from './home.ts';
 
 /** The least time between two writes of the file, in milliseconds: also how long a write waits at most before it is in it. */
 export const FLUSH_EVERY_MS = 1000;
@@ -43,11 +43,11 @@ export interface HostStore extends BlockStore {
 /**
  * Where the store of the host whose identity is `identity` (64 hex digits) is when `--store` does not say:
  * `metaverse/<its first 16 digits>.store` in `$XDG_DATA_HOME`, or in `~/.local/share` if that is not set or
- * is not an absolute path.
+ * is not an absolute path. It throws a `Refusal` for a user without a home.
  */
-export function defaultStorePath(env: Record<string, string | undefined>, identity: string): string {
-  const data = env.XDG_DATA_HOME;
-  const base = data !== undefined && isAbsolute(data) ? data : join(env.HOME ?? homedir(), '.local', 'share');
+export function defaultStorePath(env: Record<string, string | undefined>, identity: string, home?: () => string | undefined): string {
+  const base = userFolder(env, 'XDG_DATA_HOME', join('.local', 'share'), home);
+  if (base === undefined) throw new Refusal('this user has no home folder to keep the store in. Name the store with --store, or set XDG_DATA_HOME');
   return join(base, 'metaverse', `${identity.slice(0, 16).toLowerCase()}.store`);
 }
 
