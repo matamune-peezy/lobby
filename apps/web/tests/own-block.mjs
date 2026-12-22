@@ -400,7 +400,10 @@ async function avatar() {
   await ann.click('#avatar-wear');
   await until(bob, 'guest sees the new body', () => [...mv.entities.people.values()].some(p => p.avatar.design && !p.avatar.sprite));
   await bob.keyboard.press('v');
-  await until(bob, 'nearby wearer uses a live rig', () => [...mv.entities.people.values()].some(p => p.avatar.design && p.avatar.rigged));
+  // The open tablet keeps the wearer live from any distance, so that alone does not say that the key was taken. Two
+  // presses in one frame are one, and the camera would stay near.
+  await until(bob, 'nearby wearer uses a live rig', () => mv.player.distance < 1 &&
+    [...mv.entities.people.values()].some(p => p.avatar.design && p.avatar.rigged));
   await shot(bob, 'near');
   await bob.keyboard.press('v');
   // The tablet tracks a wrist, keeping the wearer live until it is put away.
