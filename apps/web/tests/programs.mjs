@@ -488,7 +488,9 @@ async function hidden() {
   await sleep(2000);
   const waiting = await seen(stage);
   check(waiting.content.complete, 'the files did not arrive while the page was hidden');
-  check(waiting.frames.made === 0 && stage.page.workers().length === 0 && !waiting.drawn, `while the page was hidden: ${JSON.stringify({ frames: waiting.frames, drawn: waiting.drawn, workers: stage.page.workers().length })}`);
+  // The page's clock keeps time in a worker of its own while the page is hidden (packages/engine/extras/tab/TabTicks.ts).
+  const started = stage.page.workers().map((worker) => worker.url()).filter((url) => !url.includes('TabTicksWorker'));
+  check(waiting.frames.made === 0 && started.length === 0 && !waiting.drawn, `while the page was hidden: ${JSON.stringify({ frames: waiting.frames, drawn: waiting.drawn, workers: started })}`);
   check(waiting.program.outside === 'waiting' && waiting.program.waits === 'shown', `while the page was hidden the program stood as ${JSON.stringify(waiting.program)}`);
   await show(true);
   const drawn = await until(stage, 'the outside once the page is shown', drawnFrom('sandbox', SAMPLE));
