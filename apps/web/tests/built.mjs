@@ -526,9 +526,11 @@ async function headers() {
   await reads(second.page, 'the second load', /^node +signed in$/m);
   await fetchedAll(second.page);
   // The spare sandbox (packages/engine/sandbox/sandboxes.ts) loads the frame's file once the page is idle, and that file,
-  // like the page, is asked for again on every load: it had not changed either.
-  const again = web.asked.filter((line) => line !== '304 /sandbox.html');
-  check(again.join() === '304 /' && web.asked.length - again.length <= 1, `the second load asked for ${web.asked.join(', ')}`);
+  // like the page, is asked for again on every load: it had not changed either. So are the two pictures of the tablet's
+  // Home, which is laid out behind the arrival screen (`.loading #holder` in index.html).
+  const unchanged = ['304 /sandbox.html', '304 /orbit.svg', '304 /icon-512.png'];
+  const again = web.asked.filter((line) => !unchanged.includes(line));
+  check(again.join() === '304 /' && web.asked.length - again.length <= unchanged.length, `the second load asked for ${web.asked.join(', ')}`);
   quiet(first, second);
 
   // A script on the page reaches no address that the world file beside it does not name: neither a WebSocket nor
@@ -569,7 +571,7 @@ async function headers() {
   const origin = await alone.evaluate(() => self.origin);
   check(origin === 'null', `the frame's file opened by itself has the origin ${origin}`);
   await alone.close();
-  return 'in a frame of its own alone, the second load asked for / and the frame file alone, which had not changed, nothing elsewhere, no text made into script or HTML, and the frame has no origin even by itself';
+  return 'in a frame of its own alone, the second load asked for /, the frame file and Home's two pictures alone, which had not changed, nothing elsewhere, no text made into script or HTML, and the frame has no origin even by itself';
 }
 
 /** Waits until the page has fetched the files it does not need at once. */
