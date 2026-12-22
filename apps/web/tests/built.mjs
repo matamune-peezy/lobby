@@ -571,7 +571,7 @@ async function headers() {
   const origin = await alone.evaluate(() => self.origin);
   check(origin === 'null', `the frame's file opened by itself has the origin ${origin}`);
   await alone.close();
-  return 'in a frame of its own alone, the second load asked for /, the frame file and Home's two pictures alone, which had not changed, nothing elsewhere, no text made into script or HTML, and the frame has no origin even by itself';
+  return 'in a frame of its own alone, the second load asked for /, the frame file and the two pictures of Home alone, which had not changed, nothing elsewhere, no text made into script or HTML, and the frame has no origin even by itself';
 }
 
 /** Waits until the page has fetched the files it does not need at once. */
