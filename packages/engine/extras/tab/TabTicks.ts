@@ -1,11 +1,12 @@
-// A clock that goes on in a tab nobody looks at, for a host that runs in one (./TabHost) and for the page's own world
-// while the page is hidden (../../systems/ClientGraphics).
+// A clock that goes on in a tab nobody looks at, for the page's world while the page is hidden
+// (../../systems/ClientGraphics).
 //
-// Chromium holds the timers of a hidden page to one a second, where a block's host half is promised twenty
-// ticks, and leaves the timers of workers alone. So a worker keeps the time (./TabTicksWorker.js) and the
+// Chromium holds the timers of a hidden page to one a second, where the program of a block is promised twenty
+// frames, and leaves the timers of workers alone. So a worker keeps the time (./TabTicksWorker.js) and the
 // page ticks when it says so. A browser that does not run the worker has the page's own timers do.
 
-import type { Ticks } from '../../systems/HostTicker';
+/** A clock: calls `tick` about every `everyMs` milliseconds, never from within this call, until what it returns is called. */
+type Ticks = (everyMs: number, tick: () => void) => () => void;
 
 /** A worker's clock. Each call starts a worker of its own, which ends when the clock is stopped. */
 export const tabTicks: Ticks = (everyMs, tick) => {

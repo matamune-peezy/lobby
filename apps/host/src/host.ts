@@ -41,7 +41,7 @@ const CERTIFICATE_WARNING_MS = 3 * 24 * 60 * 60 * 1000;
 /** How long before a certificate a page made runs out a host begins to say so, in milliseconds: a week. */
 const GIVEN_CERTIFICATE_WARNING_MS = 7 * 24 * 60 * 60 * 1000;
 /** What the person does about a key file whose certificate runs out. */
-export const RENEW = 'make a new key file on the page (Tab, Block, Keep it online), put it in place of this one, and start the host again';
+export const RENEW = 'make a new key file on the page (Tab, Block, A new key for your host), put it in place of this one, and start the host again';
 /** How often a host looks at how long its certificate still has, in milliseconds. */
 const CERTIFICATE_LOOK_MS = 60 * 60 * 1000;
 /** How long after it has said that its certificate runs out a host says so again, in milliseconds: a day. */

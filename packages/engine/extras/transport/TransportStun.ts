@@ -5,7 +5,7 @@ export function stunUrl(url: string): string {
 }
 
 export interface PeerOptions {
-  /** Also try direct links for players and tab hosts (see `Transport.direct`). */
+  /** Also try direct links to players and to hosts that are reached through a node (see `Transport.direct`). */
   direct?: boolean;
   /** Override the nodes' STUN URLs, e.g. for a reverse proxy with separate UDP ports. */
   stun?: readonly string[];

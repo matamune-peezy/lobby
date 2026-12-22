@@ -2,7 +2,7 @@
 
 You are a coding agent. The person you work for has a block, or wants one: a box of ground in a shared world at https://lobby.ws that people walk past and into. What is in it is one program, which you write. Talk to them in plain words and write the files yourself.
 
-This is the one guide to building a block, wherever it is hosted. Whatever hosts a block's folder, the page or `mv-host`, keeps it there as `AGENTS.md`, beside the contract, `program.d.ts`; in a clone of the repository they are `docs/build.md` and `packages/engine/program.d.ts`. The contract says what a program may do, with every call and every limit: this guide says how to go about it.
+This is the one guide to building a block, wherever it is hosted. `mv-host`, which serves the block's folder, keeps it there as `AGENTS.md`, beside the contract, `program.d.ts`; in a clone of the repository they are `docs/build.md` and `packages/engine/program.d.ts`. The contract says what a program may do, with every call and every limit: this guide says how to go about it.
 
 ## Block API index
 
@@ -35,25 +35,9 @@ This is the one guide to building a block, wherever it is hosted. Whatever hosts
 
 ## Where you are
 
-There are two ways a block is served. Find out which is yours, and read only its part here.
+**No host yet.** For a first block, or one whose folder has no host, go to [Host it with mv-host](#host-it-with-mv-host) and come back. The person picks the place at https://lobby.ws: they walk to where it should stand and press `Tab`, then **Block** and **Pick a place**, and draw the box on the ground with the mouse button held. The wheel makes it higher or lower, and `Enter` takes it. **Get the key and the message** then gives them a key file and a message for you, with the place and the size. The page hosts nothing itself: without a running host nobody sees the block.
 
-**A page hosts the folder.** The person opened this folder in the page (`Tab`, **Block**), which serves what is in it while it is open. `program.d.ts` lies beside this file. There is nothing to install, build or start: save a file, and a second or two later the page checks the folder and everybody sees the new version. If the check fails, the last good version stays.
-
-- After every save, wait two or three seconds and read `block-status.txt`. The page writes it, so never change it.
-  - `OK` means that this version is served.
-  - `NOT IN ORDER` means that it is not, or that nobody can get into it. The lines below say why, with the file and, where it is known, the line. Of a `syntax` error it is not: `node --check main.js` says it.
-  - `stands at` says where the block is, and `the start of the world is towards` which side most people come from.
-  - `inside:` is a failure of the inside as the person's page ran it, which happens only once they are near it. Nobody gets in until it is repaired.
-  - An old file whose text never changes means that the page is closed, or has to be allowed to read the folder again: ask the person to look at **Block** on the tablet.
-- A second or two after each version is served, the page takes pictures of it into this folder, and `block-status.txt` says when (`previews of this version, taken at ...`):
-  - `preview-outside.png`: from the street, facing the side closest to the world start.
-  - `preview-inside.png`: from just inside that same wall, looking towards the middle.
-  - `preview-overhead.png`: from above a corner.
-  For more, write `preview.json`, and the next version is pictured from there too: `{ "views": { "bar": { "from": [2, 1.6, 3], "at": [0, 1, 0], "fov": 70 } } }` gives `preview-bar.png`. `from` is the eye and `at` what it looks at, in metres in the box's frame. Up to 8 views, named with lower-case letters, digits and `-`. What moves is about a second under way in a picture.
-- Only the files named in `block.json` are served. Everything else in here, this file too, is seen by nobody.
-- `AGENTS.md`, `CLAUDE.md` and `program.d.ts` are the page's: each time it opens the folder it puts its own in their place, and what you wrote in them is gone. Keep your own notes in `NOTES.md`.
-
-**`mv-host` serves the folder** from a clone of the repository on Linux, macOS or Windows ([Host it with mv-host](#host-it-with-mv-host), at the end, sets that up). Run the commands here from the top of the clone. Edit the files in the block's folder and leave the host alone: a second or two after each save it checks the folder and serves the new version, and if the check fails the last good version stays, and its `status` says what is wrong under `folder errors`. The host writes `AGENTS.md`, `CLAUDE.md` and `program.d.ts` into the folder as it starts, from its own clone: keep your own notes in `NOTES.md`. For pictures, run the following on a development machine with the web dependencies installed (`pnpm install --frozen-lockfile --filter 'mv-web...'`). A production host can skip this step.
+**`mv-host` serves the folder** from a clone of the repository on Linux, macOS or Windows. Run the commands here from the top of the clone. Edit the files in the block's folder and leave the host alone: a second or two after each save it checks the folder and serves the new version, and if the check fails the last good version stays, and its `status` says what is wrong under `folder errors`. The host writes `AGENTS.md`, `CLAUDE.md` and `program.d.ts` into the folder as it starts, from its own clone: keep your own notes in `NOTES.md`. For pictures, run the following on a development machine with the web dependencies installed (`pnpm install --frozen-lockfile --filter 'mv-web...'`). A production host can skip this step.
 
 ```bash
 node apps/web/scripts/look.mjs blocks/garden
@@ -65,10 +49,6 @@ It takes nine pictures and puts them on one sheet: the four sides from the stree
 - `--settle 4` draws for 4 seconds more before each picture, for what `frame` starts moving (spray, particles, physics), which has barely begun after the half second a picture otherwise waits.
 - `--walk 1.4` walks the eye ahead and back at a person's pace before each picture inside: the eye otherwise stands still, and what the block does when somebody walks never shows.
 - If it says that there is no browser, it prints the command that fetches one. Ask the person first: it is some 200 MB.
-
-**Neither, yet.** For a first block, the person opens https://lobby.ws in a recent Chrome or Edge on a computer, walks to where it should stand and presses `Tab`, then **Block** and **Pick a place**. They draw the box on the ground with the mouse button held, the wheel makes it higher or lower, and `Enter` puts it there. Then **Build it with your agent** has them pick an empty folder: the page puts the block's files and this guide there and copies a message for you, and from then on the page hosts the folder. For a block that is to stay up while no page is open, go to [Host it with mv-host](#host-it-with-mv-host).
-
-The rest of this guide, up to [Host it with mv-host](#host-it-with-mv-host), is the same for both.
 
 ## Begin
 
@@ -84,14 +64,14 @@ The rest of this guide, up to [Host it with mv-host](#host-it-with-mv-host), is 
 - **Open or enclosed.** Visitors can enter from any side at ground level, even with flight on. Moving toward a side within its one-metre glow starts automatic entry. Keep the way in clear for open blocks. No exterior door is required. By default they can also walk back out and fly through the roof. For an enclosed room, put `world.set({ walls: 'solid', spawn: [0, 0.1, 0], yaw: 0 })` in `init`. Choose a clear spot just above the floor. The walls and roof hold visitors inside. Call `world.leave()` at an exit to return them to the street where they came in. The tablet's **Leave block** works too. See ENTRY AND EXIT for details and compatibility with existing blocks.
 - **Things that move by themselves** (crates that fall, a ball that bounces, a door on a hinge, a rope) are a PhysX world of the program's own: `await physics.start()` in `init`, bodies and joints, and `physics.step(f.delta)` in `frame`. It has no player in it and decides nothing for you: a program that wants its visitor to push things adds a capsule that follows them, and `world.push` throws them. Who moves what everybody must see alike is the program's choice, with shared things.
 - **Text, boards and buttons are panels:** `panel('ui', ...)` lays out boxes and text with CSS's names and values, standing in the room or fixed on the screen, and calls `onPointerDown` when they are pressed. Panels are never solid. Keep the same visible `ui` and replace its children to keep the cursor active as a menu changes. The contract's PANELS has it all.
-- **`block.json`** names every file in `files`, and gives the `size` as x, **height**, z in whole metres. A browser host applies a new size on save. Restart `mv-host` to apply a new size. Check the location again because the block may move to fit.
+- **`block.json`** names every file in `files`, and gives the `size` as x, **height**, z in whole metres. Restart `mv-host` to apply a new size. Check the location again because the block may move to fit.
 - **`api`** in `block.json` is the version of the contract the block is written for. A new block has the newest: leave it as it is.
-- **A block is never turned.** In the starter, `FRONT` marks the side the owner faced when placing the block. Use it to orient features like a sign. Visitors can enter from any side. Keep the declaration in its original form so the page can update it when the block moves.
+- **A block is never turned.** In the starter, `FRONT` marks the side most people come from. Set it to the side the person's message names, or the one `status` says faces the start of the world, and use it to orient features like a sign. Visitors can enter from any side.
 - **Keep `init` to a second or so.** The walls stay closed until it has returned and everything is drawn, and an inside that fails lets nobody in.
 - **The program also runs at the host, where nothing is drawn** (the host half). Begin `init` and `frame` with `if (world.isHost) return;` unless it is to keep or move something for everybody.
 - **What must last goes in `store`** (the contract's `store`), which only the host half has. It is kept on the host's machine as that host keeps it, and a host that keeps it in memory loses it at each restart, so a block has to come up whole with an empty store.
 - **Browser wallets are optional.** Only offer a connection inside a block that uses one. Keep the block usable without an extension. See [Optional EVM wallets](#optional-evm-wallets) and WALLETS in `program.d.ts`.
-- **`fetch` needs `mv-host`.** A block hosted from a page is answered with an error each time: catch it and do without.
+- **`fetch` can fail.** A site is down, or answers too late: catch the error and do without.
 - **The middle is taken:** whoever is near enough to visit sees the host itself as a figure that stands in the middle of the block. Put something there that can have one in it.
 
 ## Optional EVM wallets
@@ -160,7 +140,7 @@ Lobby checks any enabled order and leverage limits per request and estimated gro
 
 The first version is never good. What makes a block good is looking at it again and again: the check only says that it may be served. Go round some 10 times:
 
-1. **Look** at the pictures: the previews, or `look.mjs`.
+1. **Look** at the pictures `look.mjs` takes.
 2. **Write down the worst three things wrong,** against the reference and as a stranger would: too dark, too empty, flat, out of scale, floating, sunk into something, cut off by the box, a side that is a bare wall, something solid in the way, something that should be stood on and is passable.
 3. **Fix those three,** the largest first, and go round again. Stop when a round finds nothing worth fixing.
 
@@ -171,7 +151,7 @@ Look at all four sides, and from all four walls: people walk round it and can co
 The contract's LIMITS says all of them. Those that shape a block from the start:
 
 - **The outside:** one mesh of at most 65,535 vertices and 32,768 triangles, 512 shapes, done in 500 ms at the host. Keep it plain: the inside is where the work goes.
-- **Exterior size** must fit in 2,048 compressed bytes so nodes can send full detail before a visit. The host refuses an oversized upload. If an edit fails, the last working version stays live. Check the size in the Block panel or `block-status.txt`, or run `mv-host validate` or `mv-host status`. To reduce it, try fewer shapes or reuse dimensions and colours. Measure again after each edit.
+- **Exterior size** must fit in 2,048 compressed bytes so nodes can send full detail before a visit. The host refuses an oversized upload. If an edit fails, the last working version stays live. Check the size with `mv-host validate` or `mv-host status`. To reduce it, try fewer shapes or reuse dimensions and colours. Measure again after each edit.
 - **The inside** may draw as many objects, triangles, instances and materials as you like, within 1 GiB of geometry, textures and sound. What bounds it is the visitor's machine: a heavy inside takes longer to open and draws fewer pictures a second. Make many of one thing an instanced mesh, and try it on a phone or an ordinary laptop as well as on yours. There are 32 lights, of which 2 cast shadows, and textures go up to 4,096 on a side. What would pass a limit is left out and reported, and the rest is drawn.
 - **What is solid:** 4,096 solid objects, each instance counted, and 300,000 of their triangles. Beyond, what comes later is drawn and passable. Grass, leaves and small clutter are passable anyway.
 - **The files:** 1,024, all named in `block.json`'s `files`, 64 MiB together and 16 MiB each. Visitors download them at the door and hold them in memory, phones too, so smaller is better: 13 MB took under 3 seconds from a rented server an ocean away, and about 70 over WebRTC, which is how a home computer sends them.
@@ -232,11 +212,11 @@ Run `mv-host` on the owner’s computer or on a Linux VPS. Use the top of a dedi
 
 ### Take the ground
 
-**Moving a block from a browser?** First install [the key](#the-key) and copy the existing folder. Skip the starter copy. Substitute that folder for `blocks/garden` in every command. Include the original `--corner x,z` from the message on every start, including the service. If the tab is hosting, wait for the server to report that another host of this identity has a block before asking the owner to take it down in the tab.
+**Did the person give you a message from the Block page?** Install [the key](#the-key) before the first start, and use the size and the `--corner x,z` from the message on every start, including the service. **Is it a block their browser used to host?** Skip the starter copy, put the files from the zip in the block's folder, and use that folder for `blocks/garden` in every command. See also [Data from a browser](#the-key).
 
 **For a new block, ask where it should go and how big it should be.** Ask both together, using any details the owner already gave. Wait for their choices or permission to choose before claiming ground. For an existing block, preserve its size and placement unless asked to change them.
 
-- **Where?** Offer a free spot near the world start, a spot near a point they choose, or an exact corner. For a point, they can walk there and read X and Z from **Find My** on the tablet.
+- **Where?** Offer a free spot near the world start, a spot near a point they choose, or an exact corner. They can also draw the place and the size on the ground themselves (**Block** on the tablet), or walk to a point and read X and Z from **Find My**.
 - **How big?** Ask for the footprint and height in whole metres. Offer the starter (12 × 12 m, 6 m high) or suggest dimensions that fit their idea. The maximum footprint is 60 × 60 m in the four central districts and 232 × 232 m farther out. The height limit is 64 m. If a choice won't fit, explain why and ask which part to change.
 
 For a new block, copy the starter into a fresh folder. Skip this command for an existing block.
@@ -328,9 +308,15 @@ A second host on the same server uses the same certificate and serves HTTPS at t
 
 `~/.config/metaverse/host.key` is who the person is in this world: whoever has the file can take their block. The first run makes it. Have them keep a copy somewhere safe and share it with nobody; never print, paste or commit it. One key has one block: a second host with the same key takes the place of the first.
 
-A key file from the page (**Keep it online** on the Block page) makes the host the same person as in their browser. If set, `$XDG_CONFIG_HOME` takes the place of `~/.config`. Transfer the downloaded file privately before the first start. On Linux and macOS set mode 600 in a directory at 700. On Windows the default path is `$HOME\.config\metaverse\host.key`. Use the file’s Security settings to restrict access to its owner, SYSTEM and Administrators. Keep the private control file in `%LOCALAPPDATA%\mv-host` out of Git too. Never overwrite an unrelated key. Confirm the file exists before running `node apps/host/bin/mv-host.mjs key`, which creates a new identity when the file is absent. Copy the block's folder into `blocks/` and start the host with `--corner` as the page's message says. The host waits while the page still holds the block, and takes it over within half a minute once they press **Take it down** there. Its certificate runs out after 90 days (`mv-host key` says when), and the host warns them a week before.
+A key file from the page (**Get the key and the message** on the Block page) makes the host the same person as in their browser. If set, `$XDG_CONFIG_HOME` takes the place of `~/.config`. Transfer the downloaded file privately before the first start. On Linux and macOS set mode 600 in a directory at 700. On Windows the default path is `$HOME\.config\metaverse\host.key`. Use the file’s Security settings to restrict access to its owner, SYSTEM and Administrators. Keep the private control file in `%LOCALAPPDATA%\mv-host` out of Git too. Never overwrite an unrelated key. Confirm the file exists before running `node apps/host/bin/mv-host.mjs key`, which creates a new identity when the file is absent. Start the host with `--corner` as the page's message says. Its certificate runs out after 90 days (`mv-host key` says when), and the host warns them a week before.
 
 **Renewing a key.** Have the owner press **A new key for your host** on the Block page. Save the new key privately alongside the current one with the same permissions. Confirm both files exist. Run `node apps/host/bin/mv-host.mjs key --key <path>` on each and compare the public `identity` lines. The device changes. If the identities differ, stop and check with the owner. Otherwise replace the old key, restart the existing host with the same settings and verify its location and new expiry.
+
+**Data from a browser.** Pages used to host blocks. If the zip of such a block holds a `saved-data.json`, it is what its program kept in `store`. Start the host once, so that it makes its store, and stop it. Then write the data into that file (`~/.local/share/metaverse/<first 16 digits of the identity>.store`, or what `--store` says) from the top of the checkout, and start the host again:
+
+```sh
+node --input-type=module -e "import { readFileSync } from 'node:fs'; import { openStore } from './apps/host/src/store.ts'; const store = openStore(process.argv[1]); for (const [key, value] of Object.entries(JSON.parse(readFileSync(process.argv[2], 'utf8')))) store.write(key, JSON.stringify(value)); store.close();" <store file> <saved-data.json>
+```
 
 ### Update a host
 

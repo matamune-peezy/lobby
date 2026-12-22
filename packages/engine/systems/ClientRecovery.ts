@@ -32,9 +32,7 @@
 // then, as no inside has been entered or held yet.
 //
 // The page is loaded anew with `?at=` of where the person stands and looks (../extras/world/parseStart), and
-// every other part of its address as it was. Whatever lives only in this page goes with it: the voice
-// links, and a block the person hosts from this tab (./ClientOwnBlock), which nobody can visit until
-// they draw it again.
+// every other part of its address as it was. The voice links, which live only in this page, go with it.
 
 import { System } from './System';
 

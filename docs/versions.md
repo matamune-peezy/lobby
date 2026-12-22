@@ -36,6 +36,10 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-22 | 1.495 | 4 | 1 | 2 | Fixed a shader warning in panels. The tablet's skyline picture is taken by the graphics. No block, node or host update is needed. |
 | 2026-12-22 | 1.496 | 4 | 1 | 2 | Blocks stop whoever rides a mount: get off to go in. People who walk into a block come out on foot. The Avatar app is now User, and the folding menu opens without a wait. No block, node or host update is needed. |
 
+### Blocks are hosted by mv-host alone (API 2)
+
+A page no longer hosts a block. One that a browser tab served goes offline once that tab is loaded again. Its program needs no change: run it with `mv-host`, on the owner's computer or a server. The owner opens **Block** on the tablet, where the blocks their browser saved are listed. **Download files (.zip)** gives the files, with what the program kept in `store` as `saved-data.json`, and **Put it online** gives a key and a message for you. The guide's **Host it with mv-host** says how to go on, and **The key** how to bring the data along. The page writes no `block-status.txt` and no `preview-….png` any more: use `mv-host status` and `look.mjs`.
+
 ### Insides of any size (API 2)
 
 Existing blocks need no changes. An inside used to stop at 2,000,000 triangles, 1,000 objects, 200,000 instances, 256 materials and 120 seconds of sound. It now draws as many as fit in the 1 GiB it may hold. Visitors still have to open and draw it, so try it on an ordinary laptop or a phone. The files of a block may be 64 MiB together, up from 16, with 16 MiB for each. The other limits stay, among them 4,096 solid objects: what comes later is drawn and passable. A page opened before this release keeps the old limits until it is reloaded: it leaves out what passes them, and cannot enter a block of more than 16 MiB of files. For existing programs, `block.limits` still has `objects`, `triangles`, `instances`, `materials` and `soundSeconds`, each `Infinity`.
@@ -58,7 +62,7 @@ Optional `mv.hyperliquid` provides visitor-approved default and Trade.xyz perpet
 
 ## What an author changes
 
-For a coding agent whose block was written for an older version of the contract: `"api"` in its `block.json` says for which one, and a block that says nothing is taken for version 1. Work through every part below that is newer, the oldest first, then set `"api"` to the version you have arrived at, run `mv-host validate` (or save it where a page hosts it), and look at the block again. The contract itself is `program.d.ts`; this says only what stopped working.
+For a coding agent whose block was written for an older version of the contract: `"api"` in its `block.json` says for which one, and a block that says nothing is taken for version 1. Work through every part below that is newer, the oldest first, then set `"api"` to the version you have arrived at, run `mv-host validate`, and look at the block again. The contract itself is `program.d.ts`; this says only what stopped working.
 
 Each release that raises `PROGRAM_API` adds its part here, newest first, under a heading `### Release R, version N: what changed`.
 
@@ -66,7 +70,7 @@ Each release that raises `PROGRAM_API` adds its part here, newest first, under a
 
 Visitors can walk into any side of an enclosed block at ground level. Existing `doors` need no edits. The closest one supplies the arrival position and facing. The tablet and `world.leave()` return the visitor to the side and spot where they entered. Use `world.leave(name)` to send them to a specific exit. If your program used door width or placement to control entry, handle that inside the block. For a single arrival you can replace `doors` with `spawn: [x, y, z]` and optional `yaw`. Only use this shorthand with API 2 clients. A solid block with no destination stays closed.
 
-The host checks the compressed size of the full exterior before publishing a block or a change. The maximum is 2,048 bytes, including for programs marked version 1. Blocks without an exterior still work. Check the Block panel, `block-status.txt` or `mv-host validate` for the measured size. If the drawing is too large, simplify the outside, repeat dimensions and colours where possible, and measure again. The last working version stays live after a rejected edit. Once the block passes, set `"api"` to 2 and check it again.
+The host checks the compressed size of the full exterior before publishing a block or a change. The maximum is 2,048 bytes, including for programs marked version 1. Blocks without an exterior still work. Check `mv-host validate` for the measured size. If the drawing is too large, simplify the outside, repeat dimensions and colours where possible, and measure again. The last working version stays live after a rejected edit. Once the block passes, set `"api"` to 2 and check it again.
 
 ### Release 1, version 1: versions start again
 

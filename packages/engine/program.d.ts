@@ -183,7 +183,7 @@
  *   The host and visitor check every shape against the box and recompute the full costs.
  *   A refused drawing cannot be served. The visitor can still enter if its own drawing failed.
  * - The compressed exterior must fit in 2,048 bytes. A larger drawing fails the host check.
- *   Nodes can share the full exterior before a visit. Check the size in block-status.txt or
+ *   Nodes can share the full exterior before a visit. Check the size
  *   with mv-host validate. A failed edit leaves the last working version live.
  *
  * DRAWING WITH THE MESH WRITER
@@ -581,8 +581,7 @@
  * - `fetch` of 'mv' asks any site on the web over HTTPS, and the host makes the request for it: prices,
  *   weather, a model's answer, a webhook. It is described under `fetch` below, and is the host half's
  *   alone too: a visitor's copy asks its host half with an event, and the host half answers with
- *   `app.sendTo`. Only `mv-host` makes requests; a block hosted from a browser tab
- *   is answered with an error each time.
+ *   `app.sendTo`.
  * - Nothing is drawn, and there is nothing to draw with: no `OffscreenCanvas`, no sound, no visitor
  *   in front of it. `scene` is there and nobody looks at it; `flush`, `world.set`, `audio` and
  *   `action` do nothing, and `control.take()` gives a handle that holds nobody. ONE TEXT SERVES BOTH ENDS BY BRANCHING: an `init` that begins with
@@ -1944,9 +1943,8 @@ declare module 'mv' {
    * private address or a sixth one, an answer over 1 MiB or none within 60 seconds, or a host that
    * makes no requests. A request that does not fit the limits (below) rejects at once.
    *
-   * ONLY A HOST ON LINUX MAKES REQUESTS (`mv-host`). A block hosted from a browser tab rejects every
-   * request with an error that says so: a page may not reach other sites. A program that may be hosted
-   * either way catches the rejection and does without.
+   * `mv-host` makes the requests. Catch a rejection and do without the answer: a site can be down, and a
+   * host may be one that makes none.
    *
    * SECRETS. A key of a paid API is not the program's to know: the program is code everybody who visits
    * runs. `mv-host` keeps such keys in a file of its own (`mv-host run --secrets <file>`), each

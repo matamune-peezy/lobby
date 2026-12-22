@@ -1,9 +1,8 @@
 // One program behind the wall, looked at by itself: a page with no node, no network and no world but
 // a dark ground, one box, and the program of ?program run through the sandbox exactly as the world's
 // page runs a block's program (mv-engine/sandbox/program). It is how a program is looked at while it is written,
-// and what scripts/look.mjs takes its pictures through. A development page: it reads the program's
-// files from the repository through the dev server. The production build has it too, for the page's own
-// pictures of the block a person hosts from it (&given): there it reads nothing of the repository.
+// and what scripts/look.mjs takes its pictures through. A development page, which the build leaves out: it reads the
+// program's files from the repository through the dev server.
 //
 //   runtime-check.html?program=starter    the folder under dev/blocks: the files its block.json names,
 //                                         in the box its block.json says. The starter, if none is named
@@ -18,10 +17,6 @@
 //   &outside                              starts outside the box, in front of its south wall
 //   &street                               also draws the block from the street, as scripts/look.mjs asks for it
 //   &webgl                                draws with WebGL 2
-//   &given                                waits for the program from the page that opened this one in a
-//                                         frame (mv-engine/extras/tab/TabPreview.ts): it sets
-//                                         `window.mvProgram` and then sends this window the event 'mv-program'.
-//                                         Frames come from a worker's clock, also while the page is hidden
 //
 // scripts/look.mjs reads a folder from disk and hands it over as `window.mvProgram` before this page's
 // code runs; the page then runs that and reads nothing through the dev server, and ?program names it.
@@ -54,7 +49,6 @@ import type { Interior, InteriorHost, InteriorState } from 'mv-engine/systems/Cl
 import { ClientOutsides } from 'mv-engine/systems/ClientOutsides';
 import { ClientStage } from 'mv-engine/systems/ClientStage';
 import { NoInside, heldFor, sandboxedProgram, type Outside } from 'mv-engine/sandbox/program';
-import { tabTicks } from 'mv-engine/extras/tab/TabTicks';
 import type { World } from 'mv-engine/World';
 
 /** No identity is in play here: the two names only have to be some host's and some owner's. */
@@ -113,15 +107,6 @@ const SOURCES: Record<string, () => Promise<string>> = import.meta.env.DEV
       ...import.meta.glob<string>('../tests/runtime/programs/*/*.js', { query: '?raw', import: 'default' }),
     }
   : {};
-
-/** The program handed over, by scripts/look.mjs before this page runs or by the page that opened it later (`&given`). */
-function handed(wait: boolean): Promise<Given> | undefined {
-  const now = (window as { mvProgram?: Given }).mvProgram;
-  if (now || !wait) return now && Promise.resolve(now);
-  return new Promise((resolve) => {
-    window.addEventListener('mv-program', () => resolve((window as { mvProgram?: Given }).mvProgram!), { once: true });
-  });
-}
 
 /** A program to run, and the box its folder says it is written for, if its folder says one. */
 interface Read {
@@ -230,44 +215,15 @@ function rendererState(renderer: THREE.WebGPURenderer): Record<string, unknown> 
   };
 }
 
-/**
- * Frames from a worker's clock (mv-engine/extras/tab/TabTicks), thirty a second, in place of the browser's. A page that
- * takes pictures of its own block (`&given`) is mostly hidden, as its person works with their agent, and a browser gives
- * a hidden page no frames and holds its timers to one a second. What waits for a frame here asks
- * `requestAnimationFrame` each time: this page's loop and three's, and the sandbox's pump (mv-engine/sandbox/program).
- */
-function framesFromAWorker(): void {
-  const asked = new Map<number, FrameRequestCallback>();
-  let last = 0;
-  window.requestAnimationFrame = (callback) => {
-    asked.set((last += 1), callback);
-    return last;
-  };
-  window.cancelAnimationFrame = (id) => void asked.delete(id);
-  tabTicks(1000 / 30, () => {
-    const now = performance.now();
-    const due = [...asked.values()];
-    asked.clear();
-    for (const callback of due) {
-      try {
-        callback(now);
-      } catch (error) {
-        console.error(error);
-      }
-    }
-  });
-}
-
 async function main(): Promise<void> {
   const query = new URLSearchParams(location.search);
-  if (query.has('given')) framesFromAWorker();
   const play = query.has('play');
   const test = query.get('test');
   const name = test ?? query.get('program') ?? 'starter';
   // The program is read first, since its folder says how large the box is. A folder that cannot be
   // read fails below, where the interior is made, and stands in the box of a program that says none.
-  const given = handed(query.has('given'));
-  const reading: Promise<Read> = given ? given.then(givenProgram) : readProgram(name, test !== null);
+  const given = (window as { mvProgram?: Given }).mvProgram;
+  const reading: Promise<Read> = given ? Promise.resolve(givenProgram(given)) : readProgram(name, test !== null);
   const saidSize = await reading.then(
     (read) => read.size,
     () => undefined,
@@ -286,8 +242,7 @@ async function main(): Promise<void> {
     reversedDepthBuffer: true,
   });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  // A page's pictures of its own block are as large as its frame, on any screen.
-  renderer.setPixelRatio(query.has('given') ? 1 : Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setClearColor(DARK);
   document.body.appendChild(renderer.domElement);

@@ -151,7 +151,7 @@ export interface Transport {
   readonly relay?: true;
 
   /**
-   * Also try direct links for players and tab hosts, exposing addresses to those peers.
+   * Also try direct links to players and to hosts that are reached through a node, exposing addresses to those peers.
    * Links to standalone hosts go through no node regardless of this test option.
    */
   readonly direct?: boolean;

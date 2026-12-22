@@ -76,8 +76,7 @@ import { ClientVoice } from './systems/ClientVoice';
  *     block's box and its visit are up to date when they are asked for, and has the programs' records;
  *   * `placing` goes by the camera, which `controls` has settled by `postLateUpdate`, and by where the
  *     person and the blocks are then, so it is after `entities`;
- *   * `ownBlock` has a host of its own in the same page, with a world of its own (./createHostWorld). It asks the systems
- *     here only how the person's visit to it goes, and its place among them is of no matter;
+ *   * `ownBlock` is after `entities`, whose blocks it looks for one of the person's own among;
  *   * `rooms` is after `entities`, so that a block is there when it is said how many people are inside;
  *   * `recovery` only listens, for the renderer losing its device, and has no work in a tick;
  *   * `account`, `follows` and `chat` are after `entities` and `voice`, whom they ask who a peer is and who is muted,

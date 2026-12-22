@@ -1,6 +1,6 @@
 # metaverse
 
-A metaverse nobody owns. Open a link and walk around with other people, among blocks: places that people build in code and serve from their own computers. Volunteer nodes introduce people to each other and keep small previews of distant buildings, and hold nothing a restart would lose. By default nodes relay encrypted traffic between players and for blocks hosted in browser tabs. Blocks served by `mv-host` use direct WebRTC. Walking near one can reveal your IP address to its host before you enter.
+A metaverse nobody owns. Open a link and walk around with other people, among blocks: places that people build in code and serve from their own computers. Volunteer nodes introduce people to each other and keep small previews of distant buildings, and hold nothing a restart would lose. By default nodes relay encrypted traffic between players. Blocks are served by `mv-host`, which visitors connect to directly, over HTTPS or WebRTC. Walking near one can reveal your IP address to its host before you enter.
 
 Try it at **https://lobby.ws**.
 
@@ -56,7 +56,7 @@ For Linux, macOS or Windows, follow [the setup guide](docs/build.md#host-it-with
 
 - **Blocks are code.** A block is a folder holding one JavaScript program that writes its models in code. There are no model files. Visitors run it in a sandbox and the host checks it before serving it. The contract is [`packages/engine/program.d.ts`](packages/engine/program.d.ts).
 - **The protocol is Rust,** compiled natively for nodes and to WASM for the browser and the host. Its specification is the doc comments in [`shared/proto`](shared/proto/src/lib.rs).
-- **The client is the browser,** drawing with three.js and WebGPU. A browser tab can host a block too.
+- **The client is the browser,** drawing with three.js and WebGPU.
 
 To work on the project itself, read [AGENTS.md](AGENTS.md).
 

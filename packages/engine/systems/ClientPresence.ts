@@ -1,4 +1,3 @@
-// Only the player's world reports presence. A tab hosting a block has its own connection.
 import { read, save } from '../ui/Tablet';
 import { System } from './System';
 

@@ -14,8 +14,8 @@
 //   visit     Two people sign in and see the plate's outside, which is another picture than the plain box a
 //             page with `?safemode` draws. They walk in from two sides and each sees the other there. One
 //             walks over the plate, and the lamp lights the wall the other looks at.
-//   hosts     Somebody draws a block on the ground, and the page hosts it: the worker it is driven by and the code that
-//             is loaded for it are let through by the headers. Somebody else sees its outside and walks in.
+//   place     Somebody draws the place of their block on the ground, and gets the key and the message for their agent. The
+//             page hosts nothing: nobody else sees a block there, and the check page is not in the build.
 //   files     The host serves the block's files over HTTPS too: a visitor gets them there, through the frame that may
 //             connect to any address, and walks in, on a link that goes there too. Another host tells of an address where
 //             nothing is, and its visitor gets the same files over a WebRTC link and walks in too.
@@ -411,7 +411,7 @@ async function visit() {
   return `the outside is ${other.apart} pixels from the plain box; ann saw bob in ${seen.apart} pixels and bob saw ann in ${left.apart}; the lamp made bob's wall ${lighter.toFixed(0)} of 255 lighter`;
 }
 
-async function hosts() {
+async function place() {
   const ann = await open(`node=${web.node}&at=32,58,0`);
   await reads(ann.page, 'ann', /^node +signed in$/m);
   await ann.page.waitForSelector('#arrival', { state: 'detached', timeout: WAIT_MS });
@@ -428,18 +428,19 @@ async function hosts() {
   await ann.page.mouse.up();
   await ann.page.keyboard.press('Enter');
   await ann.page.keyboard.press('Tab');
-  const state = () => ann.page.evaluate(() => ['own-state', 'own-note', 'own-wrong'].map((id) => document.getElementById(id).textContent).join(' | '));
-  await ann.page.waitForFunction(() => document.getElementById('own-state').textContent === 'Your block is up', undefined, { timeout: WAIT_MS })
-    .catch(async () => { throw new Error(`the block does not stand: ${await state()}; the console says: ${ann.said.join('; ')}`); });
-  const said = await state();
-  const [, x, z, , deep] = /X (-?[\d.]+) · Z (-?[\d.]+), (\d+) × (\d+) m/.exec(said).map(Number);
-  const bob = await open(`node=${web.node}&at=${x},${z + deep / 2 + 1},0`);
-  await drawn(bob.page, 'bob');
-  await walkIn(bob.page, 'bob');
-  await ann.page.waitForFunction(() => /1 person is visiting/.test(document.getElementById('own-note').textContent), undefined, { timeout: WAIT_MS })
-    .catch(async () => { throw new Error(`the tablet does not count bob: ${await state()}`); });
+  await ann.page.waitForFunction(() => document.getElementById('own-state').textContent === 'Not online yet', undefined, { timeout: WAIT_MS });
+  // The tablet opens on its home screen.
+  if (await ann.page.isVisible('#own-tab')) await ann.page.click('#own-tab');
+  const said = await ann.page.locator('#own-note').textContent();
+  const [download] = await Promise.all([ann.page.waitForEvent('download'), ann.page.click('#own-online')])
+    .catch(async (error) => { throw new Error(`no key file: ${error.message}; the tablet says "${await ann.page.locator('#own-said').textContent()}", the console ${ann.said.join('; ')}`); });
+  check(download.suggestedFilename() === 'lobby-host.key', `the key file is called ${download.suggestedFilename()}`);
+  check(/--corner -?\d+,-?\d+ every time/.test(await ann.page.locator('#own-message').inputValue()), 'the message names no corner');
+  const bob = await open(`node=${web.node}&at=32,50,0`);
+  await reads(bob.page, 'bob', /^blocks +none near$|^blocks +0 near$/m);
+  check(!existsSync(join(page, 'runtime-check.html')), 'the check page is in the build');
   quiet(ann, bob);
-  return said.split(' | ')[1];
+  return said;
 }
 
 async function files() {
@@ -506,23 +507,6 @@ async function headers() {
   await sleep(500);
   check(refused.some((text) => /frame-ancestors/.test(text)) && !(await thief.frames()[1].$('#hud')), `a page of another origin shows this one in a frame; the console says: ${refused.join('; ')}`);
   await thief.close();
-
-  // The page shows its own check page in a frame, and hands it a program, as it does to take pictures of a block.
-  const framer = await browser.newPage();
-  await framer.goto(new URL('/sw.js', web.url).href);
-  const framed = await framer.evaluate(async () => {
-    const frame = document.createElement('iframe');
-    frame.src = '/runtime-check.html?given';
-    document.body.appendChild(frame);
-    await new Promise((loaded) => frame.addEventListener('load', loaded, { once: true }));
-    const inner = frame.contentWindow;
-    inner.mvProgram = { size: [8, 4, 8], main: 'main.js', files: [['main.js', btoa('export function outside(world) {}\n')]] };
-    inner.dispatchEvent(new Event('mv-program'));
-    for (let tries = 0; tries < 300 && (!inner.check || inner.check.state === 'starting'); tries++) await new Promise((next) => setTimeout(next, 100));
-    return inner.check ? { state: inner.check.state, empty: inner.check.empty, picture: (await inner.check.capture()).size } : null;
-  });
-  check(framed?.empty && framed.picture > 1000, `the page cannot use its own check page in a frame: ${JSON.stringify(framed)}`);
-  await framer.close();
 
   const first = await open(`node=${web.node}`);
   await reads(first.page, 'the first load', /^node +signed in$/m);
@@ -821,7 +805,7 @@ async function agent() {
   return 'the skill and both guides match this release';
 }
 
-const cases = { agent, visit, hosts, files, blocked, headers, deploy, list, worker, nobody, first };
+const cases = { agent, visit, place, files, blocked, headers, deploy, list, worker, nobody, first };
 const named = process.argv.slice(2);
 for (const name of named) {
   if (!(name in cases)) {
@@ -832,7 +816,8 @@ for (const name of named) {
 
 const nodePort = await freePort();
 let node = await startNode(nodePort);
-const web = await startWeb(await build('page'), nodePort);
+const page = await build('page');
+const web = await startWeb(page, nodePort);
 const launch = (...more) => chromium.launch({ args: [...(process.env.CHROMIUM_ARGS ?? '').split(' ').filter(Boolean), ...more] });
 const browser = await launch();
 let failed = false;

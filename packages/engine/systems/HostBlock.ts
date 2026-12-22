@@ -6,8 +6,7 @@
 //
 // This file touches no file system and no clock of its own. The folder is reached only through the
 // `FolderSource` it is given, what a folder's files mean is asked of the `FolderFormat` it is given, and
-// time is the world's, so it is paced by the world's ticks. It runs wherever a world runs: in Node behind
-// a command line, and in a tab beside the visitor's own world (../extras/tab/TabHost).
+// time is the world's, so it is paced by the world's ticks.
 //
 // It reaches the network system as `world.network` and needs of it exactly what `HostingNet` says.
 
@@ -290,9 +289,6 @@ export interface HostingOptions {
 
   /** How long after a look at the folder began the next one is due, in milliseconds. 1000 if left out. */
   pollMs?: number;
-
-  /** A tab keeps watching a broken folder without holding empty ground until the first successful reading. */
-  waitForProgram?: boolean;
 
   /** How long after a refusal that may pass the block is claimed again at the earliest, in milliseconds, and at the latest half as much later. 10000 if left out. */
   claimRetryMs?: number;
@@ -583,9 +579,8 @@ function messageOf(error: unknown): string {
  *   * It holds the ground of its block through its `OwnGround` (../extras/host/HostGround), which claims the box it was
  *     given or finds one, claims again after a refusal, and stands the figure there. This system starts it,
  *     calls it every tick, emits what it tells of, and ends it. It has it claim nothing before the first
- *     reading of the folder has reached a verdict (a successful one with waitForProgram): a block that stands while its folder
- *     is still being checked says that nothing is in it, and visitors would walk in before its inside is
- *     ready.
+ *     reading of the folder has reached a verdict: a block that stands while its folder is still being
+ *     checked says that nothing is in it, and visitors would walk in before its inside is ready.
  *   * It looks at the folder whenever a look is due and none runs. The first is due at the first tick, and
  *     each next one `pollMs` after the one before began, or as soon as that one is over if it took longer.
  *     A look reads the folder only if the block file, or a file the last reading named, looks different
@@ -885,7 +880,7 @@ export class HostBlock extends System<HostingEvents> {
     try {
       if (read !== undefined) this.#judge(read);
     } finally {
-      if (read !== undefined && !this.#ended && (!this.#options!.waitForProgram || this.#program)) this.#ground!.begin();
+      if (read !== undefined && !this.#ended) this.#ground!.begin();
       if (this.#asked.length > 0 && !this.#looking && !this.#ended) this.#beginLook();
     }
   }

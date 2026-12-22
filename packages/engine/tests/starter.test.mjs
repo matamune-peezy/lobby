@@ -1,5 +1,4 @@
-// Holds the starter (dev/blocks/starter), the folder every new block begins as: the page copies it into a block of
-// one's own (apps/web/src/blockKit.ts), and a host copies it by hand. It draws the outside it is known to draw, stays
+// Holds the starter (dev/blocks/starter), the folder every new block begins as: whoever makes one copies it. It draws the outside it is known to draw, stays
 // inside its box at every size it may be given, names only plain files, and its light is what it says. The outsides
 // are drawn by ./check-outside.mjs. Run it with `node --test 'packages/engine/tests/*.test.mjs'`.
 

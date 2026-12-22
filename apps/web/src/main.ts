@@ -33,13 +33,12 @@ if (asked.has('forget')) {
   history.replaceState(null, '', cleaned);
 }
 
-// The page's own I/O to the node and the peers, made anew for each client: the visitor's, and that of the host
-// when the person hosts a block from here.
+// The page's own I/O to the node and the peers.
 // `?direct` in the address also tries every link directly, which tells the peers this machine's addresses: for tests
 // and for comparing the two ways. By default only standalone hosts use direct links.
 // The hosts of blocks are reached through a frame of their own, as the page itself may connect to the world's servers alone.
 const hosts = createFilesFrame();
-const connect = () => browserTransport({ nodes: devWorld ? undefined : nodes, areas, reachHost: hostReach(hosts), ...(asked.has('direct') ? { direct: true } : {}) });
+const transport = browserTransport({ nodes: devWorld ? undefined : nodes, areas, reachHost: hostReach(hosts), ...(asked.has('direct') ? { direct: true } : {}) });
 
 export const world = createClientWorld();
 // The built page fetches the rest of its files into the browser's cache (`later` in ../vite.config.ts) once
@@ -57,7 +56,7 @@ await world.init({
   // is is read as the network begins: in a browser that refuses its storage the network fails to start
   // and says so in the panel, and the world is drawn all the same.
   // `?node=<id>@<ws url>`, once or several times, names the nodes to sign in to in place of those above.
-  transport: connect(),
+  transport,
   seed: browserSeed,
   keptBlobs,
   // The files of a block come over HTTPS where its host serves them so, and over the link to it where not.
@@ -74,8 +73,6 @@ await world.init({
   // keeps so that a block seen again is drawn at once (see mv-engine/extras/block/OutsideCache), and their files,
   // above. Both are also a list of where it has been.
   forgetOutsides: asked.has('forget'),
-  // The person hosts a block of their own from this page, as long as it is open (see mv-engine/systems/ClientOwnBlock).
-  ownBlock: { transport: connect, kit: () => import('./blockKit'), previewPage: new URL('runtime-check.html', location.href).href },
   // The Nostr relays that keep who people are and whom they follow (mv-engine/systems/ClientAccount). A dev server writes to
   // none but those MV_DEV_RELAYS names, a comma between two, so that no test and no trial puts its accounts on the public ones.
   relays: import.meta.env.DEV ? (import.meta.env.MV_DEV_RELAYS ?? '').split(',').filter(Boolean) : relays,

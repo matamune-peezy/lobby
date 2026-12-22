@@ -12,15 +12,14 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 // The starter block, the one block folder in git. The world's page takes nothing from it: a block's program comes
 // from its host. The dev server serves it for the author's check page alone, which reads a
 // folder's files as text ('...?raw') and runs them behind the wall (runtime-check.html, see
-// src/runtime-check.ts). The build has that page too, but not this folder: there it only runs the
-// program a page hands it, to take pictures of the block it hosts.
+// src/runtime-check.ts). The build has neither.
 const DEV_BLOCKS = fileURLToPath(new URL('../../dev/blocks', import.meta.url));
 // The engine: the world and its systems, which this page and a block's host both run. It is a package
 // of the same workspace ('mv-engine'), imported by path and served as source.
 const ENGINE = fileURLToPath(new URL('../../packages/engine', import.meta.url));
 // The list of the world's nodes, which the page is made with (src/main.ts) and which is served beside it.
 const WORLD = fileURLToPath(new URL('../../world.json', import.meta.url));
-// Public agent files. The page also writes the guide and contract into the folder it hosts.
+// Public agent files.
 const SKILL = fileURLToPath(new URL('../../skills/lobby/SKILL.md', import.meta.url));
 const BUILD_GUIDE = fileURLToPath(new URL('../../docs/build.md', import.meta.url));
 const CONTRACT = fileURLToPath(new URL('../../packages/engine/program.d.ts', import.meta.url));
@@ -44,9 +43,7 @@ const later: Plugin = {
   apply: 'build',
   transformIndexHtml: {
     order: 'post',
-    handler: (html, { bundle = {}, filename }) => {
-      // The check page loads what it imports, and nothing more.
-      if (filename !== HERE + 'index.html') return [];
+    handler: (html, { bundle = {} }) => {
       // Arrival starts the world with import() so it can already draw. Fetch
       // the world's static imports alongside it, only warming block code later.
       const early = new Set<string>();
@@ -194,8 +191,7 @@ export default defineConfig({
   worker: { format: 'es' },
   build: {
     target: 'es2022',
-    // Two pages: the world, and the check page the world opens in a frame to take pictures of a person's own block
-    // (mv-engine/extras/tab/TabPreview.ts). The tests' pages are served by the dev server only.
-    rolldownOptions: { input: [`${HERE}index.html`, `${HERE}runtime-check.html`] },
+    // The world alone: the check page and the tests' pages are served by the dev server only.
+    rolldownOptions: { input: `${HERE}index.html` },
   },
 });

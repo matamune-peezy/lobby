@@ -24,7 +24,7 @@
 //
 // A half's requests to the web, which passed the gate, are made by the world's `hostPrograms.fetcher`, and
 // each is answered once: with what came, or with an error when the world was handed nothing to make
-// them with, which is how a host in a browser tab is. A request is given HALF_FETCH_MS and is let go when its half ends; an answer that comes after
+// them with. A request is given HALF_FETCH_MS and is let go when its half ends; an answer that comes after
 // that is not heard. Which sites were asked is counted for the host to see (`fetched` of the status).
 //
 // A half that ended by itself is not started again at once but after a wait that grows (`RESTART_MS`),
@@ -253,8 +253,8 @@ export interface Half {
 
 /**
  * What a host keeps for good of its block's program: the host half's `store` (STORE in ../program.d.ts), each
- * key with the JSON text the program wrote for it. A host in Node keeps it in a file of its own (apps/host), a
- * tab in the page's own storage (../extras/tab/TabStore). Nothing in it reaches a visitor.
+ * key with the JSON text the program wrote for it. `mv-host` keeps it in a file of its own (apps/host). Nothing in it
+ * reaches a visitor.
  */
 export interface BlockStore {
   /** Everything kept, as it stands: read before each start of a half, so it answers at once. */
@@ -296,7 +296,7 @@ export type Fetcher = (request: FetchRequest, signal: AbortSignal) => Promise<Fe
 
 /** What a world that runs host halves is told. */
 export interface HostProgramsOptions {
-  /** Only mv-host supplies a fetcher. A tab answers each request with an error. */
+  /** What makes a half's requests. A world that is handed none answers each with an error. */
   fetcher?: Fetcher;
 
   /** Where the half's `store` is kept. A world that is handed none starts every half with an empty store and keeps nothing it writes. */

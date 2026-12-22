@@ -169,8 +169,8 @@ export class ClientEntities extends System<EntitiesEvents> {
 
   /**
    * Whether this is the figure of a block's host whose person is here as themselves too, at this page or at another
-   * one nearby, as somebody is who hosts from the page they walk around in. It is then not drawn: it would be
-   * the same person twice, and the other one is them.
+   * one nearby, as somebody is who stands by their own block. It is then not drawn: it would be the same person
+   * twice, and the other one is them.
    */
   doubled({ id, identity }: PlayerRemote): boolean {
     if (!this.blocks.has(id)) return false;

@@ -81,7 +81,7 @@
 
 import { hold, release, skippedFor } from './guard';
 import { programApi } from './wire';
-import type { FromGate, LimitName, Near, NetDown, PanelEventType, PanelTick, RawMesh, ReportKind, Role, ToGate } from './wire';
+import type { FromGate, LimitName, Near, NetDown, PanelEventType, PanelTick, RawMesh, ReportKind, ToGate } from './wire';
 
 /** A program's files by path, and the path of the one that is run. Their buffers are moved away by `open`. */
 export interface ProgramFiles { main: string; files: [path: string, bytes: Uint8Array][] }
@@ -149,12 +149,6 @@ export interface Parts {
   gate(): Worker;
   /** The whole text of the sandbox worker's script (./inside). */
   workerSource(): string;
-  /**
-   * Which end of their blocks these sandboxes are. The page leaves it out for the blocks it visits: there
-   * every program is a visitor's copy. A tab that hosts a block names `host` for the one sandbox its host
-   * half runs in (../extras/tab/TabHalf). At a host in Node that half runs in a process of its own.
-   */
-  role?: Role;
 }
 
 /** A sandbox started ahead of need (THE SPARE, at the top of this file). */
@@ -365,7 +359,7 @@ export function createSandboxes(limits: Record<LimitName, number>, backend: 'web
       const moved = new Set<Transferable>([channel.port2, seed.buffer, name.buffer as ArrayBuffer]);
       for (const [, bytes] of program.files) moved.add(bytes.buffer as ArrayBuffer);
       toGate(
-        { t: 'open', host: box.host, opening: box.opening, port: channel.port2, start: { t: 'start', main: program.main, files: program.files, size: box.size, limits, backend: api.backend, immersive: false, seed, role: parts.role ?? 'visitor', outside, init, name, api: contract, ...(saved ? { saved } : {}) } },
+        { t: 'open', host: box.host, opening: box.opening, port: channel.port2, start: { t: 'start', main: program.main, files: program.files, size: box.size, limits, backend: api.backend, immersive: false, seed, role: 'visitor', outside, init, name, api: contract, ...(saved ? { saved } : {}) } },
         [...moved],
       );
       if (box.inside) toGate({ t: 'enter', host: box.host });

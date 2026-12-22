@@ -1,5 +1,6 @@
-// A person's own block, placed and hosted by the page they walk around in (packages/engine/systems/ClientPlacing.ts
-// and ClientOwnBlock.ts), with nothing called that a person could not press.
+// What a person has of their own from the page they walk around in: the place they pick for their block and the key its
+// host acts for them with (packages/engine/systems/ClientPlacing.ts and ClientOwnBlock.ts), their avatar and its mount,
+// with nothing called that a person could not press.
 //
 // It launches headless Chromium, a private node and a dev server of its own, each on a free port of 127.0.0.1.
 //
@@ -10,24 +11,16 @@
 //             explained in the folder and on the tablet, and the mount is there again when the page is.
 //   mountImport   A browser without live folders can import the two files.
 //   draw      Somebody opens the tablet's page, draws a box on the ground with the mouse, makes it higher with the
-//             wheel and takes it with Enter. It stands where it was drawn, as large as it was drawn, with its door
-//             towards them. They are let into it, and so is somebody else, who sees nobody stand in its middle.
+//             wheel and takes it with Enter. The tablet has it as the place of their block, also after a reload, and
+//             nothing stands there: the page hosts no block.
 //   touch     The same on a phone, with the buttons of the bar.
 //   cancel    Escape and the button end it, and nothing is left in the scene nor of the keys.
-//   again     The page is loaded again: the block is there again where it stood, without a word. Taken down it goes
-//             for others too, and stays down through another load.
-//   folder    A folder is opened: an empty one is given the files and the guides. A change is served, one that is broken
-//             is not and is said in the folder and on the tablet, and another size puts the block up anew.
-//   library   Create, rename, switch, back up, import and forget blocks while another person watches.
-//   migration A browser with the old single block gets a library and puts it up in the same place.
-//   recovery  A bad edit, a bad first reading, a repair, and forgetting a block with another tab waiting.
-//   shared    A folder is picked once, as in a browser that opens none: the plate (packages/engine/tests/blocks/plate),
-//             whose program keeps at the host what its visitors share. The tab runs that half: somebody steps on the
-//             plate, the lamp comes on for another, and whoever comes later finds it on.
-//   tabs      A second tab of the same browser waits, and takes the block over once the first has closed.
-//   online    Keep it online gives a key file, which apps/host/bin/mv-host.mjs runs the block with. It waits while the
-//             page holds the block, takes it over at the same place once the page takes it down, as the same person,
-//             and the page says so; somebody else sees it there.
+//   online    From a place that was picked, the tablet gives a key file and a message for the agent. What the message says
+//             has apps/host/bin/mv-host.mjs serve the starter there, as the same person, and the page says so. Somebody else
+//             sees it there. From far away the page still knows where it was, and another key is for the same person.
+//   saved     A browser that hosted blocks with an earlier page lists them. Each is downloaded whole, with what its program
+//             kept, can be put online, and goes only when that is confirmed.
+//   first     The same for a browser from before there was a list, which has one block under a key of its own.
 //
 // The browser asks nobody for a folder here: `showDirectoryPicker` gives a directory of the browser's own file system.
 //
@@ -39,8 +32,8 @@
 // MV_NODE, MV_WEB_URL, MV_SHOTS, NODE_PATH and CHROMIUM_ARGS are as in page.mjs. An inside needs WebGPU.
 // Exits 0 if every case passes, 1 otherwise.
 
-import { spawn } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -151,7 +144,10 @@ const until = (page, what, test, argument, ms = WAIT_MS) => page.waitForFunction
 });
 
 const status = (page) => page.evaluate(() => mv.engine.ownBlock.status());
-const up = (page) => until(page, 'the own block is up', () => mv.engine.ownBlock.status().state === 'up');
+const placed = async (page) => {
+  await until(page, 'the place is picked', () => mv.engine.ownBlock.status().state === 'picked');
+  return (await status(page)).box;
+};
 /**
  * Somebody sees a block, comes to its door and is let into it: its inside is ready. `box` says which block it has
  * to be. They stand still one metre in front of its wall at the highest z, where its inside is got ready
@@ -169,8 +165,6 @@ async function seen(page, box) {
     return block && mv.outsides.list().some(({ host }) => host === block.host) && mv.interiors.list().some(({ host, state }) => host === block.host && ['ready', 'entered'].includes(state));
   }, box);
 }
-
-const gone = (page) => until(page, 'no block is seen', () => mv.entities.blocks.size === 0);
 
 async function panel(page) {
   // Whoever has their mouse in the world has no pointer to press a button with.
@@ -219,39 +213,22 @@ async function draw() {
   check(Math.abs((await distance()) - zoomed) < 0.1, `the wheel moved the camera as well, from ${zoomed} m to ${await distance()} m`);
   await shot(ann, 'stands');
   await ann.keyboard.press('Enter');
-  await up(ann);
-  const { box } = await status(ann);
-  check(String([box[2], box[3], box[4]]) === String(higher.size), `it was drawn as ${higher.size} and stands as ${box}`);
+  const box = await placed(ann);
+  check(String([box[2], box[3], box[4]]) === String(higher.size), `it was drawn as ${higher.size} and is kept as ${box}`);
   check(box[2] >= 8 && box[3] >= 8, `what was drawn came out small: ${box}`);
-  await shot(ann, 'far');
-  await seen(ann, box);
-  const front = await ann.evaluate(async () => {
-    const program = mv.content.list()[0];
-    return program && mv.engine.ownBlock.key === program.host;
-  });
-  check(front, 'the block that is seen is not the one this page hosts');
-  await shot(ann, 'up');
-
-  const bob = await open(await person(), '34,50');
-  await seen(bob, box);
-  await until(ann, 'the tablet knows of the visitor', () => mv.engine.ownBlock.status().visitors === 1);
-  // Ann is there herself, so the figure her host sends is not drawn, with bob and with her.
-  for (const [who, page] of [['ann', ann], ['bob', bob]]) {
-    const shown = await page.evaluate(() => {
-      const { blocks, people } = mv.entities;
-      return [...blocks.keys()].filter((host) => people.get(host)?.avatar.object.visible && people.get(host)?.drawn()).length;
-    });
-    check(shown === 0, `${who} sees a figure stand in the block of somebody who walks around`);
-  }
-  // In through the wall.
-  await face(ann, 0, 0);
-  await ann.keyboard.down('w');
-  await until(ann, 'the person walks into their block', () => mv.interiors.drawn !== undefined);
-  await ann.keyboard.up('w');
+  check((await status(ann)).side === '+z', `they stood before the side ${(await status(ann)).side}`);
   await panel(ann);
-  check(await ann.locator('#own-place').isHidden(), 'a place is offered inside a block');
-  await shot(ann, 'inside');
-  return `drawn and stands as ${box.slice(2).join(' x ')} m at ${box.slice(0, 2)}`;
+  await shot(ann, 'picked');
+  const said = () => ann.evaluate(() => ['own-state', 'own-note', 'own-place', 'own-online'].map((id) => document.getElementById(id).textContent).join(' | '));
+  const told = await said();
+  check(/^Not online yet \| X .*Nothing stands there until your host runs.* \| Pick another place \| Get the key and the message$/.test(told), `the tablet says ${told}`);
+  await ann.reload();
+  await ready(ann);
+  await placed(ann);
+  check(String((await status(ann)).box) === String(box), 'the place is another after a reload');
+  await ann.waitForTimeout(3000);
+  check(await ann.evaluate(() => mv.entities.blocks.size) === 0, 'a block stands, though no host runs');
+  return `drawn and kept as ${box.slice(2).join(' x ')} m at ${box.slice(0, 2)}`;
 }
 
 async function touch() {
@@ -271,11 +248,10 @@ async function touch() {
   await ann.tap('#placing-higher');
   const { size } = await ann.evaluate(() => mv.engine.placing.status());
   await ann.tap('#placing-take');
-  await up(ann);
-  const { box } = await status(ann);
-  check(String([box[2], box[3], box[4]]) === String(size), `it was drawn as ${size} and stands as ${box}`);
-  await seen(ann, box);
-  await shot(ann, 'phone-up');
+  const box = await placed(ann);
+  check(String([box[2], box[3], box[4]]) === String(size), `it was drawn as ${size} and is kept as ${box}`);
+  await panel(ann);
+  await shot(ann, 'phone-picked');
   return `${size.join(' x ')} m`;
 }
 
@@ -306,37 +282,6 @@ async function cancel() {
   await ann.keyboard.down('w');
   await until(ann, 'the keys are the person\'s again', () => mv.player.body.position.z < 57);
   await ann.keyboard.up('w');
-}
-
-async function quick(page) {
-  await page.evaluate(() => mv.engine.ownBlock.place([26, 26, 12, 12, 6], '+z'));
-  await up(page);
-  return (await status(page)).box;
-}
-
-async function again() {
-  const context = await person();
-  const ann = await open(context, '32,43');
-  const bob = await open(await person(), '34,44');
-  const box = await quick(ann);
-  await seen(bob, box);
-  await ann.reload();
-  await ready(ann);
-  await up(ann);
-  check(String((await status(ann)).box) === String(box), `it stood at ${box} and came back at ${(await status(ann)).box}`);
-  await seen(ann, box);
-  await seen(bob, box);
-  await panel(ann);
-  await shot(ann, 'tablet');
-  await ann.click('#own-down');
-  await Promise.all([gone(ann), gone(bob)]);
-  await ann.reload();
-  await ready(ann);
-  await until(ann, 'the block is known to be down', () => mv.engine.ownBlock.status().state === 'down');
-  await panel(ann);
-  await ann.click('#own-up');
-  await up(ann);
-  await seen(bob, box);
 }
 
 async function avatarImport() {
@@ -583,481 +528,180 @@ async function avatar() {
     mv.account.known(id)?.name === 'Ann' && p.avatar.ghost));
 }
 
-async function folder() {
-  const ann = await open(await person(), '32,43');
-  const bob = await open(await person(), '34,44');
-  const box = await quick(ann);
-  await seen(bob, box);
-  await panel(ann);
-  await ann.click('#own-folder');
-  await until(ann, 'the folder is open', () => mv.engine.ownBlock.status().folder?.open === 'open');
-  const read = (path) => ann.evaluate(async (path) => {
-    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('garden');
-    return (await (await folder.getFileHandle(path)).getFile()).text();
-  }, path);
-  const write = (path, text) => ann.evaluate(async ([path, text]) => {
-    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('garden');
-    const out = await (await folder.getFileHandle(path)).createWritable();
-    await out.write(text);
-    await out.close();
-  }, [path, text]);
-  const told = async (what, pattern) => {
-    for (let tries = 0; tries < 60; tries++) {
-      if (pattern.test(await read('block-status.txt').catch(() => ''))) return;
-      await ann.waitForTimeout(250);
-    }
-    throw new Error(`the folder is not told ${what}: ${await read('block-status.txt').catch(String)}`);
-  };
-  const names = await ann.evaluate(async () => {
-    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('garden');
-    const found = [];
-    for await (const name of folder.keys()) found.push(name);
-    // The page writes how the block stands whenever that changes, and the browser writes a file through a swap file beside it.
-    return found.filter((name) => name !== 'block-status.txt' && name !== 'block-status.txt.crswap').sort();
-  });
-  check(String(names) === 'AGENTS.md,CLAUDE.md,block.json,light.js,main.js,program.d.ts,room.js', `an empty folder was given ${names}`);
-  for (const [file, source] of [['AGENTS.md', 'docs/build.md'], ['program.d.ts', 'packages/engine/program.d.ts']]) {
-    check((await read(file)).endsWith(readFileSync(join(TREE, source), 'utf8')), `the block folder has an outdated ${file}`);
-  }
-  await told('that it is served', /^OK/);
-  // What the agent is to be told is copied with the folder, and again by the button.
-  for (const how of ['with the folder', 'by the button']) {
-    const copied = await ann.evaluate(() => navigator.clipboard.readText());
-    check(/"garden"/.test(copied) && /AGENTS\.md/.test(copied) && /12 m wide \(x\), 12 m deep \(z\) and 6 m high/.test(copied), `the agent is not told where and what to build ${how}: ${copied}`);
-    check(copied.includes('Block API index') && copied.includes('program.d.ts'), 'the agent is not pointed to the API index and contract');
-    check(copied === await ann.locator('#own-message').inputValue(), `the tablet shows something else than was copied ${how}`);
-    await ann.evaluate(() => navigator.clipboard.writeText(''));
-    await ann.click('#own-agent');
-    await until(ann, 'the button copies', async () => (await navigator.clipboard.readText()) !== '');
-  }
-  await shot(ann, 'agent');
-
-  const main = await read('main.js');
-  await told('the compressed exterior size', /^OK[\s\S]*Compressed exterior uses \d+ of 2048 bytes/);
-  const before = await bob.evaluate(() => mv.content.list()[0].scene.manifest);
-  await write('main.js', main.replace('const LINE = 0xffc478', 'const LINE = 0xff2200'));
-  await until(bob, 'a change reaches the visitor', (before) => mv.content.list()[0]?.scene?.manifest !== before && mv.content.list()[0]?.complete, before);
-
-  const working = await bob.evaluate(() => mv.content.list()[0].scene.manifest);
-  const oversized = main.replace('export function outside(mesh, block) {', `export function outside(mesh, block) {
-    for (let i = 0; i < 512; i++) {
-      mesh.box(block.random() * 8 - 4, block.random() * 4 + 1, block.random() * 8 - 4, 1, 1, 1);
-    }
-    return;
-  `);
-  await write('main.js', oversized);
-  await told('that the edit exceeds the cache limit', /^NOT IN ORDER: the version before is still served[\s\S]*Compressed exterior is \d+ bytes, over the 2048-byte limit/);
-  await until(ann, 'the tablet explains why the last working version is still live', () => {
-    const notice = document.getElementById('own-wrong');
-    return !notice.hidden && notice.textContent.includes('2048-byte limit') &&
-      document.getElementById('own-state').dataset.tone === 'warning' && mv.engine.ownBlock.status().serving;
-  });
-  check(await bob.evaluate(() => mv.content.list()[0].scene.manifest) === working, 'oversized edit reached the visitor');
-  await ann.locator('#own-wrong').scrollIntoViewIfNeeded();
-  await shot(ann, 'exterior');
-  await write('main.js', `${main}\nthis is no program`);
-  await told('that it is broken', /^NOT IN ORDER[\s\S]*main\.js: /);
-  check((await status(ann)).wrong.length > 0, 'the tablet says nothing of a broken file');
-  await shot(ann, 'broken');
-  await seen(bob, box);
-  await write('main.js', main);
-  await told('that it is in order again', /^OK[\s\S]*Compressed exterior uses \d+ of 2048 bytes/);
-  await until(ann, 'the smaller exterior clears the warning', () => {
-    const notice = document.getElementById('own-exterior');
-    return !notice.hidden && notice.textContent.includes('of 2048 bytes') && !mv.engine.ownBlock.status().wrong.length;
-  });
-
-  await write('block.json', (await read('block.json')).replace('[12, 6, 12]', '[16, 8, 10]'));
-  await until(ann, 'the block has its new size', () => {
-    const { state, box } = mv.engine.ownBlock.status();
-    return state === 'up' && String(box.slice(2)) === '16,10,8';
-  });
-  await seen(bob, (await status(ann)).box);
-  // Moving it writes into the folder which side is its front.
-  await ann.evaluate(() => mv.engine.ownBlock.place([24, 30, 16, 10, 8], '-x'));
-  await up(ann);
-  check(/const FRONT = '-x'/.test(await read('main.js')), 'the side people come from was not written into the folder');
-  await seen(bob, [24, 30, 16, 10, 8]);
-
-  // With no good version in memory the host must leave the ground free.
-  await ann.click('#own-down');
-  await gone(bob);
-  await write('main.js', oversized);
-  await ann.click('#own-up');
-  await told('that the first upload was refused', /^NOT IN ORDER: no version is served[\s\S]*2048-byte limit/);
-  check(!(await status(ann)).serving, 'oversized first upload went live');
-  check(await bob.evaluate(() => !mv.entities.blocks.size), 'oversized first upload claimed ground');
-  await write('main.js', main);
-  await up(ann);
-  await seen(bob, (await status(ann)).box);
-}
-
-async function library() {
-  const ann = await open(await person(), '32,43');
-  const bob = await open(await person(), '34,44');
-  const box = await quick(ann);
-  await seen(bob, box);
-  await panel(ann);
-  const name = async (button, value) => {
-    await ann.click(button);
-    await ann.fill('#own-name', value);
-    await ann.click('#own-confirm');
-    await until(ann, 'the name is saved', (value) => document.getElementById('own-title').textContent === value, value);
-  };
-  await name('#own-rename', 'Roof garden');
-  await ann.click('#own-back');
-  await name('#own-new', 'Studio');
-  await gone(bob);
-  check(!(await status(ann)).box, 'a fresh block inherited the last place');
-  await ann.evaluate(() => mv.engine.ownBlock.place([24, 30, 16, 10, 8], '-x'));
-  await up(ann);
-  await seen(bob, [24, 30, 16, 10, 8]);
-  await shot(ann, 'live');
-  await ann.click('#own-back');
-  await ann.click('#own-new');
-  await ann.fill('#own-name', 'Observatory');
-  await shot(ann, 'new');
-  await ann.click('#own-cancel');
-  await ann.click('#own-list button:has-text("Roof garden")');
-  await shot(ann, 'switch');
-  await ann.click('#own-cancel');
-  check((await status(ann)).state === 'up', 'cancelling a switch took the block down');
-  await ann.click('#own-list button:has-text("Roof garden")');
-  await ann.click('#own-confirm');
-  await gone(bob);
-  await ann.click('#own-up');
-  await up(ann);
-  await seen(bob, box);
-  await ann.reload();
-  await ready(ann);
-  await up(ann);
-  await panel(ann);
-  check(await ann.locator('#own-title').textContent() === 'Roof garden', 'the selection was lost on reload');
-  await ann.click('#own-forget');
-  const [download] = await Promise.all([ann.waitForEvent('download'), ann.click('#own-backup')]);
-  check(download.suggestedFilename() === 'Roof garden.zip' && readFileSync(await download.path()).includes('main.js'), 'no backup of the browser files');
-  await shot(ann, 'backup');
-  await ann.click('#own-cancel');
-  await ann.click('#own-back');
-  await ann.evaluate(async () => {
-    const file = await (await window.showDirectoryPicker()).getFileHandle('block.json', { create: true });
-    const out = await file.createWritable();
-    await out.write(JSON.stringify({ api: 3, size: [12, 6, 12] }));
-    await out.close();
-  });
-  await ann.click('#own-import');
-  await ann.click('#own-confirm');
-  await until(ann, 'the invalid folder is identified', () => document.getElementById('own-state').textContent === 'Invalid block');
-  check(await ann.locator('#own-place').isDisabled(), 'can place an invalid block');
-  await gone(bob);
-  await shot(ann, 'invalid');
-  await name('#own-rename', 'Old workshop');
-  await ann.click('#own-back');
-  await ann.click('#own-list button:has-text("Roof garden")');
-  await ann.click('#own-up');
-  await up(ann);
-  await seen(bob, box);
-  await ann.click('#own-back');
-  check(await ann.locator('#own-list button').count() === 3, 'blocks were lost');
-  await shot(ann, 'library');
-  await ann.setViewportSize({ width: 390, height: 844 });
-  await shot(ann, 'mobile');
-  check(await ann.evaluate(() => document.getElementById('own').scrollWidth <= document.getElementById('own').clientWidth), 'the list is too wide for a phone');
-  await ann.setViewportSize({ width: 1280, height: 720 });
-  await ann.click('#own-list button:has-text("Old workshop")');
-  await ann.click('#own-confirm');
-  await ann.click('#own-forget');
-  await shot(ann, 'forget');
-  await ann.click('#own-confirm');
-  await until(ann, 'only the other two blocks remain', () => mv.engine.ownBlock.blocks.length === 2 && !mv.engine.ownBlock.selected);
-  check(await ann.evaluate(async () => JSON.parse(await (await (await (await window.showDirectoryPicker()).getFileHandle('block.json')).getFile()).text()).api === 3), 'forget changed the folder');
-  await ann.reload();
-  await ready(ann);
-  await panel(ann);
-  await until(ann, 'the remaining list is restored', () => document.querySelectorAll('#own-list button').length === 2 && !document.getElementById('own-library').hidden);
-  await shot(ann, 'after');
-}
-
-async function migration() {
-  const ann = await open(await person(), '32,43');
-  const box = await quick(ann);
-  await ann.evaluate(() => mv.engine.ownBlock.takeDown());
-  // Recreate the old database with the one 'own' record and no list.
-  await ann.evaluate(async () => {
-    const database = await new Promise((resolve) => {
-      const request = indexedDB.open('mv.own-block');
-      request.onsuccess = () => resolve(request.result);
-    });
-    const transaction = database.transaction('block', 'readwrite');
-    const table = transaction.objectStore('block');
-    const request = table.get(mv.engine.ownBlock.selected.id);
-    request.onsuccess = () => {
-      const { box, files } = request.result;
-      table.clear();
-      table.put({ files, box, label: 'Original', up: true }, 'own');
-    };
-    await new Promise((resolve) => { transaction.oncomplete = resolve; });
-    database.close();
-  });
-  await ann.reload();
-  await ready(ann);
-  await up(ann);
-  await seen(ann, box);
-  const migrated = await ann.evaluate(() => mv.engine.ownBlock.blocks);
-  check(migrated.length === 1 && migrated[0].id === 'own' && migrated[0].name === 'Original', 'the old block did not keep its identity');
-  await ann.evaluate(() => mv.engine.ownBlock.create('Another'));
-  await ann.evaluate(() => mv.engine.ownBlock.select('own'));
-  check(String((await status(ann)).box) === String(box), 'the old box was lost on switching');
-  await ann.evaluate(() => mv.engine.ownBlock.forget());
-  await ann.reload();
-  await ready(ann);
-  await until(ann, 'the forgotten block is not migrated again', () => mv.engine.ownBlock.blocks.length === 1 && mv.engine.ownBlock.blocks[0].name === 'Another');
-}
-
-async function recovery() {
-  const context = await person();
-  const ann = await open(context, '32,43');
-  const bob = await open(await person(), '34,44');
-  const box = await quick(ann);
-  await seen(bob, box);
-  await panel(ann);
-  await ann.click('#own-folder');
-  await until(ann, 'the folder is ready', () => mv.engine.ownBlock.status().folder?.open === 'open');
-  const api = (version) => ann.evaluate(async (version) => {
-    const handle = await (await window.showDirectoryPicker()).getFileHandle('block.json');
-    const block = JSON.parse(await (await handle.getFile()).text());
-    const out = await handle.createWritable();
-    await out.write(JSON.stringify({ ...block, api: version }));
-    await out.close();
-  }, version);
-  await api(3);
-  await until(ann, 'the last good version is identified', () => document.getElementById('own-wrong').textContent.includes('last working version'));
-  await seen(bob, box);
-  await api(2);
-  await until(ann, 'reverting to the same version clears the warning', () => !mv.engine.ownBlock.status().wrong.length);
-  await ann.click('#own-down');
-  await gone(bob);
-  await api(3);
-  await ann.click('#own-up');
-  await until(ann, 'a bad first reading is not live', () => document.getElementById('own-state').textContent === 'Invalid block' && !mv.engine.ownBlock.status().serving);
-  await ann.waitForTimeout(1000);
-  check(await bob.evaluate(() => !mv.entities.blocks.size), 'the broken block claimed empty ground');
-  await ann.evaluate(() => {
-    document.getElementById('own').scrollTop = 0;
-    document.getElementById('holder').scrollTo(0, 0);
-  });
-  await shot(ann, 'recovery');
-  await api(2);
-  await up(ann);
-  await seen(bob, box);
-  await ann.click('#own-down');
-  await gone(bob);
-  await ann.click('#own-forget');
-  await ann.click('#own-confirm');
-  await until(ann, 'no block remains', () => !mv.engine.ownBlock.selected);
-  await quick(ann);
-  const second = await open(context, '34,44');
-  await until(second, 'the other tab waits', () => mv.engine.ownBlock.status().state === 'other-tab');
-  await ann.click('#own-forget');
-  await ann.click('#own-confirm');
-  await until(second, 'the waiting tab forgets too', () => !mv.engine.ownBlock.selected && mv.engine.ownBlock.status().state === 'none');
-  await gone(bob);
-  await ann.reload();
-  await ready(ann);
-  await panel(ann);
-  await shot(ann, 'fresh');
-  check(!(await ann.evaluate(() => mv.engine.ownBlock.blocks.length)), 'the forgotten block returned');
-}
-
-async function shared() {
-  const ann = await open(await person(), '32,43');
-  await panel(ann);
-  // Before there is ground for it: the files wait for a place.
-  await ann.locator('#own-picked').setInputFiles(join(TREE, 'packages/engine/tests/blocks/plate'));
-  await until(ann, 'the files are taken', () => mv.engine.ownBlock.status().folder?.open === 'copied');
-  check(String((await status(ann)).size) === '8,8,4', `the block that was picked is ${(await status(ann)).size}`);
-  check((await status(ann)).state === 'down', 'a block with no place is up');
-  await ann.evaluate(() => mv.engine.ownBlock.place([28, 28, 8, 8, 4], '+z'));
-  await up(ann);
-  const box = [28, 28, 8, 8, 4];
-  const bob = await open(await person(), '34,40');
-  await Promise.all([seen(ann, box), seen(bob, box)]);
-  const at = (page, x, z) => page.evaluate(([x, z]) => mv.world.rig.position.set(x, 0, z), [x, z]);
-  const lamp = (page, lit) => until(page, `the lamp is ${lit ? 'on' : 'off'}`, (lit) => {
-    const [block] = mv.entities.blocks.values();
-    let light;
-    mv.interiors.of(block.host)?.scene?.traverse((thing) => { if (thing.isPointLight) light = thing.intensity; });
-    return light !== undefined && (lit ? light > 20 : light < 1) && mv.programs.list()[0]?.channel?.state === 'welcomed';
-  }, lit);
-  await at(ann, 34, 34);
-  await at(bob, 30, 34);
-  await Promise.all([lamp(ann, false), lamp(bob, false)]);
-  await at(ann, 32, 31);
-  await Promise.all([lamp(ann, true), lamp(bob, true)]);
-  const cat = await open(await person(), '34,40');
-  await seen(cat, box);
-  await at(cat, 33.5, 34);
-  await lamp(cat, true);
-}
-
-async function tabs() {
-  const context = await person();
-  const one = await open(context, '32,43');
-  const box = await quick(one);
-  const two = await open(context, '34,44');
-  await until(two, 'the second tab waits', () => mv.engine.ownBlock.status().state === 'other-tab');
-  await two.waitForTimeout(1500);
-  check((await status(one)).state === 'up', 'the first tab lost the block to the second');
-  await one.close({ runBeforeUnload: false });
-  await up(two);
-  check(String((await status(two)).box) === String(box), 'the block moved as it changed tabs');
-  await seen(two, box);
+/** Presses `button` and gives the text of the file the browser is handed, and what the agent is told. */
+async function handed(page, button) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  check(download.suggestedFilename() === 'lobby-host.key', `the key file is called ${download.suggestedFilename()}`);
+  await until(page, 'the message was copied', () => document.getElementById('own-said').textContent.includes('is copied'));
+  const message = await page.locator('#own-message').inputValue();
+  check(message === await page.evaluate(() => navigator.clipboard.readText()), 'what the agent is told was not copied');
+  const key = readFileSync(await download.path(), 'utf8');
+  check(!/^root /m.test(key) && /^device [0-9a-f]{64}$/m.test(key) && /^certificate [A-Za-z0-9+/=]+$/m.test(key), 'the key file holds a root seed, or is not one');
+  return { key, message };
 }
 
 async function online() {
   const ann = await open(await person(), '32,43');
   const bob = await open(await person(), '34,44');
-  const box = await quick(ann);
+  await ann.evaluate(() => mv.engine.ownBlock.place([26, 26, 12, 14, 6], '-x'));
+  const box = await placed(ann);
   await panel(ann);
-  await ann.click('#own-folder');
-  await until(ann, 'the folder is open', () => mv.engine.ownBlock.status().folder?.open === 'open');
-  const tabHost = await ann.evaluate(() => mv.engine.ownBlock.key);
-  await seen(bob, box);
-  const route = (peer) => bob.evaluate((key) => mv.engine.network.peerRoute(key), peer);
-  if (!new URL(bob.url()).searchParams.has('direct')) check(await route(tabHost) === 'relay', 'the tab host was not relayed');
-  const [download] = await Promise.all([ann.waitForEvent('download'), ann.click('#own-online')]);
-  check(download.suggestedFilename() === 'lobby-host.key', `the key file is called ${download.suggestedFilename()}`);
-  const message = await ann.locator('#own-online-message').inputValue();
-  check(message === await ann.evaluate(() => navigator.clipboard.readText()), 'what the agent is told was not copied');
-  if (shots) await ann.locator('#own-online-part').scrollIntoViewIfNeeded();
-  await shot(ann, 'keep-online');
+  const { key, message } = await handed(ann, ann.locator('#own-online'));
+  await shot(ann, 'message');
   const skill = new URL('/agent/SKILL.md', ann.url());
   check(message.includes(skill.href), 'the agent was not given the public hosting skill');
   const response = await fetch(skill);
   check(response.ok && response.headers.get('content-type')?.startsWith('text/plain'), 'the skill is not served as text');
   check(await response.text() === readFileSync(join(TREE, 'skills/lobby/SKILL.md'), 'utf8'), 'the page served another skill');
-  check(message.includes(`--corner ${box[0]},${box[1]}`) && message.includes('lobby-host.key'), `the agent is not told how: ${message}`);
-  check(message.includes(`${box[2]} m wide (x), ${box[3]} m deep (z) and ${box[4]} m high`), 'the transfer message changed the block dimensions');
+  const said = (pattern) => (pattern.exec(message) ?? check(false, `the message lacks ${pattern}: ${message}`))[1];
+  const [size, front, corner] = [said(/"size": (\[[\d, ]+\])/), said(/FRONT in main\.js to '([^']+)'/), said(/--corner (-?\d+,-?\d+)/)];
 
-  // The agent's part: the key in place at 0600, the block's files, and the host started at the block's corner.
+  // The agent's part, by the message: the key in place at 0600, a copy of the starter, and the host started at the corner.
   const dir = mkdtempSync('/tmp/mv-online-');
-  const key = join(dir, 'host.key');
-  await download.saveAs(key);
-  chmodSync(key, 0o600);
-  const text = readFileSync(key, 'utf8');
-  check(!/^root /m.test(text) && /^device [0-9a-f]{64}$/m.test(text) && /^certificate [A-Za-z0-9+/=]+$/m.test(text), 'the key file holds a root seed, or is not one');
   const block = join(dir, 'block');
+  writeFileSync(join(dir, 'host.key'), key, { mode: 0o600 });
   cpSync(join(TREE, 'dev/blocks/starter'), block, { recursive: true });
-  writeFileSync(join(block, 'block.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(block, 'block.json'), 'utf8')), size: [box[2], box[4], box[3]] }));
-  const host = spawn(process.execPath, [join(TREE, 'apps/host/bin/mv-host.mjs'), 'run', block, '--node', node, '--key', key, '--corner', `${box[0]},${box[1]}`, '--control', join(dir, 'c.sock')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  writeFileSync(join(block, 'block.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(block, 'block.json'), 'utf8')), size: JSON.parse(size) }));
+  const main = readFileSync(join(block, 'main.js'), 'utf8');
+  check(/^const FRONT = '.*';/m.test(main), 'the starter has no FRONT');
+  writeFileSync(join(block, 'main.js'), main.replace(/^const FRONT = '.*';/m, `const FRONT = '${front}';`));
+  const host = spawn(process.execPath, [join(TREE, 'apps/host/bin/mv-host.mjs'), 'run', block, '--node', node, '--key', join(dir, 'host.key'), '--corner', corner, '--store', join(dir, 'store'), '--control', join(dir, 'c.sock')], { stdio: ['ignore', 'pipe', 'pipe'] });
   children.push(host);
-  let said = '';
-  host.stdout.on('data', (bytes) => (said += bytes));
-  host.stderr.on('data', (bytes) => (said += bytes));
-  const heard = async (what, pattern) => {
-    for (const end = Date.now() + WAIT_MS; !pattern.test(said); await ann.waitForTimeout(200)) check(Date.now() < end, `the host did not say ${what}: ${said}`);
-  };
+  let lines = '';
+  host.stdout.on('data', (bytes) => (lines += bytes));
+  host.stderr.on('data', (bytes) => (lines += bytes));
   try {
-    await heard('that the page holds the block', /block-refused reason=identity-hosting/);
-    check((await status(ann)).state === 'up', 'the page lost the block while it held it');
-    await panel(ann);
-    await ann.click('#own-down');
-    await heard('that it took the block', /block-live/);
-    check(new RegExp(`block-placed box=\\[${box.join(',')}\\]`).test(said), `the host's block is not where the page's stood: ${said}`);
-    await until(ann, 'the page says that a host of the person serves it', () => mv.engine.ownBlock.status().state === 'own-host');
-    await until(ann, 'the tablet says so', () => document.getElementById('own-state').textContent === 'Kept online by your host' && !document.getElementById('own-online-part').hidden);
-    check(String((await status(ann)).box) === String(box), `the page has the block at ${(await status(ann)).box}`);
-    if (shots) await ann.locator('#own-online-part').scrollIntoViewIfNeeded();
-    await shot(ann, 'kept-online');
-    const [renewal] = await Promise.all([ann.waitForEvent('download'), ann.click('#own-online')]);
-    const instructions = await ann.locator('#own-online-message').inputValue();
-    check(instructions.includes(skill.href) && instructions.includes('renew the key') && !instructions.includes('--corner'), 'renewal should keep the existing host setup');
-    await renewal.delete();
+    await until(ann, 'the page says that a host of the person serves it', () => mv.engine.ownBlock.status().state === 'stands').catch((error) => { throw new Error(`${error.message}; the host said: ${lines}`); });
+    check(String((await status(ann)).box) === String(box), `picked at ${box}, the block stands at ${(await status(ann)).box}`);
+    check(await ann.textContent('#own-state') === 'Online' && await ann.isHidden('#own-place'), 'the tablet does not say that it is online');
+    await shot(ann, 'online');
+    const renewal = await handed(ann, ann.locator('#own-online'));
+    check(renewal.message.includes(skill.href) && renewal.message.includes('renew the key') && !renewal.message.includes('--corner'), 'renewal should keep the existing host setup');
+    writeFileSync(join(dir, 'next.key'), renewal.key, { mode: 0o600 });
+    const identity = (file) => /identity\s+([0-9a-f]{64})/.exec(execFileSync(process.execPath, [join(TREE, 'apps/host/bin/mv-host.mjs'), 'key', '--key', join(dir, file)], { encoding: 'utf8' }))?.[1];
+    check(identity('host.key') && identity('host.key') === identity('next.key'), 'the new key is somebody else');
     await seen(bob, box);
-    const standalone = await bob.evaluate(() => mv.content.list().find(({ complete }) => complete)?.host);
-    check(standalone && standalone !== tabHost && await route(standalone) === 'direct', 'the standalone host was not direct');
-    if (!new URL(bob.url()).searchParams.has('direct')) {
-      check(await route(await ann.evaluate(() => mv.engine.network.key)) === 'relay', 'the players stopped using the relay');
-    }
+    check((await status(bob)).state === 'none', 'bob is told that the block is his');
+
+    // Far away it is not in sight, and the page still knows where it was.
+    await ann.goto(ann.url().replace(/at=[^&]*/, 'at=2032,43'));
+    await ready(ann);
+    await until(ann, 'the page remembers the block', () => mv.engine.ownBlock.status().state === 'stood');
+    check(String((await status(ann)).box) === String(box), 'the page remembers another place');
+    await panel(ann);
+    check(await ann.textContent('#own-online') === 'A new key for your host' && await ann.isVisible('#own-place'), 'from afar there is no new key, or no new place');
+    await shot(ann, 'far');
   } finally {
     host.kill('SIGINT');
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-// The page takes pictures of each version it serves from a folder into it, for an agent that cannot see the world, and
-// from the views preview.json asks for too. A guide changed in the folder is put back when the folder is opened again.
-async function previews(hidden = false) {
-  const context = await person();
-  // As in a tab its person does not look at: the browser draws no frame for the frames in it, and holds the timers
-  // of all to one a second. (The page's own frames go on: the test waits with them.)
-  if (hidden) await context.addInitScript(() => {
-    if (window.top !== window) window.requestAnimationFrame = () => 0;
-    const later = window.setTimeout;
-    window.setTimeout = (act, ms, ...more) => later(act, Math.max(1000, Number(ms) || 0), ...more);
-  });
-  const ann = await open(context, '32,43');
-  await quick(ann);
-  await panel(ann);
-  await ann.click('#own-folder');
-  await until(ann, 'the folder is open', () => mv.engine.ownBlock.status().folder?.open === 'open');
-  const inFolder = (body, argument) => ann.evaluate(async ([body, argument]) => {
-    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('garden');
-    return new Function('folder', 'argument', `return (async () => { ${body} })()`)(folder, argument);
-  }, [body, argument]);
-  const read = (path) => inFolder('return (await (await folder.getFileHandle(argument)).getFile()).text();', path);
-  const write = (path, text) => inFolder('const out = await (await folder.getFileHandle(argument[0], { create: true })).createWritable(); await out.write(argument[1]); await out.close();', [path, text]);
-  /** The picture's width and height, and how many of 400 points of it differ from its first: none, if it is blank. */
-  const picture = (path) => inFolder(`
-    const file = await (await folder.getFileHandle(argument)).getFile();
-    const image = await createImageBitmap(file);
-    const canvas = new OffscreenCanvas(20, 20);
-    const draw = canvas.getContext('2d');
-    draw.drawImage(image, 0, 0, 20, 20);
-    const { data } = draw.getImageData(0, 0, 20, 20);
-    let differ = 0;
-    for (let at = 4; at < data.length; at += 4) if (Math.abs(data[at] - data[0]) + Math.abs(data[at + 1] - data[1]) + Math.abs(data[at + 2] - data[2]) > 12) differ += 1;
-    return { width: image.width, height: image.height, differ, bytes: [...new Uint8Array(await file.arrayBuffer())] };
-  `, path);
-  const taken = async (names, after = '') => {
-    for (let tries = 0; tries < 240; tries++) {
-      const said = await read('block-status.txt').catch(() => '');
-      const line = said.split('\n').find((line) => line.startsWith('previews of this version'));
-      if (line && line !== after && names.every((name) => line.includes(name))) return line;
-      await ann.waitForTimeout(250);
-    }
-    throw new Error(`the folder has no pictures of ${names}: ${await read('block-status.txt').catch(String)}`);
+/** Puts into the browser what a page that hosted blocks left there: the records in its database, and what the program of block `id` kept. */
+const leave = (page, records, id) => page.evaluate(async ([records, id]) => {
+  const write = async (name, table, puts) => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(name, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore(table);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = database.transaction(table, 'readwrite');
+    for (const [key, value] of puts) transaction.objectStore(table).put(value, key);
+    await new Promise((resolve) => { transaction.oncomplete = resolve; });
+    database.close();
   };
-  const first = await taken(['outside', 'inside', 'overhead']);
-  check(!/not taken/.test(await read('block-status.txt')), `a picture was not taken: ${await read('block-status.txt')}`);
-  for (const name of ['outside', 'inside', 'overhead']) {
-    const { width, height, differ, bytes } = await picture(`preview-${name}.png`);
-    check(width >= 640 && height >= 360 && differ > 40, `preview-${name}.png is ${width} x ${height} and ${differ} of 400 points differ`);
-    if (shots) {
-      mkdirSync(shots, { recursive: true });
-      writeFileSync(join(shots, `preview-${hidden ? 'hidden-' : ''}${name}.png`), Buffer.from(bytes));
-    }
-  }
-  if (hidden) return;
-  await write('preview.json', JSON.stringify({ views: { corner: { from: [5, 1.6, 5], at: [-5, 1, -5], fov: 80 }, Wrong: {} } }));
-  await write('main.js', `${await read('main.js')}\n// again\n`);
-  await taken(['corner'], first);
-  check(/preview\.json: /.test(await read('block-status.txt')), `the wrong view is not named: ${await read('block-status.txt')}`);
-  check((await picture('preview-corner.png')).differ > 40, 'preview-corner.png is blank');
+  const bytes = (text) => new TextEncoder().encode(text);
+  for (const [, record] of records) if (record.files) record.files = record.files.map(([path, text]) => [path, bytes(text)]);
+  await write('mv.own-block', 'block', records);
+  const seed = Uint8Array.from(localStorage.getItem('mv.root-seed').match(/../g), (byte) => parseInt(byte, 16));
+  const label = bytes('mv block store\0');
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array([...label, ...seed])));
+  const owner = Array.from(hash.subarray(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const name = id === 'own' ? owner : `${owner}/${id}`;
+  await write('mv.block-store', 'kept', [[[name, 'visits'], '12'], [[name, 'notes'], '["hi"]'], [['another', 'visits'], '99']]);
+}, [records, id]);
 
-  // A guide changed in the folder: the page puts its own back when the folder is opened again, and leaves the block's files as they are.
-  const guide = await read('AGENTS.md');
-  const program = await read('main.js');
-  check(guide.startsWith('<!-- Written by lobby.ws for program API ') && (await read('CLAUDE.md')).includes('@AGENTS.md'), 'the guides do not say who wrote them, or CLAUDE.md does not point at AGENTS.md');
-  await write('AGENTS.md', '# An older guide\n');
-  // The folder is picked again. (A page that starts with a folder of the browser's own kept is closed by headless Chromium.)
-  await ann.click('#own-folder');
-  for (const end = Date.now() + WAIT_MS; await read('AGENTS.md') !== guide && Date.now() < end; ) await ann.waitForTimeout(200);
-  check(await read('AGENTS.md') === guide && await read('main.js') === program, 'the guide was not put back, or the block was changed');
-  check(await ann.evaluate(() => !document.getElementById('own-guides') && !document.getElementById('own-guides-update')), 'the tablet still offers new guides');
+/** The files of the zip a row's button gives, as texts by their names. */
+async function unzipped(page, row) {
+  const [download] = await Promise.all([page.waitForEvent('download'), row.locator('[name=files]').click()]);
+  const zip = readFileSync(await download.path());
+  const { unzipSync, strFromU8 } = await import('three/addons/libs/fflate.module.js').catch(() => import(new URL('../node_modules/three/examples/jsm/libs/fflate.module.js', import.meta.url).href));
+  return { name: download.suggestedFilename(), files: Object.fromEntries(Object.entries(unzipSync(zip)).map(([path, bytes]) => [path, strFromU8(bytes)])) };
 }
 
-const cases = { avatar, avatarImport, mount, mountImport, draw, touch, cancel, again, folder, library, recovery, migration, shared, tabs, online, previews: () => previews(), hidden: () => previews(true) };
+const BLOCK = '{ "size": [12, 6, 12], "main": "main.js" }';
+
+async function saved() {
+  const ann = await open(await person(), '32,43');
+  await panel(ann);
+  check(await ann.isHidden('#own-saved'), 'a browser that never hosted is shown saved blocks');
+  const [garden, attic] = [{ id: 'garden', name: 'Roof garden', box: [26, 26, 12, 12, 6], label: 'garden-files' }, { id: 'attic', name: 'Attic' }];
+  await leave(ann, [
+    ['library', { selected: 'garden', blocks: [garden, attic] }],
+    ['garden', { ...garden, up: true, files: [['block.json', BLOCK], ['main.js', '// roses']] }],
+    ['attic', { ...attic, up: false, files: [['block.json', BLOCK], ['main.js', '// dust']] }],
+  ], 'garden');
+  await ann.reload();
+  await ready(ann);
+  await panel(ann);
+  await until(ann, 'the saved blocks are listed', () => document.querySelectorAll('.own-row').length === 2);
+  await ann.waitForTimeout(2000);
+  check(await ann.evaluate(() => mv.entities.blocks.size) === 0 && (await status(ann)).state === 'none', 'the page put a saved block up');
+  const row = (name) => ann.locator('.own-row', { hasText: name });
+  check((await row('Roof garden').textContent()).includes('Stood at X 32 · Z 32') && (await row('Attic').textContent()).includes('Never placed'), 'the rows do not say where they stood');
+  await row('Attic').scrollIntoViewIfNeeded();
+  await shot(ann, 'saved');
+
+  const zip = await unzipped(ann, row('Roof garden'));
+  check(zip.name === 'Roof garden.zip' && zip.files['block.json'] === BLOCK && zip.files['main.js'] === '// roses', `the zip is ${JSON.stringify(zip)}`);
+  check(JSON.stringify(JSON.parse(zip.files['saved-data.json'])) === '{"notes":["hi"],"visits":12}', `what its program kept came as ${zip.files['saved-data.json']}`);
+  check(Object.keys((await unzipped(ann, row('Attic'))).files).join() === 'block.json,main.js', 'the zip of a block that kept nothing has more than its files');
+  const { message } = await handed(ann, row('Roof garden').locator('[name=online]'));
+  check(message.includes('"Roof garden.zip"') && message.includes('"garden-files"') && message.includes('--corner 26,26'), `the agent is told ${message}`);
+  check((await handed(ann, row('Attic').locator('[name=online]'))).message.includes('ask me where it should stand'), 'the agent is told a place for a block that had none');
+
+  // Forgetting is asked twice, and takes that block alone.
+  await row('Roof garden').locator('[name=forget]').click();
+  await row('Roof garden').locator('[name=keep]').click();
+  check(await row('Roof garden').locator('.own-sure').isHidden(), 'the question stays');
+  await row('Roof garden').locator('[name=forget]').click();
+  await row('Roof garden').locator('[name=sure]').click();
+  await until(ann, 'it is gone', () => document.querySelectorAll('.own-row').length === 1);
+  await ann.reload();
+  await ready(ann);
+  await until(ann, 'the other is still there', () => mv.engine.ownBlock.saved.length === 1 && mv.engine.ownBlock.saved[0].name === 'Attic');
+  const left = await ann.evaluate(async () => {
+    const all = (name, table) => new Promise((resolve) => {
+      const request = indexedDB.open(name);
+      request.onsuccess = () => { request.result.transaction(table).objectStore(table).getAllKeys().onsuccess = ({ target }) => (request.result.close(), resolve(target.result)); };
+    });
+    return { blocks: await all('mv.own-block', 'block'), kept: await all('mv.block-store', 'kept') };
+  });
+  check(JSON.stringify(left) === '{"blocks":["attic","library"],"kept":[["another","visits"]]}', `the browser still has ${JSON.stringify(left)}`);
+}
+
+async function first() {
+  const ann = await open(await person({ phone: true }), '32,43');
+  await leave(ann, [['own', { up: true, box: [26, 26, 12, 12, 6], label: 'Original', files: [['block.json', BLOCK], ['main.js', '// one']] }]], 'own');
+  await ann.reload();
+  await ready(ann);
+  await panel(ann);
+  await until(ann, 'the block is listed', () => document.querySelectorAll('.own-row').length === 1);
+  await shot(ann, 'phone-saved');
+  check(await ann.evaluate(() => document.getElementById('own').scrollWidth <= document.getElementById('own').clientWidth), 'the list is too wide for a phone');
+  const { name, files } = await unzipped(ann, ann.locator('.own-row'));
+  check(name === 'Original.zip' && files['main.js'] === '// one' && JSON.parse(files['saved-data.json']).visits === 12, `the zip is ${name}: ${JSON.stringify(files)}`);
+  await ann.locator('[name=forget]').click();
+  await ann.locator('[name=sure]').click();
+  await until(ann, 'it is gone', () => document.getElementById('own-saved').hidden);
+  await ann.reload();
+  await ready(ann);
+  await ann.waitForTimeout(500);
+  check(await ann.evaluate(() => mv.engine.ownBlock.saved.length) === 0, 'the forgotten block came back');
+}
+
+const cases = { avatar, avatarImport, mount, mountImport, draw, touch, cancel, online, saved, first };
 const asked = process.argv.slice(2);
 for (const name of asked) check(cases[name], `no case is called ${name}`);
 check(existsSync(nodeBin), `node not found at ${nodeBin}; run: cargo build -p mv-node`);

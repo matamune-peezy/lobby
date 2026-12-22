@@ -1,100 +1,90 @@
-// What this browser keeps of the person's own block, so that it is there again when the page is: its files, the
-// folder they come from, and where it stands. Only the selected block can be up. The list is small even when the files are large.
+// What a browser still holds of the blocks its page once hosted: their files, where they stood, and what their programs
+// kept. A page hosts no block any more, so nothing is added here. It is read so that whoever has a block in it can take
+// it to a host of their own, and an entry goes only when they say so (../../systems/ClientOwnBlock).
 
+import { sha256 } from '@noble/hashes/sha2.js';
 import { asked, done, openDatabase } from './database';
 import type { Box } from '../block/BlockPlace';
 
-const NAME = 'mv.own-block';
+/** The database of the blocks: a record for each by its id, and the list of them all. */
+const BLOCKS = 'mv.own-block';
 const TABLE = 'block';
 const INDEX = 'library';
+/** The database of what the programs kept, each value under its block's name and its key. */
+const KEPT = 'mv.block-store';
+const KEPT_TABLE = 'kept';
 
 export interface BlockEntry {
   id: string;
   name: string;
+  /** Where it stood last. Left out for one that never did. */
   box?: Box;
+  /** What the folder it was served from is called. */
   label?: string;
-  invalid?: boolean;
 }
 
-export interface BlockLibrary {
+interface BlockLibrary {
   selected?: string;
   blocks: BlockEntry[];
 }
 
-export function entryOf({ id, name, box, label, invalid }: KeptBlock): BlockEntry {
-  return { id, name, box, label, invalid };
-}
-
-/** What is kept. */
-export interface KeptBlock extends BlockEntry {
+interface KeptBlock extends BlockEntry {
   /** The files last served, block.json among them. */
   files: [path: string, bytes: Uint8Array][];
-  /** The folder they come from, if the person opened one. A browser lets a page keep the handle, and asks the person again before it may read. */
-  folder?: FileSystemDirectoryHandle;
-  /** Whether the person wants it up: a page that starts puts it up then. */
-  up: boolean;
 }
 
-let database: Promise<IDBDatabase> | undefined;
-const opened = (): Promise<IDBDatabase> => (database ??= openDatabase(NAME, (made) => void made.createObjectStore(TABLE)));
+const opened = (): Promise<IDBDatabase> => openDatabase(BLOCKS, (made) => void made.createObjectStore(TABLE));
+const openedKept = (): Promise<IDBDatabase> => openDatabase(KEPT, (made) => void made.createObjectStore(KEPT_TABLE));
 
-// The original single record keeps its key and the program store it had before there was a list.
-async function library(table: IDBObjectStore): Promise<BlockLibrary> {
-  const index = await asked(table.get(INDEX)) as BlockLibrary | undefined;
-  if (index) return index;
-  const old = await asked(table.get('own')) as KeptBlock | undefined;
-  if (!old || !Array.isArray(old.files)) return { blocks: [] };
-  const kept = { ...old, id: 'own', name: old.label || 'My block' };
-  const made = { selected: kept.id, blocks: [entryOf(kept)] };
-  table.put(kept, kept.id);
-  table.put(made, INDEX);
-  return made;
+/** The blocks this browser holds. Before there was a list there was one block, under a key of its own. */
+export async function savedBlocks(): Promise<BlockEntry[]> {
+  const table = (await opened()).transaction(TABLE).objectStore(TABLE);
+  const [index, first] = await Promise.all([asked(table.get(INDEX)), asked(table.get('own'))]) as [BlockLibrary | undefined, KeptBlock | undefined];
+  if (index) return index.blocks;
+  return first && Array.isArray(first.files) ? [{ id: 'own', name: first.label || 'My block', box: first.box, label: first.label }] : [];
 }
 
-export async function readLibrary(): Promise<{ index: BlockLibrary; kept?: KeptBlock }> {
-  const transaction = (await opened()).transaction(TABLE, 'readwrite');
-  const table = transaction.objectStore(TABLE);
-  const index = await library(table);
-  const kept = index.selected ? await asked(table.get(index.selected)) as KeptBlock : undefined;
-  await done(transaction);
-  return { index, kept };
-}
-
-export async function readBlock(id: string): Promise<KeptBlock> {
+/** The files of a block that is saved here. */
+export async function savedFiles(id: string): Promise<[path: string, bytes: Uint8Array][]> {
   const table = (await opened()).transaction(TABLE).objectStore(TABLE);
   const block = await asked(table.get(id)) as KeptBlock | undefined;
-  if (block?.id !== id) throw new Error('This block is no longer saved here.');
-  return block;
+  if (!block) throw new Error('This block is no longer saved here.');
+  return block.files;
 }
 
-/** Selection and files change together. A late save from a tab that lost its turn cannot recreate a forgotten block. */
-export async function changeLibrary(previous: string | undefined, block?: KeptBlock): Promise<BlockLibrary> {
-  const transaction = (await opened()).transaction(TABLE, 'readwrite');
-  const table = transaction.objectStore(TABLE);
-  const index = await library(table);
-  if (index.selected !== previous) throw new Error('Your blocks changed in another tab. Open My blocks again.');
-  if (block) {
-    const at = index.blocks.findIndex(({ id }) => id === block.id);
-    if (at === -1) index.blocks.push(entryOf(block));
-    else index.blocks[at] = entryOf(block);
-    index.selected = block.id;
-    table.put(block, block.id);
-  } else if (previous) {
-    table.delete(previous);
-    index.blocks = index.blocks.filter(({ id }) => id !== previous);
-    delete index.selected;
+/** The keys of what a block's program kept. The person's part of the name is made from their root seed, and tells nothing of it. */
+function keysOf(rootSeed: Uint8Array, id: string): IDBKeyRange {
+  const label = new TextEncoder().encode('mv block store\0');
+  const both = new Uint8Array(label.length + rootSeed.length);
+  both.set(label);
+  both.set(rootSeed, label.length);
+  const owner = Array.from(sha256(both).subarray(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const name = id === 'own' ? owner : `${owner}/${id}`;
+  // An array sorts after every string, so this is every key of this name.
+  return IDBKeyRange.bound([name, ''], [name, []]);
+}
+
+/** What a block's program kept, as one JSON text of its keys and values, or undefined if it kept nothing. */
+export async function savedData(rootSeed: Uint8Array, id: string): Promise<string | undefined> {
+  const table = (await openedKept()).transaction(KEPT_TABLE).objectStore(KEPT_TABLE);
+  const range = keysOf(rootSeed, id);
+  const [keys, values] = await Promise.all([asked(table.getAllKeys(range)), asked(table.getAll(range))]) as [[string, string][], string[]];
+  if (keys.length === 0) return undefined;
+  return `{\n${keys.map(([, key], at) => `  ${JSON.stringify(key)}: ${values[at]}`).join(',\n')}\n}\n`;
+}
+
+/** Takes a block out of this browser, with what its program kept. */
+export async function forgetSaved(rootSeed: Uint8Array, id: string): Promise<void> {
+  const blocks = (await opened()).transaction(TABLE, 'readwrite');
+  const table = blocks.objectStore(TABLE);
+  const index = await asked(table.get(INDEX)) as BlockLibrary | undefined;
+  table.delete(id);
+  if (index) {
+    if (index.selected === id) delete index.selected;
+    table.put({ ...index, blocks: index.blocks.filter((block) => block.id !== id) }, INDEX);
   }
-  table.put(index, INDEX);
-  await done(transaction);
-  return index;
-}
-
-/** The seed of the key this browser hosts with, as a device of the person's of its own: made once and kept. */
-export function hostSeed(): Uint8Array {
-  const name = 'mv.host-device-seed';
-  const kept = localStorage.getItem(name);
-  if (kept && /^[0-9a-f]{64}$/.test(kept)) return Uint8Array.from(kept.match(/../g)!, (byte) => parseInt(byte, 16));
-  const seed = crypto.getRandomValues(new Uint8Array(32));
-  localStorage.setItem(name, Array.from(seed, (byte) => byte.toString(16).padStart(2, '0')).join(''));
-  return seed;
+  await done(blocks);
+  const kept = (await openedKept()).transaction(KEPT_TABLE, 'readwrite');
+  kept.objectStore(KEPT_TABLE).delete(keysOf(rootSeed, id));
+  await done(kept);
 }

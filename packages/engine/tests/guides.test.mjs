@@ -1,6 +1,6 @@
 // The guides whatever hosts a block's folder keeps there for whoever builds in it (`GUIDE_FILES` and `guideFiles` of
-// ../extras/host/HostFolder.ts): what they are made of, that no block may name them, that a host takes no change of
-// them for a change of its block, and how a page writes them into a folder it opened (../extras/tab/TabFolder.ts).
+// ../extras/host/HostFolder.ts): what they are made of, that no block may name them, and that a host takes no change of
+// them for a change of its block.
 // Also what a block of a newer contract is told. Run it with `node --test 'packages/engine/tests/*.test.mjs'`.
 
 import './resolve-ts.mjs';
@@ -11,7 +11,6 @@ import { test } from 'node:test';
 import { FakeFolder, FakeNetwork, nameOf } from './fakes.mjs';
 
 const { API_BEFORE_RELEASE_1, BLOCK_FILE, GUIDE_FILES, PROGRAM_API, apiNote, createBlockFormat, guideFiles, readBlockFile } = await import('../extras/host/HostFolder.ts');
-const { OpenedFolder } = await import('../extras/tab/TabFolder.ts');
 const { World } = await import('../World.ts');
 const { HostBlock } = await import('../systems/HostBlock.ts');
 const client = await import('../wasm/mv_client_web.js');
@@ -120,47 +119,4 @@ test('a host takes the guides written into its folder for no change of its block
   assert.match(failed.at(-1).join('\n'), /"files" names "AGENTS\.md"/);
   assert.equal(network.calls('setScene').length, 1);
   world.destroy();
-});
-
-/** A folder as a browser hands it over, made of this map of names and texts. Whatever is written goes into the map. */
-function handle(files) {
-  return {
-    name: 'garden',
-    async getDirectoryHandle() {
-      throw new DOMException('no folders here', 'NotFoundError');
-    },
-    async getFileHandle(part, { create = false } = {}) {
-      if (!files.has(part) && !create) throw new DOMException('not there', 'NotFoundError');
-      if (!files.has(part)) files.set(part, '');
-      return {
-        getFile: async () => new File([files.get(part)], part, { lastModified: 7 }),
-        createWritable: async () => ({ write: async (data) => void files.set(part, typeof data === 'string' ? data : text(data)), close: async () => {} }),
-      };
-    },
-  };
-}
-
-test('a page puts its guides into a folder it opens in place of what is there, and writes nothing else', async () => {
-  const guides = guideFiles(GUIDE, CONTRACT, client.release());
-  const starter = new Map([[BLOCK_FILE, bytes('{ "size": [12, 6, 12] }')], ['main.js', bytes('// the starter')]]);
-
-  // An empty folder is given the starter and the guides.
-  const empty = new Map();
-  assert.equal(await new OpenedFolder(handle(empty)).furnish(starter, guides), false);
-  assert.deepEqual([...empty.keys()].sort(), ['AGENTS.md', 'CLAUDE.md', 'block.json', 'main.js', 'program.d.ts']);
-
-  // A folder with a block and old guides keeps its block and the notes in it, and is given the page's guides.
-  const block = new Map([[BLOCK_FILE, '{ "size": [8, 4, 8], "main": "house.js" }'], ['house.js', '// mine'], ['AGENTS.md', 'an older guide'], ['NOTES.md', 'my notes']]);
-  const folder = new OpenedFolder(handle(block));
-  assert.equal(await folder.furnish(starter, guides), true);
-  assert.deepEqual([...block.keys()], [BLOCK_FILE, 'house.js', 'AGENTS.md', 'NOTES.md', 'CLAUDE.md', 'program.d.ts']);
-  for (const [path, guide] of guides) assert.equal(block.get(path), text(guide), path);
-  assert.deepEqual([block.get(BLOCK_FILE), block.get('house.js'), block.get('NOTES.md')], ['{ "size": [8, 4, 8], "main": "house.js" }', '// mine', 'my notes']);
-
-  // Opened again, only what is not the page's is written: here the contract, cut short, and nothing when all is.
-  block.set('program.d.ts', block.get('program.d.ts').slice(0, 100));
-  assert.deepEqual(await folder.guide(guides), ['program.d.ts']);
-  assert.deepEqual(await folder.guide(guides), []);
-  block.set('CLAUDE.md', `${block.get('CLAUDE.md')}and more`);
-  assert.deepEqual(await folder.guide(guides), ['CLAUDE.md']);
 });

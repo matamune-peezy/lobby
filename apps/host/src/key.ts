@@ -10,7 +10,7 @@
 // signs with from day to day. A host that keeps its device seed is the same peer after a restart, and
 // takes over the session it had instead of being refused while the node still holds the old one.
 //
-// The kind a page makes (Keep it online, on the tablet's Block page) holds no root seed:
+// The kind a page makes (on the tablet's Block page) holds no root seed:
 //
 //     device <64 hex digits>
 //     certificate <base64>

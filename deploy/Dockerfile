@@ -10,9 +10,7 @@ COPY package.json* pnpm-lock.yaml pnpm-workspace.yaml world.json ./
 COPY packages/engine packages/engine
 COPY packages/prebuilt packages/prebuilt
 COPY apps/web apps/web
-# What a block that is drawn in the page begins with (apps/web/src/blockKit.ts).
-COPY dev/blocks/starter dev/blocks/starter
-# The guide to building a block, which goes into a block made in the page as its AGENTS.md (the same file).
+# What the page serves to agents (/agent/).
 COPY docs/build.md docs/build.md
 COPY skills/lobby/SKILL.md skills/lobby/SKILL.md
 COPY apps/host/package.json apps/host/package.json

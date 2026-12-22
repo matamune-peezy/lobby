@@ -5,7 +5,7 @@ description: Build, host, transfer, update or troubleshoot a Lobby block with mv
 
 # Build and host a Lobby block
 
-A block is a place in a shared 3D world. Do the setup and edits for the owner. Give them the link to visit their block and tell them what has to stay running.
+A block is a place in a shared 3D world. Every block is served by `mv-host`, on a computer or server of its owner. The page at https://lobby.ws hosts none. Do the setup and edits for the owner. Give them the link to visit their block and tell them what has to stay running.
 
 Before planning a block or feature, scan the whole **Block API index** in the block folder's `AGENTS.md` or the [building guide](https://lobby.ws/agent/AGENTS.md#block-api-index). Look up the relevant tags in the matching `program.d.ts`.
 
@@ -18,7 +18,7 @@ Before planning a block or feature, scan the whole **Block API index** in the bl
 
 ## Before claiming a new block
 
-Ask about location and size together, skipping anything the owner already specified. Wait for their answers before starting `mv-host run`. If they want you to choose, use their brief and tell them what you picked.
+Ask about location and size together, skipping anything the owner already specified. A message from the Block page of their tablet has both. Wait for their answers before starting `mv-host run`. If they want you to choose, use their brief and tell them what you picked.
 
 > Where should I put it? I can find a free spot near the world start, look near coordinates you give me, or use an exact corner. How big should it be? The starter is 12 × 12 m on the ground and 6 m high. You can give me your own dimensions or ask me to suggest a size.
 
@@ -36,7 +36,9 @@ pnpm install --frozen-lockfile --prod --filter 'mv-host...'
 
 After installation, follow **Host it with mv-host** in `docs/build.md` from the checkout. Keep the owner's files under the ignored `blocks/` directory. For a new block, ask what to build if needed and follow **Take the ground** to copy the starter and place it. For an existing block, use its files.
 
-**Transferring an existing block** — If the owner provided a **Keep it online** message, install the supplied key before the first start and preserve the original `--corner x,z` on every start. Keep the key out of the block, chat, logs and Git. Never overwrite an unrelated key. If the previous host is still running, wait for the new host to report the identity conflict before asking the owner to stop the previous host. Verify the same place is live and report the key's renewal date.
+**With a message from the Block page** — The owner's message comes with a key file, `lobby-host.key`, which makes the host the same person as in their browser. Install the supplied key before the first start and use the `--corner x,z` of the message on every start. Keep the key out of the block, chat, logs and Git. Never overwrite an unrelated key. Verify the place is live and report the key's renewal date.
+
+**Transferring an existing block** — For a block that a browser used to host, take the files from the zip the owner downloads on the Block page and keep their size and place. If the zip has a `saved-data.json`, follow **Data from a browser** in `docs/build.md`. When moving from another host, stop that one first and copy its folder, key and store. One key has one block.
 
 Validate the folder and start the host. For desktop hosting leave it running in a persistent terminal and explain how to stop and restart it. Set up login startup only if requested. On a Linux server follow the user service instructions. Check `mv-host status` and test entry from another network when available. On a rented server its `https` line should show an address: visitors then get in from networks that block UDP too, and load the block many times faster from far away. If it does not, do what the line says. If you could only verify the claim, say so. A visible exterior alone does not prove the inside loads.
 

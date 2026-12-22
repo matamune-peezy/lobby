@@ -57,8 +57,7 @@ export function pagePolicy(world) {
     "style-src 'unsafe-inline'", // the page's styles stand in index.html
     "base-uri 'none'", // nothing may move the page's addresses to another site
     "form-action 'none'", // there is no form
-    // The frames that are loaded: the sandbox's (FRAME_PATH), the one that fetches files (FILES_FRAME_PATH), and the
-    // check page, which takes pictures of a person's own block (TabPreview.ts).
+    // The frames that are loaded: the sandbox's (FRAME_PATH) and the one that fetches files (FILES_FRAME_PATH).
     "frame-src 'self'",
     "frame-ancestors 'self'", // no other site may show the page in a frame
     // No text becomes HTML or script: innerHTML, srcdoc, document.write and their kin throw, and the one policy that

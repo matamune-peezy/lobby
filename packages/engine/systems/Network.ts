@@ -1946,8 +1946,9 @@ declare module '../World' {
     identity?: GivenIdentity;
     /**
      * Which settings the state machine is made with. `host` is a block's host: it visits no block, keeps
-     * content by a host's budgets and holds a certificate for thirty days. `standalone` does the same
-     * with direct-only links. `page`, or nothing, is a
+     * content by a host's budgets and holds a certificate for thirty days. Its links may go through a
+     * node, as those of a page that hosted a block did: nothing here hosts so any more but tests.
+     * `standalone` is what `mv-host` is, a host with direct links alone. `page`, or nothing, is a
      * visitor's page: it visits the blocks its figure is near and holds a certificate for a day.
      */
     client?: 'page' | 'host' | 'standalone';

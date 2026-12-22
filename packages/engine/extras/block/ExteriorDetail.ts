@@ -1,4 +1,4 @@
-// The zlib stream is shared by a host in a tab and mv-host. Group matching
+// The outside of a block as its host sends it, compressed with zlib. Group matching
 // bytes across shapes, so runs of identical finishes and dimensions stay cheap.
 const LIMIT = 2048;
 const MAX_SHAPES = 512;

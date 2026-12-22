@@ -34,8 +34,6 @@ export interface PlacingStatus {
 export interface PlacingAsked {
   /** The floor and the height the box begins with, if not that of a small house. */
   size?: readonly [width: number, depth: number, height: number];
-  /** The host whose block is not in the way, because it is the one being moved. */
-  moves?: string;
   /** The person took this box, with this side as the front. */
   done(box: Box, side: Side): void;
 }
@@ -187,10 +185,9 @@ export class ClientPlacing extends System<PlacingEvents> {
     return sideTowards(this.#box, [x, z]);
   }
 
-  /** The ground that is not to be had: every block nearby but the one that is being moved. */
+  /** The ground that is not to be had: every block nearby. */
   #taken(): number[][] {
-    const blocks = [...this.world.entities.blocks.values()].filter(({ host }) => host !== this.#asked?.moves);
-    return blocks.map(({ min, size }) => [min.x, min.z, size.x, size.z]);
+    return [...this.world.entities.blocks.values()].map(({ min, size }) => [min.x, min.z, size.x, size.z]);
   }
 
   /** Has the box go by where the person looks, unless it stands. */
