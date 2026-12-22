@@ -21,14 +21,24 @@ export class Locomotion {
   floating = 0;
   /** How much of it is in the air. */
   airborne = 0;
+  /** A short launch from the floor, as opposed to sustained flight. */
+  jump = 0;
+  private grounded = false;
+  private sinceLaunch = Infinity;
 
   /**
    * Takes the weights on by `delta` seconds, or all the way if that is Infinity. `street` is whether people
    * glide here, and `above` how far the feet are from the ground, in metres.
    */
-  advance(delta: number, street: boolean, above: number): void {
+  advance(delta: number, street: boolean, above: number, rise = 0): void {
     const air = above > STEP;
+    // Peers send poses, not jump events. Look for a takeoff and let it
+    // dissolve into a glide if the person continues flying.
+    this.sinceLaunch += delta;
+    if (this.grounded && air && !street && rise > 3 && Number.isFinite(delta)) this.sinceLaunch = 0;
+    this.grounded = !street && !air;
     this.floating = ease(this.floating, street || air, delta);
     this.airborne = ease(this.airborne, air, delta);
+    this.jump = ease(this.jump, !street && this.sinceLaunch < 0.9 && this.airborne > 0, delta);
   }
 }

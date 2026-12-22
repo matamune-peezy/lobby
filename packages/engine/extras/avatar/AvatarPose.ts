@@ -48,7 +48,11 @@ export class Pose {
    * then x. (So for an arm, z lowers it and x then swings it forward or back.)
    */
   set(joint: JointName, x: number, y = 0, z = 0): this {
-    a.setFromEuler(euler.set(x, y, z, 'XYZ')).toArray(this.rotations, JOINT[joint] * 4);
+    return this.setRotation(joint, a.setFromEuler(euler.set(x, y, z, 'XYZ')));
+  }
+
+  setRotation(joint: JointName, rotation: THREE.Quaternion): this {
+    rotation.toArray(this.rotations, JOINT[joint] * 4);
     this.touched |= 1 << JOINT[joint];
     return this;
   }

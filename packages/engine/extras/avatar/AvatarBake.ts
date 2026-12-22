@@ -1,7 +1,7 @@
 // Each body occupies a range of rows in one shared table of joint transforms.
 // All rows are in body space, independent of the person's place and yaw.
 import * as THREE from 'three/webgpu';
-import { animations } from './AvatarAnimations';
+import { groundPose, runWeight } from './AvatarGait';
 import { FloatMotion } from './AvatarFloat';
 import { Pose } from './AvatarPose';
 import { quadrupedPose, GAITS } from './AvatarMotion';
@@ -9,8 +9,14 @@ import { createRig, EYE_HEIGHT, JOINT, JOINTS, measure, type Body } from './Avat
 
 const FRAMES = 48;
 export const CYCLE = Math.PI * 2 / 1.65;
-const clips = ['idle', 'walk', 'run', 'glide', 'fly', 'hover', 'soar'] as const;
-const speeds = [0, 1.6, 5, 0, 6, 0, 6];
+// Keep the four directions in one shared texture. Each has the same three
+// speeds at the same phases, so the crowd shader still reads only two rows.
+const speeds = [1.6, 3, 6];
+const directions = [[1, 0], [-1, 0], [0, -1], [0, 1]];
+const ground = directions.flatMap(([f, s]) => speeds.map(speed => ({ speed, forward: f * speed, strafe: s * speed })));
+const airStart = 1 + ground.length;
+const clips = [{ speed: 0, forward: 0, strafe: 0 }, ...ground,
+  ...[0, 6, 0, 6].map(speed => ({ speed, forward: speed, strafe: 0 }))];
 const forward = new THREE.Vector3(0, 0, -1), right = new THREE.Vector3(1, 0, 0);
 
 export function bakePoses(): THREE.DataTexture {
@@ -22,15 +28,14 @@ export function bakePoses(): THREE.DataTexture {
   const rotation = new THREE.Quaternion(), identity = new THREE.Quaternion();
   const head = new THREE.Vector3();
   for (const [index, clip] of clips.entries()) {
-    const speed = speeds[index];
-    const velocity = new THREE.Vector3(0, 0, -speed);
+    const velocity = new THREE.Vector3(0, 0, -clip.speed);
     const float = new FloatMotion(rig.measure);
-    const high = clip === 'hover' || clip === 'soar';
-    const motion = { time: 0, phase: 0, speed, forward: speed, strafe: 0, seed: 0 };
+    const high = index >= airStart + 2;
+    const motion = { ...clip, time: 0, phase: 0, seed: 0 };
     function sample(out: Pose, time: number, delta: number) {
       out.reset();
       motion.time = time;
-      if (clip === 'walk' || clip === 'run' || clip === 'idle') animations[clip](out, motion);
+      if (index < airStart) groundPose(out, motion, runWeight(clip.speed));
       else float.pose(out, motion, velocity, forward, right, high ? 3 : EYE_HEIGHT, delta, high ? 1 : 0);
     }
     // Settle the hanging limbs, then crossfade the non-periodic sways into a loop.
@@ -42,7 +47,7 @@ export function bakePoses(): THREE.DataTexture {
       pose.blend(wrap, motion.phase).apply(rig);
       // As in a live float, anchor the head above the feet and take the bank
       // out of its rotation. Grounded strides already have their own bob.
-      if (index >= 3) {
+      if (index >= airStart) {
         const { chest, neck, head: skull, hips } = rig.bones;
         chest.getWorldQuaternion(rotation).invert();
         neck.quaternion.slerpQuaternions(identity, rotation, 0.4);
@@ -74,7 +79,8 @@ export function bakePoses(): THREE.DataTexture {
 
 /** Two rows and a weight. Gaits share the same stride. Drifting limbs follow a
  * separate clock so two people moving together can be at different poses. */
-export function sampleRows(out: THREE.Vector3, time: number, stride: number, speed: number, floating: boolean, high: boolean, body: Body = 'humanoid') {
+export function sampleRows(out: THREE.Vector3, time: number, stride: number, speed: number, floating: boolean,
+  high: boolean, body: Body = 'humanoid', forward = speed, strafe = 0) {
   const cycle = time / CYCLE;
   const sway = Math.floor((cycle - Math.floor(cycle)) * FRAMES);
   const step = Math.floor((stride - Math.floor(stride)) * FRAMES);
@@ -85,9 +91,13 @@ export function sampleRows(out: THREE.Vector3, time: number, stride: number, spe
     return out.set(start + sway, start + FRAMES + step, THREE.MathUtils.smoothstep(speed, 0.1, 1));
   }
   if (floating) {
-    const a = (high ? 5 : 3) * FRAMES + sway;
+    const a = (airStart + (high ? 2 : 0)) * FRAMES + sway;
     return out.set(a, a + FRAMES, Math.min(1, speed / 6));
   }
-  if (speed < 0.9) return out.set(sway, FRAMES + step, THREE.MathUtils.smoothstep(speed, 0.15, 0.9));
-  return out.set(FRAMES + step, 2 * FRAMES + step, THREE.MathUtils.smoothstep(speed, 2.6, 4.6));
+  const direction = Math.abs(strafe) > Math.abs(forward) ? (strafe < 0 ? 2 : 3) : (forward < 0 ? 1 : 0);
+  const walk = (1 + direction * speeds.length) * FRAMES + step;
+  const jog = walk + FRAMES;
+  if (speed < 0.82) return out.set(sway, walk, THREE.MathUtils.smoothstep(speed, 0.04, 0.82));
+  if (speed < speeds[1]) return out.set(walk, jog, THREE.MathUtils.smoothstep(speed, 1.8, speeds[1]));
+  return out.set(jog, jog + FRAMES, THREE.MathUtils.smoothstep(speed, speeds[1], speeds[2]));
 }

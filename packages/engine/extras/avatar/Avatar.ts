@@ -6,7 +6,8 @@
 
 import * as THREE from 'three';
 import { identityTint } from '../world/tint';
-import { animations, type Animation, type Motion } from './AvatarAnimations';
+import type { Animation, Motion } from './AvatarAnimations';
+import { Footwork, cadence, groundPose, jumpPose } from './AvatarGait';
 import { quadrupedPose } from './AvatarMotion';
 import { CYCLE, sampleRows } from './AvatarBake';
 import { retainDesign, releaseDesign, type Design } from './AvatarDesign';
@@ -17,7 +18,7 @@ import { reach, setWorldQuaternion } from './AvatarIK';
 import { Locomotion } from './AvatarLocomotion';
 import { AURA_HEAD, materials } from './AvatarMaterial';
 import { Pose } from './AvatarPose';
-import { EYE_HEIGHT, JOINT, SIDES, createRig, measure, foot, hand, lowerArm, lowerLeg, upperArm, upperLeg, type Rig, type Side } from './AvatarSkeleton';
+import { EYE_HEIGHT, JOINT, SIDES, createRig, measure, hand, lowerArm, upperArm, type Rig, type Side } from './AvatarSkeleton';
 
 /** Where a tracked thing is, in the world. */
 export interface Tracked {
@@ -45,7 +46,6 @@ export const crowdDraws = useGhost && new URLSearchParams(location.search).get('
 /** How far above the ground a person's shadow is gone, in metres. */
 const SHADOW_HEIGHT = 8;
 const SKIN_BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 2.5);
-const DOWN = new THREE.Vector3(0, -1, 0);
 const ARM = { 1: new THREE.Vector3(1, 0, 0), [-1]: new THREE.Vector3(-1, 0, 0) } as Record<Side, THREE.Vector3>;
 /** Turns a hand from the T-pose, where its fingers point sideways, to pointing where a tracked hand points (−Z). */
 const GRIP = {
@@ -57,7 +57,7 @@ const UNIT = new THREE.Vector3(1, 1, 1);
 
 const whole = new Pose();
 const moving = new Pose();
-const faster = new Pose();
+const jumping = new Pose();
 const euler = new THREE.Euler();
 const step = new THREE.Vector3();
 const headStep = new THREE.Vector3();
@@ -66,8 +66,6 @@ const rightwards = new THREE.Vector3();
 const pole = new THREE.Vector3();
 const quaternion = new THREE.Quaternion();
 const relative = new THREE.Quaternion();
-const ankles = [new THREE.Vector3(), new THREE.Vector3()];
-const soles = [new THREE.Quaternion(), new THREE.Quaternion()];
 
 const smoothstep = (x: number, from: number, to: number) => THREE.MathUtils.smoothstep(x, from, to);
 
@@ -116,12 +114,15 @@ export class Avatar {
    */
   aside = false;
   private float?: FloatMotion;
+  private steps?: Footwork;
+  private lead: Side = 1;
   private readonly locomotion = new Locomotion();
   private readonly last = new THREE.Vector3();
   private readonly lastHead = new THREE.Vector3();
   private readonly velocity = new THREE.Vector3();
   private yaw = 0;
   private time = 0;
+  private readonly firstStep: number;
   private phase = 0;
   private started = false;
   private layer: { animation: Animation; since: number; weight: number; until: number } | null = null;
@@ -132,6 +133,9 @@ export class Avatar {
     this.remote = remote;
     this.object = new THREE.Group();
     this.seed = seed;
+    // Start near mid-stance, with either foot leading, so people who leave
+    // together don't march in lockstep. Keep cadence tied to ground speed.
+    this.firstStep = Math.round(seed) % 2 ? 0.25 : 0.75;
     this.object.visible = false;
     const update = this.object.updateMatrixWorld.bind(this.object);
     this.object.updateMatrixWorld = (force?: boolean) => {
@@ -228,6 +232,7 @@ export class Avatar {
     this.rig.skeleton.dispose();
     this.rig = undefined;
     this.float = undefined;
+    this.steps = undefined;
   }
 
   /** Whether it is drawn by its own meshes on the street even while the crowd draws ghosts there: one's own is. */
@@ -248,6 +253,7 @@ export class Avatar {
    * post-skin scaling need a detached rig. Distant drawings need none. */
   wear(design?: Design): void {
     if (this.drawing?.code === design?.code) return;
+    this.steps?.reset();
     const detached = design && (design.body !== 'humanoid' || !design.scale.equals(UNIT));
     if (this.remote || detached || this.rig?.root !== this.object) this.releaseRig();
     else this.undress();
@@ -360,7 +366,10 @@ export class Avatar {
     const { locomotion } = this;
     const headYaw = euler.setFromQuaternion(input.head.rotation, 'YXZ').y;
     const above = Math.max(0, input.position.y);
+    const body = this.drawing?.body ?? 'humanoid';
     if (!this.started) {
+      this.phase = body === 'humanoid' ? this.firstStep : 0;
+      this.steps?.reset();
       this.started = true;
       this.object.visible = true;
       this.yaw = headYaw;
@@ -372,7 +381,8 @@ export class Avatar {
 
     // The body turns to face where the head looks, a little behind it.
     const behind = Math.atan2(Math.sin(headYaw - this.yaw), Math.cos(headYaw - this.yaw));
-    this.yaw += behind * (1 - Math.exp(-10 * delta));
+    const turn = behind * (1 - Math.exp(-10 * delta));
+    this.yaw += turn;
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     forwards.set(-sin, 0, -cos);
@@ -387,29 +397,45 @@ export class Avatar {
     // Repositioning a visitor should not send the limbs through a sprint.
     if (step.lengthSq() > Math.max(2, 30 * delta) ** 2) {
       this.velocity.setScalar(0);
+      this.steps?.reset();
       this.ghost?.reset();
       this.float?.reset();
       locomotion.advance(Infinity, street, above);
     } else if (delta > 0) this.velocity.lerp(step.divideScalar(delta), 1 - Math.exp(-16 * delta));
+    const rise = (input.position.y - this.last.y) / Math.max(delta, 0.001);
     this.last.copy(input.position);
     this.lastHead.copy(input.head.position);
-    locomotion.advance(delta, street, above);
+    const wasJumping = locomotion.jump;
+    locomotion.advance(delta, street, above, rise);
+    if (!wasJumping && locomotion.jump) this.lead = Math.cos(this.phase * 2 * Math.PI) >= 0 ? 1 : -1;
     const { airborne } = locomotion;
     const floating = this.drawing?.legless ? 1 : locomotion.floating;
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
     const forward = this.velocity.dot(forwards);
     const strafe = this.velocity.dot(rightwards);
     const height = input.head.position.y - input.position.y;
-    const running = smoothstep(speed, 2.6, 4.6);
     this.object.position.copy(input.position);
     this.object.rotation.y = this.yaw;
-    const body = this.drawing?.body ?? 'humanoid';
-    if (body !== 'humanoid' || floating < 1) {
-      this.phase += ((forward < -0.35 * speed ? -1 : 1) * speed * delta) / THREE.MathUtils.lerp(1.5, 3.3, running);
+    // The skin is scaled after posing. Measure a step in the same unscaled
+    // space as the rig, but keep actual speeds for flight and gesture layers.
+    const scale = this.drawing?.scale ?? UNIT;
+    const scaled = body === 'humanoid' && floating < 1 && (scale.x !== 1 || scale.z !== 1);
+    const along = scaled ? forward / scale.z : forward;
+    const across = scaled ? strafe / scale.x : strafe;
+    const pace = scaled ? Math.hypot(along, across) : speed;
+    const turning = turn / Math.max(delta, 0.001);
+    if (body !== 'humanoid') {
+      this.phase += ((forward < -0.35 * speed ? -1 : 1) * speed * delta) / THREE.MathUtils.lerp(1.5, 3.3, smoothstep(speed, 2.6, 4.6));
+    } else if (floating < 1) {
+      if (pace < 0.01 && Math.abs(turning) < 0.01 && !this.steps?.weight && Math.abs(this.steps?.turn ?? 0) < 0.1) {
+        this.phase = this.firstStep;
+      } else this.phase += cadence(pace, along, across, turning) * delta;
     }
     if (this.baked) {
       this.lift = body === 'humanoid' ? height - EYE_HEIGHT : 0;
-      sampleRows(this.rows, this.time + this.seed, this.phase, speed, floating >= 0.5, airborne >= 0.5, body);
+      this.steps?.reset();
+      sampleRows(this.rows, this.time + this.seed, this.phase, floating >= 0.5 ? speed : pace,
+        floating >= 0.5, airborne >= 0.5, body, along, across);
       return;
     }
     if (!this.rig) {
@@ -431,7 +457,10 @@ export class Avatar {
       // Duck the head instead of solving human knees on four paws.
       const duck = smoothstep(EYE_HEIGHT - height, 0.05, 0.7);
       whole.add('neck', -0.45 * duck);
-    } else this.humanoidPose(motion, input, floating, airborne, above, height, running, delta);
+    } else {
+      const ground = scaled ? { ...motion, speed: pace, forward: along, strafe: across } : motion;
+      this.humanoidPose(motion, ground, input, floating, airborne, above, height, delta, turning);
+    }
     if (this.layer) {
       const layer = this.layer;
       const ending = this.time >= layer.until;
@@ -492,33 +521,27 @@ export class Avatar {
     this.ghost?.update(rig, this.time + this.seed % 100, delta, this.velocity);
   }
 
-  private humanoidPose(motion: Motion, input: Drive, floating: number, airborne: number, above: number,
-    height: number, running: number, delta: number): void {
-    const { speed } = motion;
+  private humanoidPose(motion: Motion, ground: Motion, input: Drive, floating: number, airborne: number, above: number,
+    height: number, delta: number, turning: number): void {
     const rig = this.rig!;
     const { measure } = rig;
     if (floating < 1) {
-      const walking = smoothstep(speed, 0.15, 0.9);
-      animations.idle(whole.reset(), motion);
-      if (walking > 0) {
-        animations.walk(moving.reset(), motion);
-        if (running > 0) {
-          animations.run(faster.reset(), motion);
-          moving.blend(faster, running);
-        }
-        whole.blend(moving, walking);
-      }
+      const steps = this.steps ??= new Footwork();
+      const landing = above < 0.03 ? airborne * smoothstep(-this.velocity.y, 1.4, 6) : 0;
+      steps.advance(ground, turning, delta, landing);
+      groundPose(whole.reset(), ground, steps.run, steps, input.position, this.yaw, this.drawing?.scale, height);
       // Lean over the planted feet if the tracked eye moves off-axis.
       step.subVectors(input.head.position, input.position);
       const lean = (offset: number) => THREE.MathUtils.clamp(offset / 0.6, -0.5, 0.5);
       whole.add('spine', -lean(step.dot(forwards)), 0, -lean(step.dot(rightwards)));
-      whole.apply(rig);
-      this.plantFeet(height, running);
-      whole.read(rig);
-    }
+    } else this.steps?.reset();
     if (floating > 0) {
       const hanging = floating < 1 ? moving : whole;
       this.float!.pose(hanging.reset(), motion, this.velocity, forwards, rightwards, height + above, delta, airborne);
+      if (this.locomotion.jump && !this.drawing?.legless) {
+        jumpPose(jumping.reset(), motion, this.lead, this.velocity.y, above);
+        hanging.blend(jumping, this.locomotion.jump);
+      }
       hanging.moveHips(0, height - measure.eye, 0);
       if (floating < 1) whole.blend(moving, floating);
     } else this.float!.reset();
@@ -529,6 +552,16 @@ export class Avatar {
     // The head looks where the person looks; the neck takes some of the turn.
     bones.chest.getWorldQuaternion(quaternion);
     relative.copy(quaternion).invert().multiply(input.head.rotation);
+    // On an untracked walk let a little of the impact reach the head after
+    // the shoulders absorb it. This only moves the drawing, never the view.
+    if (this.steps?.weight && !input.left && !input.right) {
+      const stride = this.phase * Math.PI * 2;
+      const weight = this.steps.weight * (1 - floating);
+      const nod = (0.013 + 0.014 * this.steps.run) * Math.sin(2 * stride - 1.38);
+      relative.multiply(quaternion.setFromEuler(euler.set(
+        (nod - 0.02 * this.steps.run) * weight, 0, -0.016 * weight * Math.sin(stride - 0.83),
+      )));
+    }
     bones.neck.quaternion.slerpQuaternions(IDENTITY, relative, 0.4);
     bones.head.quaternion.copy(bones.neck.quaternion).invert().multiply(relative);
 
@@ -542,41 +575,6 @@ export class Avatar {
       bones.hips.position.x += step.dot(rightwards);
       bones.hips.position.y += step.y;
       bones.hips.position.z -= step.dot(forwards);
-    }
-  }
-
-  private plantFeet(height: number, running: number) {
-    const { bones, measure } = this.rig!;
-    // Keep the lower foot on the floor through the stride. The y row of each
-    // foot matrix gives the height of either end of the sole without allocating
-    // vectors. A run still has a short airborne phase between contacts.
-    let clearance = Infinity;
-    for (const side of SIDES) {
-      const ankle = bones[foot(side)];
-      ankle.updateWorldMatrix(true, false);
-      const e = ankle.matrixWorld.elements;
-      const heel = e[9] * 0.058;
-      const toe = e[9] * -0.142;
-      clearance = Math.min(clearance, e[13] - e[5] * measure.joints[JOINT[foot(side)]].y + Math.min(heel, toe));
-    }
-    const gap = clearance - this.object.position.y;
-    const flight = running * THREE.MathUtils.clamp(gap, 0, 0.115);
-    bones.hips.position.y -= THREE.MathUtils.clamp(gap - flight, -0.07, 0.115);
-
-    // A head lower than standing height is a crouch: drop the hips, and fold the legs to keep
-    // each foot where the animation had it.
-    const drop = THREE.MathUtils.clamp(height - measure.eye, -0.85, 0.03);
-    if (Math.abs(drop) > 0.01) {
-      SIDES.forEach((side, i) => {
-        bones[foot(side)].getWorldPosition(ankles[i]);
-        bones[foot(side)].getWorldQuaternion(soles[i]);
-      });
-      bones.hips.position.y += drop;
-      SIDES.forEach((side, i) => {
-        pole.copy(forwards).addScaledVector(rightwards, 0.15 * side);
-        reach(bones[upperLeg(side)], bones[lowerLeg(side)], DOWN, ankles[i], pole, measure.leg.upper, measure.leg.lower);
-        setWorldQuaternion(bones[foot(side)], soles[i]);
-      });
     }
   }
 
