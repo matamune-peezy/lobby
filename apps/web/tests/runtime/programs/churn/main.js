@@ -1,9 +1,8 @@
 // A program that floods as far as a program can, for the wall's tests. It cannot post to the page: the
 // runtime took postMessage away. What it can do is make the runtime send much: every frame it throws
-// away 900 meshes, each with a geometry of its own, and 100 materials, and makes new ones (all within
-// the page's limits, so that the page is asked to make every one); it redraws a canvas texture, which
-// shows how many frames the program has had, calls flush() two hundred times and logs two hundred
-// lines. The page's frames must stay where they were, or the sandbox must be ended cleanly.
+// away 900 meshes, each with a geometry of its own, and 100 materials, and makes new ones; it redraws a
+// canvas texture, which shows how many frames the program has had, calls flush() two hundred times and
+// logs two hundred lines. The page's frames must stay where they were, or the sandbox must be ended cleanly.
 import * as THREE from 'three';
 import { scene, world, flush } from 'mv';
 

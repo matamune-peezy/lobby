@@ -2,7 +2,7 @@
 //
 // A classic script of the sandbox worker. It leaves one function behind, which ./boot.js takes:
 //
-//   __mv_remote(THREE, kit, WIRE, { limits, size, send, log, now, mv, scene, panels, solidity }) -> { sync(n), emptyState(), stats }
+//   __mv_remote(THREE, kit, WIRE, { limits, size, send, log, now, mv, scene, panels, solidity }) -> { sync(n), behind(), emptyState(), stats }
 //
 // `kit` is the node kit (../kit/tsl.js: encode, isNode), `WIRE` the tables of ../wire.ts, `mv` the
 // state of ./mv.js (world settings, queued sounds, the visitor's hold), `scene` the program's scene,
@@ -19,9 +19,10 @@
 // MAX_BELT_SPEED.
 //
 // sync(n) is called after init, after each frame (n is the tick it answers), after enter, leave and
-// flush (n = 0). It walks the scene once and sends AT MOST ONE 'make' (things that are new, changed
-// in a way a state cannot carry, or gone) and ONE 'state' (what moved), in that order. A tick is
-// always answered with a state, an empty one if nothing moved. While the program holds its visitor
+// flush (n = 0). It walks the scene once and sends a 'make' (things that are new, changed in a way a
+// state cannot carry, or gone; several of MAX_ITEMS at most if they are very many) and AT MOST ONE 'state'
+// (what moved), in that order. What one state has no room for goes in the next, and behind() says whether
+// matrices wait. A tick is always answered with a state, an empty one if nothing moved. While the program holds its visitor
 // (`control` of ./mv.js) the answer to a tick also says where they stand and what camera the picture is
 // drawn from (`ctl`, the wire's rule 10), read after frame() and after the world matrices are right.
 //
@@ -91,7 +92,7 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
   const ids = { geom: counter(), tex: counter(), uni: counter(), buf: counter(), mat: counter(), obj: counter(), light: counter(), emitter: counter(), panel: counter() };
   /** Slots: the places of objects and lights in a state's matrices. */
   const slots = { free: [], freed: [], next: 0 };
-  const takeSlot = () => (slots.free.length ? slots.free.pop() : slots.next < limits.objects ? slots.next++ : -1);
+  const takeSlot = () => (slots.free.length ? slots.free.pop() : slots.next++);
 
   // What was sent, by the program's own object.
   const geoms = new Map();   // BufferGeometry, or the InstancedMesh for an instanced one
@@ -118,11 +119,11 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
   let items = [];
   let transfer = [];
   let envCount = 0;
-  /** The matrix last sent for each slot. NaN: never. */
-  let sent = new Float64Array(limits.objects * 16).fill(NaN);
-  const matrices = new Float32Array(limits.objects * 16);
-  const moved = new Uint32Array(limits.objects);
-  let movedCount = 0;
+  /** The matrix each slot has or is about to be sent, and whether it waits to go in a state. NaN: none yet. Both grow with the slots. */
+  let sent = new Float64Array(1024 * 16).fill(NaN);
+  let waits = new Uint8Array(1024);
+  /** The slots that wait, first come first, and perhaps some that wait no more. What one state has no room for goes in the next. */
+  let moved = [];
   let vis = [];
   /** Attributes whose array goes again in a state: { rec, name }. Instanced meshes whose matrices do: the object's record. */
   let dirtyAttrs = [];
@@ -639,6 +640,7 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
 
   /** `said` is what the nearest of the object and its ancestors says of being solid: 1 solid, 0 passable, -1 nothing. */
   function walk(o, visible, env, said) {
+    if (items.length >= WIRE.MAX_ITEMS / 2) sendItems();
     visible = visible && o.visible !== false;
     const data = o.userData;
     if (data) { if (data.solid === true) said = 1; else if (data.passable === true) said = 0; }
@@ -668,14 +670,21 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     return out[0] === 0 && out[1] === 0 && out[2] === 0 ? null : out;
   }
 
-  /** Whether a slot's matrix differs from the one last sent, noting it for the state if so. */
+  /** Notes a slot's matrix for the state if it differs from the one last noted. */
   function matrix(slot, e) {
     const base = slot * 16;
+    if (base >= sent.length) {
+      const known = sent, waiting = waits;
+      sent = new Float64Array(2 * known.length).fill(NaN);
+      sent.set(known);
+      waits = new Uint8Array(2 * waiting.length);
+      waits.set(waiting);
+    }
     let same = true;
     for (let k = 0; k < 16; k++) if (sent[base + k] !== e[k]) { same = false; break; }
     if (same) return;
     for (let k = 0; k < 16; k++) sent[base + k] = e[k];
-    moved[movedCount++] = slot;
+    if (waits[slot] === 0) { waits[slot] = 1; moved.push(slot); }
   }
 
   function drawn(o, visible, env, said) {
@@ -699,9 +708,7 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     const order = Math.round(clamp(o.renderOrder, -1000, 1000, 0));
     const count = kind === 'inst' ? Math.max(0, Math.min(o.instanceMatrix.count, Math.floor(fin(o.count, 0)))) : 1;
     if (!rec) {
-      const slot = takeSlot();
-      if (slot < 0) { note('objects', `more than ${limits.objects} objects and lights`); return; }
-      rec = { id: ids.obj.take(), light: false, slot, o, instancesFrom: -1 };
+      rec = { id: ids.obj.take(), light: false, slot: takeSlot(), o, instancesFrom: -1 };
       things.set(o, rec);
     } else if (rec.kind === kind && rec.geom === geom && rec.mat === mat && (rec.flags | OBJ.VISIBLE) === (flags | OBJ.VISIBLE) && rec.order === order && rec.count === count && rec.name === o.name && rec.belt === beltKey) {
       if (rec.flags !== flags) { rec.flags = flags; vis.push(rec.slot, visible ? 1 : 0); }
@@ -724,9 +731,7 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     let rec = things.get(o);
     let whole = false;
     if (!rec) {
-      const slot = takeSlot();
-      if (slot < 0) { note('objects', `more than ${limits.objects} objects and lights`); return; }
-      rec = { id: ids.panel.take(), light: false, panel: true, slot, o, flags: OBJ.VISIBLE };
+      rec = { id: ids.panel.take(), light: false, panel: true, slot: takeSlot(), o, flags: OBJ.VISIBLE };
       things.set(o, rec);
       deps.panels.bind(o, rec.id);
       whole = true;
@@ -779,9 +784,7 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     const signature = `${kind}|${color}|${ground}|${num.join()}|${shadow ? shadow.join() : ''}`;
     let rec = things.get(o);
     if (!rec) {
-      const slot = takeSlot();
-      if (slot < 0) { note('objects', `more than ${limits.objects} objects and lights`); return; }
-      rec = { id: ids.light.take(), light: true, slot, o, signature: '', flags: OBJ.VISIBLE };
+      rec = { id: ids.light.take(), light: true, slot: takeSlot(), o, signature: '', flags: OBJ.VISIBLE };
       things.set(o, rec);
     }
     rec.seen = pass;
@@ -898,6 +901,20 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     return ctl;
   }
 
+  /** Sends the items there are. A scene of very many things goes in several messages: the gate takes so many items of one. */
+  function sendItems() {
+    if (items.length === 0) return;
+    const message = { t: 'make', items }, moving = transfer;
+    items = [];
+    transfer = [];
+    stats.makes++;
+    send(message, moving);
+  }
+
+  function dropped(what, ids) {
+    for (let at = 0; at < ids.length; at += WIRE.MAX_DROP_IDS) items.push({ k: 'drop', what, ids: ids.slice(at, at + WIRE.MAX_DROP_IDS) });
+  }
+
   /** Drops everything of one kind that this pass did not see. */
   function sweep(map, what, counterOf, each) {
     let gone = null;
@@ -908,13 +925,12 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
       counterOf.give(rec.id);
       if (each) each(rec);
     }
-    if (gone) items.push({ k: 'drop', what, ids: gone });
+    if (gone) dropped(what, gone);
   }
 
   function sync(n) {
     const t0 = deps.now();
     pass++;
-    movedCount = 0;
     envCount = 0;
     for (const item of mv.items.splice(0)) items.push(item);
     for (const buffer of mv.transfer.splice(0)) { stats.moved += buffer.byteLength; transfer.push(buffer); }
@@ -944,12 +960,11 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
       ids[what].give(rec.id);
       if (rec.panel) deps.panels.unbind(o);
       slots.freed.push(rec.slot);
+      waits[rec.slot] = 0;
       for (let k = 0; k < 16; k++) sent[rec.slot * 16 + k] = NaN;
       dirtyInstances = dirtyInstances.filter((d) => d !== rec);
     }
-    if (gone.obj.length) items.push({ k: 'drop', what: 'obj', ids: gone.obj });
-    if (gone.light.length) items.push({ k: 'drop', what: 'light', ids: gone.light });
-    if (gone.panel.length) items.push({ k: 'drop', what: 'panel', ids: gone.panel });
+    for (const what in gone) dropped(what, gone[what]);
     sweep(mats, 'mat', ids.mat);
     sweep(geoms, 'geom', ids.geom, (rec) => { dirtyAttrs = dirtyAttrs.filter((d) => d.rec !== rec); });
     sweep(texs, 'tex', ids.tex);
@@ -957,12 +972,17 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     sweep(bufs, 'buf', ids.buf);
 
     // The state, within the bytes one state may have. What does not fit waits for the next.
-    let budget = limits.frameBytes - movedCount * 68 - vis.length * 4 - 1024;
+    const going = [];
+    let read = 0;
+    // Matrices have a quarter of it at most, so that however much moves, the rest gets through as well.
+    for (const most = Math.floor(limits.frameBytes / 4 / 68); read < moved.length && going.length < most; read++) if (waits[moved[read]] === 1) { waits[moved[read]] = 0; going.push(moved[read]); }
+    moved = moved.slice(read);
+    let budget = limits.frameBytes - going.length * 68 - vis.length * 4 - 1024;
     const state = emptyState();
     const out = [];
-    state.slots = moved.slice(0, movedCount);
-    state.m = new Float32Array(movedCount * 16);
-    for (let i = 0; i < movedCount; i++) { const base = moved[i] * 16; for (let k = 0; k < 16; k++) state.m[i * 16 + k] = sent[base + k]; }
+    state.slots = Uint32Array.from(going);
+    state.m = new Float32Array(going.length * 16);
+    for (let i = 0; i < going.length; i++) { const base = going[i] * 16; for (let k = 0; k < 16; k++) state.m[i * 16 + k] = sent[base + k]; }
     out.push(state.slots.buffer, state.m.buffer);
     state.vis = Uint32Array.from(vis); vis = [];
     out.push(state.vis.buffer);
@@ -987,7 +1007,7 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     for (const d of dirtyAttrs) {
       const known = d.rec.attrs.get(d.name);
       if (!known) continue;
-      if (known.at.array.byteLength > budget) { later.push(d); continue; }
+      if (known.at.array.byteLength > budget || state.attrs.length === WIRE.MAX_STATE_ATTRS) { later.push(d); continue; }
       const a = copyAttribute(known.at);
       if (a.length !== known.length) continue;
       budget -= a.byteLength;
@@ -1018,8 +1038,8 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     stats.copied += state.im.byteLength + state.m.byteLength;
     out.push(state.inst.buffer, state.im.buffer);
 
-    if (items.length > 0) { const message = { t: 'make', items }; const moving = transfer; items = []; transfer = []; stats.makes++; send(message, moving); }
-    const empty = movedCount === 0 && state.vis.length === 0 && uniIds.length === 0 && state.attrs.length === 0 && ranges.length === 0;
+    sendItems();
+    const empty = going.length === 0 && state.vis.length === 0 && uniIds.length === 0 && state.attrs.length === 0 && ranges.length === 0;
     const ctl = n === 0 ? null : ctlOf();
     if (ctl !== null) { state.ctl = ctl; out.push(ctl.buffer); }
     if (n !== 0 || !empty) { stats.states++; send({ t: 'state', n, s: state }, out); }
@@ -1030,5 +1050,5 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     stats.lastSyncMs = deps.now() - t0;
   }
 
-  return { sync, emptyState, stats };
+  return { sync, behind: () => moved.length > 0, emptyState, stats };
 };

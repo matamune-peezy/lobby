@@ -124,19 +124,16 @@
 // ------------------------------------------------------------------------------------------
 
 export type LimitName =
-  | 'objects' | 'triangles' | 'instances' | 'bytes' | 'textureSide' | 'lights' | 'shadowLights' | 'shadowSide'
-  | 'materials' | 'nodes' | 'nodeCost' | 'materialTextures' | 'frameBytes' | 'programBytes' | 'soundSeconds' | 'voices'
+  | 'bytes' | 'textureSide' | 'lights' | 'shadowLights' | 'shadowSide'
+  | 'nodes' | 'nodeCost' | 'materialTextures' | 'frameBytes' | 'programBytes' | 'voices'
   | 'actions' | 'outsideMs' | 'buffers' | 'computeWork' | 'emitters' | 'solids' | 'solidTriangles';
 
 /**
  * What the page will hold and draw for one block, on a desktop. The program's own time and memory are
- * not limited. A headset's page will use smaller numbers; none is measured yet.
+ * not limited, and nor is how much it draws: things, triangles, instances and materials are as many as the
+ * author likes, since an inside is made and run only for whoever is at its door or in it. A headset's page
+ * will use smaller numbers; none is measured yet.
  *
- * - `objects`: separate drawn things (an instanced mesh is one) and lights together.
- * - `triangles`: triangles drawn for one view: for each object, the triangles in its draw range times
- *   its instances. The page's extra passes (shadows, the mirror) are not counted here: how many of
- *   those there are is bounded by `shadowLights` and by there being one mirror.
- * - `instances`: instances of all instanced meshes together.
  * - `bytes`: attributes, indices, textures (width x height x bytes a texel x 4/3) and sounds held.
  * - `nodes`: entries in one node table. `nodeCost`: the sum of the costs of the entries (see ./ops.ts) of
  *   all the tables of one material together, or of one of the world's tables. Both are measured
@@ -144,7 +141,6 @@ export type LimitName =
  *   quarter of a second on WebGPU and on WebGL 2. The street's dearest material costs 458, its final
  *   colour 840, its longest table has 215 entries.
  * - `frameBytes`: the bytes of one `state`.
- * - `soundSeconds`: seconds of sound held, all channels of all sounds together.
  * - `actions`: `act` items held: the places where the page may show the visitor a prompt.
  * - `outsideMs`: the milliseconds a sandbox that was asked for its block's outside has to answer,
  *   from the moment the gate sends it its `start`. They cover the loading of every file of the
@@ -166,21 +162,16 @@ export type LimitName =
  * - `solidTriangles`: the triangles of those, an instanced mesh's for each instance.
  */
 export const LIMITS: Readonly<Record<LimitName, number>> = {
-  objects: 1000,
-  triangles: 2_000_000,
-  instances: 200_000,
   bytes: 1024 * 1024 * 1024,
   textureSide: 4096,
   lights: 32,
   shadowLights: 2,
   shadowSide: 2048,
-  materials: 256,
   nodes: 1024,
   nodeCost: 2048,
   materialTextures: 12,
   frameBytes: 4 * 1024 * 1024,
   programBytes: 16 * 1024 * 1024,
-  soundSeconds: 120,
   voices: 8,
   actions: 32,
   outsideMs: 4000,
@@ -193,8 +184,13 @@ export const LIMITS: Readonly<Record<LimitName, number>> = {
 
 export const MAX_MESSAGES_A_SECOND = 600;
 export const MAX_TEXT_CHARS = 500;
-/** Ids are whole numbers from 1 to this that the sandbox chooses, one space for each kind of thing. */
+/** Ids are whole numbers from 1 to this that the sandbox chooses, one space for each kind of thing. Slots are too, from 0. */
 export const MAX_ID = 1 << 24;
+/** The most items of one `make`, and the most ids of one `drop`. More of either go in several. */
+export const MAX_ITEMS = 16_384;
+export const MAX_DROP_IDS = 65_536;
+/** The most attributes sent again in one state. */
+export const MAX_STATE_ATTRS = 1024;
 export const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 export const SWIZZLE = /^[xyzwrgba]{1,4}$/;
 /** The most attributes of one geometry, and the most logs taken in a second. */
@@ -1000,7 +996,7 @@ export type Item =
   | { k: 'mat'; id: number; name: string; type: MatType; num: Record<string, number>; colors: Record<string, Rgb>;
       flags: number; maps: Record<string, number>; nodes: Record<string, NodeTable> }
   /**
-   * A drawn thing. `slot` is its place in the matrices of a `state`: whole, below `LIMITS.objects`,
+   * A drawn thing. `slot` is its place in the matrices of a `state`: whole, from 0 to `MAX_ID`,
    * held by no other object or light. `geom` is 0 for a sprite. `count` is the instances drawn (kind
    * `inst`: its geometry has a per-instance `instanceMatrix` of n 16 and may have `instanceColor` of
    * n 3), else 1. `flags` is a set of `OBJ`. `order` is three's renderOrder, clamped to +-1000.
@@ -1081,8 +1077,8 @@ export type Item =
   | { k: 'push'; v: [number, number, number] }
   /**
    * A panel (rule 13), whole: `nodes` as `PanelNode` says, the `ui` first and each after its parent, a `uitext` and
-   * a `uiimage` with nothing under them. `slot` is its place in the matrices of a `state`, held as an object's is,
-   * and it counts as one of `LIMITS.objects`. Sent again with the same id it replaces the panel.
+   * a `uiimage` with nothing under them. `slot` is its place in the matrices of a `state`, held as an object's is.
+   * Sent again with the same id it replaces the panel.
    */
   | { k: 'panel'; id: number; slot: number; nodes: PanelNode[] }
   /** Props and handlers of the nodes of the panel `id` that changed. A handle that is not there is refused. */

@@ -1244,6 +1244,32 @@ test('a visitor whose link to the block never opened reads what may be in the wa
   assert.equal(world.interiors.entering, box.host, 'they need not step away first');
 });
 
+test('a large interior is waited for while it is built and got ready, and given up once it stands still', async () => {
+  const box = { ...block(-4, -20, true), loading: true };
+  const { body, down, up, run, world } = await page([box]);
+  world.content.list = () => [{ host: box.host, progress: { bytes: 100, bytesTotal: 100 }, complete: true }];
+  body.reset(at(0, 0, -11.1));
+  down('KeyW');
+  run(0.2);
+  up('KeyW');
+  const program = new Program(world, box.host);
+  world.entities.programs.set(box.host, program);
+  let making;
+  world.interiors.hold(program, box.owner, { create: (host) => ((making = host), new Promise(() => {})), stop() {} });
+  const later = (seconds) => { world.time += seconds; run(0.1); };
+  for (let waited = 0; waited < 54; waited += 9) later(9);
+  assert.equal(world.interiors.entering, box.host, 'given up while its program built it');
+  for (const fraction of [0, 0.2, 0.21, 0.9]) {
+    making.onWarm(fraction);
+    later(9);
+    assert.equal(world.interiors.entering, box.host, `given up with ${fraction} of its picture ready`);
+  }
+  later(9);
+  assert.equal(world.interiors.entering, box.host);
+  later(2);
+  assert.equal(world.interiors.entering, undefined, 'waited for although nothing of it changes any more');
+});
+
 for (const cancel of ['timeout', 'refused', 'gone']) {
   test(`aura entry ends on ${cancel} and a late answer cannot take the visitor inside`, async () => {
     const box = { ...block(-4, -20, true), loading: true };

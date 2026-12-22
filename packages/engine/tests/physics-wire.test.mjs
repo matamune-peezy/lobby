@@ -22,7 +22,7 @@ const THREE = await import('three');
 /** The tables of ../sandbox/wire.ts as the worker is handed them (../sandbox/inside/assemble.ts). */
 const WIRE = {
   ...wire.APP_TABLES, ATTRIBUTE_NAME: wire.ATTRIBUTE_NAME.source,
-  ...Object.fromEntries(['FOG', 'LIGHT', 'MAT', 'MAT_COLORS', 'MAT_MAPS', 'MAT_NODES', 'MAT_NUMBERS', 'MAX_ANISOTROPY', 'MAX_ATTRIBUTES', 'MAX_ENV_OBJECTS', 'MAX_LOGS_A_SECOND', 'MAX_ONCE_WAITING', 'MAX_TEXT_CHARS', 'MAX_UNIFORM_COUNT', 'OBJ', 'SHADOW', 'TEX_CHANNELS', 'TICK', 'UNI_SIZE', 'WORLD_NUMBERS'].map((name) => [name, wire[name]])),
+  ...Object.fromEntries(['FOG', 'LIGHT', 'MAT', 'MAT_COLORS', 'MAT_MAPS', 'MAT_NODES', 'MAT_NUMBERS', 'MAX_ANISOTROPY', 'MAX_ATTRIBUTES', 'MAX_DROP_IDS', 'MAX_ENV_OBJECTS', 'MAX_ITEMS', 'MAX_LOGS_A_SECOND', 'MAX_ONCE_WAITING', 'MAX_STATE_ATTRS', 'MAX_TEXT_CHARS', 'MAX_UNIFORM_COUNT', 'OBJ', 'SHADOW', 'TEX_CHANNELS', 'TICK', 'UNI_SIZE', 'WORLD_NUMBERS'].map((name) => [name, wire[name]])),
 };
 
 /** A program's copy as far as drawing goes: its 'mv', and `sync()`, which gives the messages its writer sends at the end of a frame. */

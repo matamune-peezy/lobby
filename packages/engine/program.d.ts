@@ -1215,21 +1215,16 @@
  * Of the inside, by the names `block.limits` has. What would pass one is dropped and reported
  * (`limit`), and the rest is drawn:
  *
- *     objects             1,000   drawn things and lights together (an instanced mesh is one)
- *     triangles       2,000,000   drawn for one view, each instance counted
- *     instances         200,000   of all instanced meshes together
  *     bytes       1,073,741,824   attributes, indices, textures and sounds held
  *     textureSide         4,096   texels along one side of a texture
  *     lights                 32
  *     shadowLights            2   lights that cast shadows
  *     shadowSide          2,048   texels along one side of a shadow map
- *     materials             256
  *     nodes               1,024   entries of one node table
  *     nodeCost            2,048   of all the tables of one material together
  *     materialTextures       12   textures one material reads
  *     frameBytes      4,194,304   of what one frame sends
  *     programBytes   16,777,216   the files together, as above
- *     soundSeconds          120   of sound held, all channels of all sounds together
  *     voices                  8   sounds playing at once
  *     actions                32   actions shown at a time; one declared beyond that waits
  *     buffers                16   storage buffers held (their bytes count in bytes), and those world.compute() used in the last 300 frames
@@ -1239,6 +1234,11 @@
  *     solidTriangles    300,000   triangles of those, each instance's counted
  *
  * `block.limits` has one more name, `outsideMs`, which is the row of the outside above.
+ *
+ * How much an inside draws has no limit: things, triangles, instances, materials and sounds are as many as
+ * fit in `bytes`. What it costs is the visitor's time, before they are let in and in every picture. For
+ * programs written when there were limits on them, `block.limits` still has `objects`, `triangles`,
+ * `instances`, `materials` and `soundSeconds`, each `Infinity`.
  *
  * And of what a program says: 600 messages a second across the wall (a program that sends more is
  * ended), of which 20 lines of the log, each cut at 500 characters; 60 seconds for `init`.
@@ -1270,7 +1270,7 @@
  * along each axis, and 20 pushes a second; a belt of at most 20 m/s along each axis.
  * And of panels (PANELS): 64 panels, 1,024 nodes of them all together, nested 32 deep, 4,096 handles in
  * one panel over its life between two of its shape's changes, 32 KiB of text together and 1,000 characters
- * in one `value`; each panel counts as one of `objects`; the pointer is told 120 times a second at most.
+ * in one `value`; the pointer is told 120 times a second at most.
  *
  * api/errors
  * WHAT A FAILURE LOOKS LIKE
@@ -1470,8 +1470,8 @@ declare module 'mv' {
 
   /** The names of the limits the page keeps on one block's program. The LIMITS table above says what each counts. */
   export type LimitName =
-    | 'objects' | 'triangles' | 'instances' | 'bytes' | 'textureSide' | 'lights' | 'shadowLights' | 'shadowSide'
-    | 'materials' | 'nodes' | 'nodeCost' | 'materialTextures' | 'frameBytes' | 'programBytes' | 'soundSeconds' | 'voices'
+    | 'bytes' | 'textureSide' | 'lights' | 'shadowLights' | 'shadowSide'
+    | 'nodes' | 'nodeCost' | 'materialTextures' | 'frameBytes' | 'programBytes' | 'voices'
     | 'actions' | 'outsideMs' | 'buffers' | 'computeWork' | 'emitters' | 'solids' | 'solidTriangles';
 
   /** What `init` is told of the block and of the machine this copy runs on. It is frozen. */

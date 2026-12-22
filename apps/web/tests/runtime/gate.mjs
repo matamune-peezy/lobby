@@ -528,26 +528,21 @@ async function account(page) {
 
 // ---- limits ----
 
-const SMALL = { objects: 4, lights: 2, triangles: 100, instances: 10, bytes: 100_000, textureSide: 64, shadowLights: 1, shadowSide: 512, materials: 3, nodes: 4, nodeCost: 6, materialTextures: 2, frameBytes: 1024, soundSeconds: 2, voices: 1, actions: 2, programBytes: 100_000 };
+const SMALL = { lights: 2, bytes: 100_000, textureSide: 64, shadowLights: 1, shadowSide: 512, nodes: 4, nodeCost: 6, materialTextures: 2, frameBytes: 1024, voices: 1, actions: 2, programBytes: 100_000 };
 const refusedMagenta = (events) => dropped('material-refused')(events) ?? (last(made(events, 'mat', 2))?.colors.color.join() === '1,0,1' ? null : 'the material was not made plain magenta');
 const LIMITED = [
-  ['objects (a slot at the limit)', `base(); make(obj(2, 4)); done()`, dropped('limit', 'obj', 2)],
   ['lights', `make(light(1, 0), light(2, 1), light(3, 2)); done()`, dropped('limit', 'light', 3)],
-  ['triangles', `base(); make(tri(2, 303), obj(2, 1, 2)); done()`, dropped('limit', 'obj', 2)],
-  ['triangles (a geometry sent again larger)', `base(); make(tri(1, 303)); done()`, (events) => dropped('limit')(events) ?? (made(events, 'geom', 1).length === 1 && last(events.batches).held.triangles === 1 ? null : 'the larger geometry replaced the one that was drawn')],
-  ['instances', `base(); const o = obj(2, 1, 2); o.kind = 'inst'; o.count = 11; make(inst(2, 11), o); done()`, dropped('limit', 'obj', 2)],
   ['bytes (a geometry)', `make(tri(1, 20000)); done()`, (events) => dropped('limit', 'geom', 1)(events) ?? (last(events.batches).held.bytes === 0 ? null : 'the account kept its bytes')],
   ['bytes (a texture)', `make(tex(1, 64, 64), tex(2, 64, 64), tex(3, 64, 64), tex(4, 64, 64), tex(5, 64, 64)); done()`, dropped('limit', 'tex', 5)],
   ['textureSide', `make(tex(1, 128, 2)); done()`, dropped('limit', 'tex', 1)],
   ['shadowLights', `make(light(1, 0, shadow()), light(2, 1, shadow())); done()`,
     (events) => dropped('limit')(events) ?? (made(events, 'light', 1)[0]?.shadow !== null && made(events, 'light', 2)[0]?.shadow === null ? null : 'the second light was to shine without a shadow')],
   ['shadowSide', `make(light(1, 0, shadow(1024))); done()`, clamped('light', 1, (l) => l.shadow.head[0] === 512)],
-  ['materials', `make(mat(1), mat(2), mat(3), mat(4)); done()`, dropped('limit', 'mat', 4)],
   ['nodes', `make(mat(1)); const m = mat(2); m.nodes = { colorNode: [{ o: 'const' }, { o: 'const' }, { o: 'const' }, { o: 'const' }, { o: 'const' }] }; make(m); done()`, refusedMagenta],
   ['nodeCost', `make(tex(1)); const m = mat(2); m.nodes = { colorNode: [{ o: 'tex', r: 1 }, { o: 'tex', r: 1 }] }; make(m); done()`, refusedMagenta],
   ['materialTextures', `make(tex(1), tex(2), tex(3)); const m = mat(2, 'standard'); m.maps = { map: 1, normalMap: 2 }; m.nodes = { colorNode: [{ o: 'tex', r: 3 }] }; make(m); done()`, refusedMagenta],
   ['frameBytes', `base(); make(obj(2, 1), obj(3, 2), obj(4, 3)); up({ t: 'state', n: 0, s: state({ slots: new Uint32Array(20).fill(0), m: new Float32Array(320) }) }); done()`, noState('limit')],
-  ['soundSeconds', `make(sound(1, 8000), sound(2, 9000)); done()`, dropped('limit', 'sound', 2)],
+  ['bytes (a sound)', `make(sound(1, 8000), sound(2, 8000), sound(3, 16000)); done()`, dropped('limit', 'sound', 3)],
   ['voices', `make(sound(1), voice(1), voice(2)); done()`, dropped('limit', 'voice', 2)],
   ['actions', `make(act(1), act(2), act(3)); done()`, dropped('limit', 'act', 3)],
 ];

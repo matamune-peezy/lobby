@@ -36,6 +36,10 @@ A deploy adds its row here. After verifying the deployment, advance `stable` to 
 | 2026-12-22 | 1.495 | 4 | 1 | 2 | Fixed a shader warning in panels. The tablet's skyline picture is taken by the graphics. No block, node or host update is needed. |
 | 2026-12-22 | 1.496 | 4 | 1 | 2 | Blocks stop whoever rides a mount: get off to go in. People who walk into a block come out on foot. The Avatar app is now User, and the folding menu opens without a wait. No block, node or host update is needed. |
 
+### Insides of any size (API 2)
+
+Existing blocks need no changes. An inside used to stop at 2,000,000 triangles, 1,000 objects, 200,000 instances, 256 materials and 120 seconds of sound. It now draws as many as fit in the 1 GiB it may hold. Visitors still have to open and draw it, so try it on an ordinary laptop or a phone. The other limits stay, among them 4,096 solid objects: what comes later is drawn and passable. A page opened before this release keeps the old limits until it is reloaded, and leaves out what passes them. For existing programs, `block.limits` still has `objects`, `triangles`, `instances`, `materials` and `soundSeconds`, each `Infinity`.
+
 ### Visitors in a hidden tab (API 2)
 
 Existing blocks need no changes. A visitor whose tab is hidden used to stand still in the block, and lost the things they held after a few seconds. Now their copy's `frame` goes on 20 times a second without drawing, so they fall, are carried and pushed, and keep what they hold. If one visitor can hold up others (a seat, a turn), `give()` it back in their copy once they have pressed nothing for a while.

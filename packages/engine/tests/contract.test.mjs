@@ -310,7 +310,7 @@ test('the numbers the contract repeats in its sentences are the code\'s', () => 
   said(/may begin to hold them (\d+) times a second, must answer within (\d+) ms, and may stand them at most ([\d.]+) m past a wall/, wire.MAX_TAKES_A_SECOND, silence, wire.EXIT_MARGIN);
   // What it says of panels.
   const P = wire.PANEL_LIMITS;
-  said(/And of panels \(PANELS\): (\d+) panels, ([\d,]+) nodes of them all together, nested (\d+) deep, ([\d,]+) handles in one panel over its life between two of its shape's changes, (\d+) KiB of text together and ([\d,]+) characters in one `value`; each panel counts as one of `objects`; the pointer is told (\d+) times a second at most\./,
+  said(/And of panels \(PANELS\): (\d+) panels, ([\d,]+) nodes of them all together, nested (\d+) deep, ([\d,]+) handles in one panel over its life between two of its shape's changes, (\d+) KiB of text together and ([\d,]+) characters in one `value`; the pointer is told (\d+) times a second at most\./,
     P.panels, P.nodes, P.depth, P.handles, P.text / 1024, P.value, wire.MAX_POINTERS_A_SECOND);
   said(/`value` \(at most ([\d,]+) characters\)/, P.value);
   said(/`name` is a letter and then up to (\d+) letters, digits and `_ \. : -`\./, 31);

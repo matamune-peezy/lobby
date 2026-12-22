@@ -152,6 +152,8 @@ function boot(MV_PARTS, MV_WIRE) {
   const instantiate = WebAssembly.instantiate;
 
   const MAX_TEXT = MV_WIRE.MAX_TEXT_CHARS;
+  /** What `block.limits` had a number for in earlier releases and there is no limit on: a program that reads one goes on working. */
+  const NO_LIMIT = { objects: Infinity, triangles: Infinity, instances: Infinity, materials: Infinity, soundSeconds: Infinity };
   /** Of the gate's MAX_MESSAGES_A_SECOND, what logs, failures and flushes may use in one second. Ticks are always answered. */
   const SOFT_BUDGET = { log: MV_WIRE.MAX_LOGS_A_SECOND - 1, fail: 20, flush: 60 };
 
@@ -577,7 +579,7 @@ function boot(MV_PARTS, MV_WIRE) {
       if (!has.init) { if (!asked) fail('no-init', `${d.main} exports no function init`, { file: text(d.main) }); return; }
       runtime.program = namespace;
       runtime.things.start();
-      const block = { size: [d.size[0], d.size[1], d.size[2]], limits: Object.freeze({ ...d.limits }), backend: d.backend, immersive: d.immersive, seed: d.seed };
+      const block = { size: [d.size[0], d.size[1], d.size[2]], limits: Object.freeze({ ...NO_LIMIT, ...d.limits }), backend: d.backend, immersive: d.immersive, seed: d.seed };
       try { await namespace.init(Object.freeze(block)); }
       catch (error) { fail('threw', error); return; }
       runtime.alive = true;
@@ -587,6 +589,8 @@ function boot(MV_PARTS, MV_WIRE) {
       for (const one of waited) hear(one);
       settle();
       sync(0);
+      // Of very many things the matrices go in several states: the page is told of the last before it draws any.
+      while (runtime.remote.behind() && !stopped) { await new Promise((resolve) => later(resolve, 0)); sync(0); }
       send({ t: 'built', ms: Math.round(now() - t1) });
     }
 

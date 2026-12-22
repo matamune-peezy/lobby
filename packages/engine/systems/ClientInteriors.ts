@@ -416,6 +416,7 @@ export class ClientInteriors extends System<InteriorsEvents> {
     direction: { x: number; z: number };
     lastProgress: number;
     bytes: number;
+    warm?: number;
     again?: boolean;
     download?: number;
     openSince?: number;
@@ -750,17 +751,21 @@ export class ClientInteriors extends System<InteriorsEvents> {
       // Refused, empty, or an exterior with no interior.
       this.#entry = undefined;
     } else if (closed || !physics.cooked(block.host)) {
-      // A large download can spend many seconds on a single file or percentage.
-      // Only new bytes from this host extend the wait, including the last chunk
-      // so the interior gets a full interval to start.
+      // A large download can spend many seconds on a single file or percentage, and a large
+      // interior on its start. New bytes from this host extend the wait, and so does an interior
+      // that is getting on: while its program builds, which ../sandbox/program bounds, and
+      // with every part of its first picture that is ready.
       const files = this.world.content.list().find(one => one.host === block.host);
       const { bytes = 0, bytesTotal = 0 } = files?.progress ?? {};
       // Files that stop coming over HTTPS begin again on the link to the host, which
       // happens once for an entry and is no reason to give it up.
       const again = files?.progress !== undefined && bytes < entry.bytes && !entry.again;
       // No program is started in a hidden page (./ClientPrograms), so the wait begins once it is seen.
-      if (bytes > entry.bytes || again || graphics.hidden) {
+      const warm = this.warmProgress(block.host);
+      const building = warm === undefined && block.visit === 'visiting' && this.state(block.host) === 'starting';
+      if (bytes > entry.bytes || again || building || warm !== entry.warm || graphics.hidden) {
         entry.bytes = bytes;
+        entry.warm = warm;
         entry.again ||= again;
         entry.lastProgress = time;
       }

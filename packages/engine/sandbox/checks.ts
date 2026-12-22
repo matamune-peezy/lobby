@@ -213,7 +213,7 @@
 //   Taken off and reported as `limit`: `SOLID` on an object that would make more than `limits.solids`
 //   solids (an instanced mesh counts the instances it draws) or more than `limits.solidTriangles` of
 //   their triangles. The object is drawn all the same, and passable. A geometry sent again that would make
-//   the solids' triangles more than that is dropped with `limit`, as one that would make too many drawn.
+//   the solids' triangles more than that is dropped with `limit`.
 //   Brought in and reported as `clamped`: a number of `belt` beyond `MAX_BELT_SPEED` (NaN becomes 0).
 //   A `belt` on an object that is not solid in the end is handed on as null.
 // - a `push` item.
@@ -234,13 +234,13 @@
 
 import {
   ACT_DISTANCE, ATTRIBUTE_NAME, CLAIMS, CONTROL, CTL, CTL_FOV, DOOR, EVENT_NAME, EXIT_MARGIN, MAX_DOORS, MIN_DOOR_HEIGHT, MIN_DOOR_WIDTH, FOG, LABEL_STEERS, LIFECYCLE_NAMES, LIGHT, MAT_ALL_FLAGS, MAT_COLORS, MAT_MAPS, MAT_NODES,
-  MAT_NUMBERS, MAX_ACTS_A_SECOND, MAX_ACT_LABEL_CHARS, MAX_ANISOTROPY, MAX_ATTRIBUTES, MAX_BOX_SIDE, MAX_COUNT_SAID, MAX_ENTRY_BYTES, MAX_ENV_OBJECTS,
-  MAX_HISTORY_BYTES, MAX_HOST_BODY_BYTES, MAX_ID, MAX_KEPT_BODIES, MAX_KEY_CHARS, MAX_PAST_BYTES, MAX_PERSON_BYTES, MAX_PLAYERS, MAX_SPOT_BYTES, MAX_THINGS,
+  MAT_NUMBERS, MAX_ACTS_A_SECOND, MAX_ACT_LABEL_CHARS, MAX_ANISOTROPY, MAX_ATTRIBUTES, MAX_BOX_SIDE, MAX_COUNT_SAID, MAX_DROP_IDS, MAX_ENTRY_BYTES, MAX_ENV_OBJECTS,
+  MAX_HISTORY_BYTES, MAX_HOST_BODY_BYTES, MAX_ID, MAX_ITEMS, MAX_KEPT_BODIES, MAX_KEY_CHARS, MAX_PAST_BYTES, MAX_PERSON_BYTES, MAX_PLAYERS, MAX_SPOT_BYTES, MAX_THINGS,
   MAX_THING_SPEED, MAX_THING_STATE_BYTES, MAX_VISITOR_BODY_BYTES, MAX_VISITOR_THINGS, PAST_GAP_MS, PLACE_BYTES, SPEED_BYTES,
   MAX_LOGS_A_SECOND, MAX_MESH_TRIANGLES, MAX_MESH_VERTICES, MAX_MESSAGES_A_SECOND, MAX_NUMBER, MAX_PATCH_BYTES, MAX_SENDS_A_SECOND, MAX_SEND_BYTES,
   MAX_MESH_BYTES,
   MAX_BELT_SPEED, MAX_PUSHES_A_SECOND, MAX_PUSH_SPEED,
-  MAX_SEND_BYTES_A_SECOND, MAX_SHARE_NAMES, MAX_BUFFER_COUNT, MAX_COMPUTE_STEPS, EMIT_WORK, MAX_EMITS, MAX_EMIT_PARAMS, MAX_ONCE_WAITING, MAX_STEP_WRITES, computeWorkOf, MAX_STATE_BYTES, MAX_TAKES_A_SECOND, MAX_TEXT_CHARS, MAX_UNIFORM_COUNT, OBJ, OBJ_ALL_FLAGS, PLAYER_HEADROOM, SHADOW,
+  MAX_SEND_BYTES_A_SECOND, MAX_SHARE_NAMES, MAX_BUFFER_COUNT, MAX_COMPUTE_STEPS, EMIT_WORK, MAX_EMITS, MAX_EMIT_PARAMS, MAX_ONCE_WAITING, MAX_STEP_WRITES, computeWorkOf, MAX_STATE_ATTRS, MAX_STATE_BYTES, MAX_TAKES_A_SECOND, MAX_TEXT_CHARS, MAX_UNIFORM_COUNT, OBJ, OBJ_ALL_FLAGS, PLAYER_HEADROOM, SHADOW,
   SHARE_BYTES_A_SECOND, SHARE_GAP_MS, SHARE_SLACK_MS, TEX_CHANNELS,
   FETCH_METHODS, FORBIDDEN_HEADERS, FORBIDDEN_HEADER_STARTS, HEADER_NAME, MAX_FETCHED_BYTES, MAX_FETCHED_URL_BYTES, MAX_FETCHES_A_MINUTE, MAX_FETCHES_WAITING,
   MAX_FETCH_BODY_BYTES, MAX_FETCH_HEADER_BYTES, MAX_FETCH_HEADERS, MAX_URL_CHARS,
@@ -295,11 +295,6 @@ export interface GateScope {
 
 /** What every held geometry, texture, uniform and sound costs of `bytes` beside its own. */
 export const THING_BYTES = 1024;
-/** The most items of one `make`, and the most ids of one `drop`. */
-export const MAX_ITEMS = 16_384;
-export const MAX_DROP_IDS = 65_536;
-/** The most attributes sent again in one state. */
-export const MAX_STATE_ATTRS = 1024;
 /** The most reports one message of a sandbox brings about, and the most reports, logs and failures that wait in one batch. */
 export const MAX_REPORTS_A_MESSAGE = 32;
 export const MAX_WAITING_TEXTS = 256;
@@ -574,14 +569,13 @@ interface Host {
   mats: Map<number, MatInfo>;
   objs: Map<number, ObjInfo>;
   lights: Map<number, { slot: number; shadow: boolean }>;
-  sounds: Map<number, { bytes: number; seconds: number }>;
+  sounds: Map<number, number>;
   voices: Map<number, number>;
   /** The actions that are there, by id. */
   acts: Set<number>;
   /** Who holds each slot: an object, a light or a panel. */
   slots: Map<number, { light: boolean; id: number; panel?: true }>;
   held: Held;
-  seconds: number;
   shadows: number;
   envs: number;
   /** The world as it was last handed on, and the textures and uniforms its tables read. */
@@ -1078,11 +1072,10 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     }
     if (what === 'sound') {
       const sound = h.sounds.get(thing);
-      if (!sound) return;
+      if (sound === undefined) return;
       for (const [voice, of] of h.voices) if (of === thing) drop(h, 'voice', voice, out);
       h.sounds.delete(thing);
-      h.held.bytes -= sound.bytes;
-      h.seconds -= sound.seconds;
+      h.held.bytes -= sound;
       return note();
     }
     if (what === 'mat') {
@@ -1231,7 +1224,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     const old = h.geoms.get(thing);
     const bytes = h.held.bytes - (old ? old.bytes : 0) + info.bytes;
     if (bytes > h.limits.bytes) throw over(thing, `geometry ${thing} of ${info.bytes} bytes would make ${bytes} bytes held, over the limit of ${h.limits.bytes}`);
-    // The objects that already wear the one it replaces must still be right with it, and within the triangles.
+    // The objects that already wear the one it replaces must still be right with it, and within the solid triangles.
     let triangles = h.held.triangles;
     let solidTriangles = h.solidTriangles;
     const users: [ObjInfo, number][] = [];
@@ -1244,7 +1237,6 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
         if (obj.solids > 0) solidTriangles += drawn - obj.solidTriangles;
         users.push([obj, drawn]);
       }
-      if (triangles > h.limits.triangles) throw over(thing, `geometry ${thing} sent again would make ${triangles} triangles drawn, over the limit of ${h.limits.triangles}`);
       if (solidTriangles > h.limits.solidTriangles) throw over(thing, `geometry ${thing} sent again would make ${solidTriangles} solid triangles, over the limit of ${h.limits.solidTriangles}`);
     }
     for (const [obj, drawn] of users) {
@@ -1567,7 +1559,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     if (!refused && texs.length > h.limits.materialTextures) refused = `it reads ${texs.length} textures, over the limit of ${h.limits.materialTextures}`;
 
     const old = h.mats.get(thing);
-    if (!old && h.held.materials + 1 > h.limits.materials) throw over(thing, `material ${thing} would be one more than the limit of ${h.limits.materials}`);
+    if (h.role === 'host') throw over(thing, `material ${thing}: the host's copy of a program draws nothing`);
     if (old && old.type !== type) {
       for (const obj of h.objs.values()) {
         if (obj.mat === thing && (!WEARS[obj.kind].includes(type) || (obj.env && type !== 'basic'))) throw amiss(thing, `material ${thing} was sent again as a type an object that wears it cannot wear`);
@@ -1585,10 +1577,9 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     push(h, { k: 'mat', id: thing, name, type, num, colors, flags, maps, nodes });
   }
 
-  /** A slot that this thing may take: whole, below the limit, and held by nothing else. */
+  /** A slot that this thing may take: whole, and held by nothing else. */
   function slotFor(h: Host, value: unknown, light: boolean, thing: number, panel = false): number {
-    const slot = whole(value, 'a slot', 0, 2 ** 31);
-    if (slot >= h.limits.objects) throw over(thing, `slot ${slot} is not below the limit of ${h.limits.objects} objects`);
+    const slot = whole(value, 'a slot', 0, MAX_ID);
     const holder = h.slots.get(slot);
     if (holder && (holder.light !== light || holder.id !== thing || (holder.panel === true) !== panel)) {
       throw amiss(thing, `slot ${slot} is held by ${holder.panel ? 'panel' : holder.light ? 'light' : 'object'} ${holder.id}`);
@@ -1630,12 +1621,8 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     const count = Math.floor(clamp(h, raw.count, least, most, least, thing, `object ${thing}'s count`));
 
     const triangles = trianglesOf(kind, drawn, count);
-    const objects = h.held.objects + h.held.lights + (old ? 0 : 1);
-    if (objects > h.limits.objects) throw over(thing, `object ${thing} would make ${objects} objects and lights, over the limit of ${h.limits.objects}`);
     const instances = h.held.instances - (old && old.kind === 'inst' ? old.count : 0) + (kind === 'inst' ? count : 0);
-    if (instances > h.limits.instances) throw over(thing, `object ${thing} would make ${instances} instances, over the limit of ${h.limits.instances}`);
     const total = h.held.triangles - (old ? old.triangles : 0) + triangles;
-    if (total > h.limits.triangles) throw over(thing, `object ${thing} draws ${triangles} triangles and would make ${total}, over the limit of ${h.limits.triangles}`);
     const envs = h.envs - (old && old.env ? 1 : 0) + (env ? 1 : 0);
     if (envs > MAX_ENV_OBJECTS) throw over(thing, `object ${thing} would make ${envs} objects of the environment, over the ${MAX_ENV_OBJECTS} it may have`);
 
@@ -1681,11 +1668,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     if (num.length !== LIGHT.LENGTH) throw amiss(thing, `light ${thing} has ${num.length} numbers and the wire names ${LIGHT.LENGTH}`);
     if (shadow && shadow.length !== SHADOW.LENGTH) throw amiss(thing, `light ${thing}'s shadow has ${shadow.length} numbers and the wire names ${SHADOW.LENGTH}`);
     const old = h.lights.get(thing);
-    if (!old) {
-      if (h.held.lights + 1 > h.limits.lights) throw over(thing, `light ${thing} would be one more than the limit of ${h.limits.lights}`);
-      const objects = h.held.objects + h.held.lights + 1;
-      if (objects > h.limits.objects) throw over(thing, `light ${thing} would make ${objects} objects and lights, over the limit of ${h.limits.objects}`);
-    }
+    if (!old && h.held.lights + 1 > h.limits.lights) throw over(thing, `light ${thing} would be one more than the limit of ${h.limits.lights}`);
     // The arrays are the gate's own now, so they are set right in place.
     num = tight(num);
     const set = (array: Float32Array, at: number, low: number, high: number, otherwise: number, what: string) => {
@@ -1828,15 +1811,10 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     const channels = raw.channels.map((channel) => typed<Float32Array>(channel, 'a sound\'s channel', [Float32Array]));
     if (channels.length === 2 && channels[0].length !== channels[1].length) throw amiss(thing, `sound ${thing}'s channels are of two lengths`);
     const cost = THING_BYTES + channels.length * channels[0].byteLength;
-    const seconds = (channels.length * channels[0].length) / rate;
-    const old = h.sounds.get(thing);
-    const total = h.seconds - (old ? old.seconds : 0) + seconds;
-    if (total > h.limits.soundSeconds) throw over(thing, `sound ${thing} would make ${total.toFixed(1)} seconds of sound held, over the limit of ${h.limits.soundSeconds}`);
-    const bytes = h.held.bytes - (old ? old.bytes : 0) + cost;
+    const bytes = h.held.bytes - (h.sounds.get(thing) ?? 0) + cost;
     if (bytes > h.limits.bytes) throw over(thing, `sound ${thing} would make ${bytes} bytes held, over the limit of ${h.limits.bytes}`);
-    h.seconds = total;
     h.held.bytes = bytes;
-    h.sounds.set(thing, { bytes: cost, seconds });
+    h.sounds.set(thing, cost);
     push(h, { k: 'sound', id: thing, rate, channels: channels.map(tight) });
   }
 
@@ -1923,8 +1901,6 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     if (total > PANEL_LIMITS.nodes) throw over(thing, `panel ${thing} would make ${total} nodes of panels, over the limit of ${PANEL_LIMITS.nodes}`);
     const characters = h.panelText - (old ? old.text : 0) + text;
     if (characters > PANEL_LIMITS.text) throw over(thing, `panel ${thing} would make ${characters} characters of text in panels, over the limit of ${PANEL_LIMITS.text}`);
-    const objects = h.held.objects + h.held.lights + (old ? 0 : 1);
-    if (objects > h.limits.objects) throw over(thing, `panel ${thing} would make ${objects} objects and lights, over the limit of ${h.limits.objects}`);
     if (old) h.slots.delete(old.slot);
     else h.held.objects += 1;
     h.slots.set(slot, { light: false, id: thing, panel: true });
@@ -2980,7 +2956,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
       stamps: new Float64Array(MAX_MESSAGES_A_SECOND).fill(-Infinity), at: 0,
       geoms: new Map(), texs: new Map(), unis: new Map(), bufs: new Map(), mats: new Map(), objs: new Map(), lights: new Map(), sounds: new Map(),
       voices: new Map(), acts: new Set(), slots: new Map(), held: { bytes: 0, objects: 0, triangles: 0, instances: 0, materials: 0, lights: 0 },
-      seconds: 0, shadows: 0, envs: 0, world: null, worldTexs: [], worldUnis: [], computeBufs: [], stepsWork: 0, onceTold: { at: -Infinity, since: 0 },
+      shadows: 0, envs: 0, world: null, worldTexs: [], worldUnis: [], computeBufs: [], stepsWork: 0, onceTold: { at: -Infinity, since: 0 },
       emitters: new Map(), emitWork: 0, emitTold: { at: -Infinity, since: 0 },
       items: [], waiting: new Map(), computes: [], reorder: false, states: [], stateBytes: 0, stale: false, built: false, builtTaken: false,
       logs: [], fails: [], reports: [], dirty: false, sent: false, told: 0, untold: 0, logSecond: -1, logCount: 0, logsDropped: 0,

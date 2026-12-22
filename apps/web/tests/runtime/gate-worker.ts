@@ -86,7 +86,7 @@ function bench(): Record<string, number> {
   let posted = 0;
   const inner: GateScope = { postMessage: () => void (posted += 1), onmessage: null };
   runGate(inner, ops);
-  const start = { t: 'start', main: 'm', files: [], size: [1, 1, 1], limits: { ...LIMITS, triangles: 1e9 }, backend: 'webgpu', immersive: false, seed: new Uint8Array(32), outside: false, init: true, name: new Uint8Array(32) };
+  const start = { t: 'start', main: 'm', files: [], size: [1, 1, 1], limits: LIMITS, backend: 'webgpu', immersive: false, seed: new Uint8Array(32), outside: false, init: true, name: new Uint8Array(32) };
   inner.onmessage!({ data: { t: 'open', host: 'bench', port: fake, start } } as MessageEvent);
   const send = (data: unknown) => fake.onmessage!({ data, ports: [] });
   const frame = () => inner.onmessage!({ data: { t: 'frame', n: 0, entered: null, f: new Float32Array(TICK.LENGTH) } } as MessageEvent);
