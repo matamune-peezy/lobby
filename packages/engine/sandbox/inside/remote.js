@@ -302,13 +302,15 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     };
     if (image.data && ArrayBuffer.isView(image.data)) {
       const d = image.data;
+      if (t.isDataArrayTexture) base.layers = image.depth;
       let format = null;
       if (t.format === THREE.RGBAFormat && t.type === THREE.UnsignedByteType && (d instanceof Uint8Array || d instanceof Uint8ClampedArray)) format = 'rgba8';
+      else if (t.format === THREE.RGFormat && t.type === THREE.UnsignedByteType && d instanceof Uint8Array) format = 'rg8';
       else if (t.format === THREE.RedFormat && t.type === THREE.UnsignedByteType && d instanceof Uint8Array) format = 'r8';
       else if (t.format === THREE.RGBAFormat && t.type === THREE.HalfFloatType && d instanceof Uint16Array) format = 'rgba16f';
       else if (t.format === THREE.RGBAFormat && t.type === THREE.FloatType && d instanceof Float32Array) format = 'rgba32f';
-      if (format === null) { note('texture-format', 'a data texture that is not RGBA of 8 bits, half floats or floats, or red of 8 bits'); return null; }
-      if (d.length !== w * h * WIRE.TEX_CHANNELS[format]) { note('texture-length', 'a data texture whose data is not width x height x channels long'); return null; }
+      if (format === null) { note('texture-format', 'a data texture that is not RGBA of 8 bits, half floats or floats, or R or RG of 8 bits'); return null; }
+      if (d.length !== w * h * (base.layers ?? 1) * WIRE.TEX_CHANNELS[format]) { note('texture-length', 'a data texture whose data is not width x height x layers x channels long'); return null; }
       // Copied: the program may write into its data again and mark it.
       const data = d instanceof Uint8ClampedArray ? new Uint8Array(d) : d.slice();
       stats.copied += data.byteLength;

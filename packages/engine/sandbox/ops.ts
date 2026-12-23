@@ -209,7 +209,7 @@ const quote = (x: unknown): string => typeof x === 'string' ? `\`${x.slice(0, 40
  * costs together are within `limits.nodeCost`, no chain of entries is longer than `MAX_DEPTH`, and there
  * are at most `MAX_VARYINGS` varyings.
  */
-export function checkTable(table: unknown, limits: { nodes: number; nodeCost: number; sampledWork?: number }, alive: (kind: 'tex' | 'uni' | 'buf', id: number) => boolean, use: TableUse): string | null {
+export function checkTable(table: unknown, limits: { nodes: number; nodeCost: number; sampledWork?: number }, alive: (kind: 'tex' | 'uni' | 'buf', id: number) => boolean, use: TableUse, array: (id: number) => boolean = () => false): string | null {
   try {
     if (!Array.isArray(table)) return 'a node table must be an array';
     const length = table.length;
@@ -284,6 +284,8 @@ export function checkTable(table: unknown, limits: { nodes: number; nodeCost: nu
           const source = (table as NodeEntry[])[(a as number[])[j]];
           if (use !== 'surface' || source.o !== 'texture' || source.a?.length)
             return `node ${i} parameter ${j + 1} needs a surface texture(map)`;
+          if (type !== 'sampler' && array(source.r!) !== (type === 'texture_2d_array<f32>'))
+            return `node ${i} parameter ${j + 1} has the wrong texture dimension`;
         }
         if (limits.sampledWork !== undefined && shape.params.some(type => type.startsWith('texture_'))) {
           sampled += shape.cost;

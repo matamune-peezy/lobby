@@ -165,3 +165,12 @@ test('sampled work has a separate allowance without lifting the ordinary node li
   assert.equal(tableCost(table, sampled),16);
   assert.equal(sampled.work,16384);
 });
+
+test('array views require matching WGSL texture dimensions', async () => {
+  const { checkTable } = await import('../sandbox/ops.ts');
+  const w = 'fn layer(t: texture_2d_array<f32>) -> vec4f { return textureLoad(t, vec2i(0), 2, 0); }';
+  const table = [{o:'texture',r:1},{o:'wgsl',w,a:[0]}];
+  const check = layers => checkTable(table, {nodes:32,nodeCost:2048}, () => true, 'surface', () => layers);
+  assert.equal(check(true), null);
+  assert.match(check(false), /dimension/);
+});

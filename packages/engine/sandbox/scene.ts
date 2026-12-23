@@ -924,8 +924,8 @@ export function createInteriorScene(
     let texels = 0;
     for (const texture of texturesOf(next)) {
       if (uploaded.has(texture)) continue;
-      const image = texture.image as { width?: number; height?: number };
-      const size = (Number(image.width) || 0) * (Number(image.height) || 0) * (texture.generateMipmaps ? 4 / 3 : 1);
+      const image = texture.image as { width?: number; height?: number; depth?: number };
+      const size = (Number(image.width) || 0) * (Number(image.height) || 0) * (Number(image.depth) || 1) * (texture.generateMipmaps ? 4 / 3 : 1);
       if (texels > 0 && (texels + size > TEXELS_A_FRAME || performance.now() - began >= UPLOAD_MS)) return 'textures';
       try {
         renderer.initTexture(texture);

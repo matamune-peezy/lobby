@@ -966,7 +966,7 @@ export type Item =
    * (Uint8Array for rgba8 and r8, Uint16Array for rgba16f, Float32Array for rgba32f). A bitmap's own
    * width and height must equal `w` and `h`. `flip`: the rows are bottom to top (three's flipY).
    */
-  | { k: 'tex'; id: number; w: number; h: number; format: TexFormat;
+  | { k: 'tex'; id: number; w: number; h: number; layers?: number; format: TexFormat;
       data: Uint8Array | Uint16Array | Float32Array | null; bitmap: ImageBitmap | null;
       wrap: [Wrap, Wrap]; filter: [min: Filter, mag: Filter]; mips: boolean; aniso: number; srgb: boolean; flip: boolean;
       repeat: [number, number]; offset: [number, number] }
@@ -1146,7 +1146,7 @@ export interface Attr {
   inst: boolean;
 }
 
-export type TexFormat = 'rgba8' | 'r8' | 'rgba16f' | 'rgba32f';
+export type TexFormat = 'rgba8' | 'r8' | 'rg8' | 'rgba16f' | 'rgba32f';
 export type Wrap = 'repeat' | 'clamp' | 'mirror';
 export type Filter = 'nearest' | 'linear' | 'mip';
 export type UniType = 'float' | 'vec2' | 'vec3' | 'vec4';
@@ -1155,8 +1155,8 @@ export type ObjKind = 'mesh' | 'inst' | 'points' | 'line' | 'segments' | 'sprite
 export type LightKind = 'ambient' | 'hemisphere' | 'directional' | 'point' | 'spot';
 export type Tone = 'none' | 'aces' | 'agx' | 'neutral' | 'reinhard';
 
-export const TEX_CHANNELS: Readonly<Record<TexFormat, number>> = { rgba8: 4, r8: 1, rgba16f: 4, rgba32f: 4 };
-export const TEX_TEXEL_BYTES: Readonly<Record<TexFormat, number>> = { rgba8: 4, r8: 1, rgba16f: 8, rgba32f: 16 };
+export const TEX_CHANNELS: Readonly<Record<TexFormat, number>> = { rgba8: 4, r8: 1, rg8: 2, rgba16f: 4, rgba32f: 4 };
+export const TEX_TEXEL_BYTES: Readonly<Record<TexFormat, number>> = { rgba8: 4, r8: 1, rg8: 2, rgba16f: 8, rgba32f: 16 };
 export const UNI_SIZE: Readonly<Record<UniType, number>> = { float: 1, vec2: 2, vec3: 3, vec4: 4 };
 export const MAX_UNIFORM_COUNT = 64;
 export const MAX_ANISOTROPY = 8;

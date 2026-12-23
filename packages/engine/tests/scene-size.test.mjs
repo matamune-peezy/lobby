@@ -181,3 +181,26 @@ test('the gate of a host\'s copy holds nothing of what is drawn', () => {
   assert.deepEqual([page.objs.size, page.mats.size, page.ended], [0, 0, []]);
   assert.match(page.reports[0].message, /the host's copy of a program draws nothing/);
 });
+
+test('layered RG textures cross the gate, charge each layer and release on removal', () => {
+  function draw(layers) {
+    const { mv, page, sync } = program();
+    const map = new THREE.DataArrayTexture(new Uint8Array(8 * 8 * layers * 2), 8, 8, layers);
+    map.format = THREE.RGFormat;
+    const material = new THREE.MeshBasicMaterial();
+    const { texture, wgslFn } = self.__mv_tsl.exports;
+    material.colorNode = wgslFn('fn layer(t: texture_2d_array<f32>) -> vec4f { return textureLoad(t, vec2i(0), 0, 0); }')(texture(map));
+    const [mesh] = row(mv.scene, 1, material);
+    const sent = sync();
+    const item = sent.flatMap(m => m.items ?? []).find(i => i.k === 'tex');
+    assert.equal(item.layers, layers);
+    assert.equal(item.format, 'rg8');
+    assert.deepEqual([page.reports, page.ended], [[], []]);
+    const used = page.held.bytes;
+    mesh.removeFromParent();
+    sync();
+    assert.equal(page.held.bytes, 0);
+    return used;
+  }
+  assert.equal(draw(6) - draw(3), 512);
+});

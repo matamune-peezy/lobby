@@ -227,7 +227,8 @@
  *   `scaleNode` and `rotationNode` of sprites). Once `positionNode` is set, `positionLocal` read in
  *   the other nodes (also through `varying`) is the place it moved the vertex to, not the
  *   geometry's: take a quad's own corner from `uv()`.
- * - A texture is a `DataTexture` (RGBA of 8 bits, of half floats or of floats, or red of 8 bits)
+ * - A texture is a `DataTexture` (RGBA of 8 bits, of half floats or of floats, or red or RG of 8 bits)
+ *   or DataArrayTexture of the same formats (1 to 256 layers, packed layer by layer)
  *   or a `CanvasTexture` over an `OffscreenCanvas` drawn with a '2d' context. A side is at most
  *   4,096 texels. `getContext` gives '2d' and nothing else: no WebGL and no WebGPU in the sandbox.
  * - Lights are `AmbientLight`, `HemisphereLight`, `DirectionalLight`, `PointLight` and
@@ -1046,7 +1047,7 @@
  *   struct, no `var<...>`; a member is a swizzle; an array holds at most 256 numbers; plain ASCII;
  *   16,384 characters at most, 32,768 for all the texts of one table. The called function's
  *   parameters (up to 24) and result are f32, i32, u32, bool, vectors of those or square matrices of f32.
- *   On a surface, pass texture(map) for each texture_2d<f32> or sampler argument. Read
+ *   On a surface, pass texture(map) for each texture_2d<f32>, texture_2d_array<f32> or sampler argument. Read
  *   with textureLoad or textureSampleLevel (16 units), textureDimensions and textureNumLevels.
  *   For nearest-only or RGBA32F data use textureLoad. A sampler needs a filtered texture.
  *   Mesh depthNode writes device depth clamped to [0,1]. Project with cameraProjectionMatrix

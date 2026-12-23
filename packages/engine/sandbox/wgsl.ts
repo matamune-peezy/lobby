@@ -75,7 +75,7 @@ const BUILTINS = new Set(('abs acos acosh asin asinh atan atan2 atanh ceil clamp
   + 'faceForward floor fma fract inverseSqrt ldexp length log log2 max min mix normalize pow radians reflect refract round saturate select '
   + 'sign sin sinh smoothstep sqrt step tan tanh transpose trunc all any countLeadingZeros countOneBits countTrailingZeros extractBits '
   + 'firstLeadingBit firstTrailingBit insertBits reverseBits pack4x8snorm pack4x8unorm pack2x16snorm pack2x16unorm pack2x16float '
-  + 'unpack4x8snorm unpack4x8unorm unpack2x16snorm unpack2x16unorm unpack2x16float bitcast quantizeToF16 textureDimensions textureSampleLevel textureLoad textureNumLevels sampler texture_2d').split(' '));
+  + 'unpack4x8snorm unpack4x8unorm unpack2x16snorm unpack2x16unorm unpack2x16float bitcast quantizeToF16 textureDimensions textureSampleLevel textureLoad textureNumLevels sampler texture_2d texture_2d_array').split(' '));
 /** Names the language has that a text may not use, with why: said rather than written anew, so the author learns it here. */
 const REFUSED: Record<string, string> = {
   struct: 'a struct', alias: 'an alias', override: 'an override', enable: 'an extension', requires: 'an extension', diagnostic: 'a diagnostic',
@@ -261,7 +261,7 @@ function read(text: string): Reading {
       if (t[k + 1]?.s !== ':') refuse(t[k].line, 'a parameter is written name: type');
       const kind = t[k + 2]?.s;
       const type = kind === 'sampler' ? { text: kind, end: k + 3 }
-        : kind === 'texture_2d' && t[k + 3]?.s === '<' && t[k + 4]?.s === 'f32' && t[k + 5]?.s === '>'
+        : (kind === 'texture_2d' || kind === 'texture_2d_array') && t[k + 3]?.s === '<' && t[k + 4]?.s === 'f32' && t[k + 5]?.s === '>'
           ? { text: kind + '<f32>', end: k + 6 } : readType(t, k + 2);
       params.push(type.text);
       k = type.end;
