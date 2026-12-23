@@ -32,7 +32,7 @@ fn sent(client: &mut Client) -> Vec<(PeerKey, PeerReliable)> {
     let words = |output| match output {
         ClientOutput::SendReliable {
             peer,
-            message: message @ (PeerReliable::About { .. } | PeerReliable::Say { .. }),
+            message: message @ (PeerReliable::About { .. } | PeerReliable::Say { .. } | PeerReliable::Emote { .. }),
         } => Some((peer, message)),
         _ => None,
     };
@@ -181,4 +181,75 @@ fn only_share_a_name_with_a_host_on_entry_and_by_choice() {
     assert_eq!(client.say("hello", T), Said::To(0));
     client.set_presence(false, T);
     assert_eq!(sent(&mut client), [(peer, about(b""))]);
+}
+
+#[test]
+fn emotes_send_a_clip_once_per_slot_and_link_and_never_to_an_older_version() {
+    for version in [1, mv_proto::EMOTE_VERSION - 1] {
+        let (mut old, _) = joined(version);
+        assert!(old.set_emote(1, vec![], T));
+        assert!(drain(&mut old).is_empty(), "to version {version}");
+    }
+    let (mut client, peer) = joined(PEER_VERSION);
+    let sent = |client: &mut Client| {
+        drain(client)
+            .into_iter()
+            .filter_map(|out| match out {
+                ClientOutput::SendReliable { peer, message: PeerReliable::Emote { id, clip, elapsed_ms } } => {
+                    Some((peer, id, clip.len(), elapsed_ms))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let max = mv_proto::MAX_EMOTE_LEN;
+    assert!(!client.set_emote(9, vec![0; max + 1], T));
+    assert!(!client.set_emote(17, vec![1], T));
+    assert!(!client.set_emote(1, vec![2], T));
+    assert!(!client.set_emote(9, vec![], T));
+    assert!(client.set_emote(9, vec![1; max], T));
+    assert_eq!(sent(&mut client), [(peer, 9, max, 0)]);
+    assert!(client.set_emote(0, vec![], T));
+    assert!(client.set_emote(9, vec![1; max], T));
+    assert_eq!(sent(&mut client), [(peer, 0, 0, 0), (peer, 9, 0, 0)]);
+    assert!(client.set_emote(9, vec![2; max], T));
+    assert_eq!(sent(&mut client), [(peer, 9, max, 0)]);
+    let third = device(3);
+    introduce(&mut client, N0, &third, true, true, T + 40);
+    join(&mut client, &third, T + 40);
+    assert_eq!(sent(&mut client), [(third.key.public(), 9, max, 40)]);
+    client.link_reliable(peer, PeerReliable::Emote { id: 12, clip: vec![0; max + 1], elapsed_ms: 0 }, T + 41);
+    assert!(drain(&mut client).is_empty());
+}
+
+#[test]
+fn ground_poses_are_built_in_and_leave_the_custom_slots_alone() {
+    let (mut client, peer) = joined(PEER_VERSION);
+    for id in [17, 18] {
+        assert!(!client.set_emote(id, vec![1], T));
+        assert!(client.set_emote(id, vec![], T));
+        assert_eq!(sent(&mut client), [(peer, PeerReliable::Emote { id, elapsed_ms: 0, clip: vec![] })]);
+        client.link_reliable(peer, PeerReliable::Emote { id, elapsed_ms: 0, clip: vec![1] }, T);
+        assert!(drain(&mut client).is_empty());
+    }
+    assert!(!client.set_emote(19, vec![], T));
+}
+
+#[test]
+fn fast_emote_changes_coalesce_without_using_the_chat_budget() {
+    let (mut client, peer) = joined(PEER_VERSION);
+    for _ in 0..WORDS_BURST {
+        client.set_emote(1, vec![], T);
+    }
+    drain(&mut client);
+    client.set_emote(3, vec![], T);
+    client.set_emote(0, vec![], T);
+    assert!(drain(&mut client).is_empty());
+    assert_eq!(client.say("hello", T), Said::To(1));
+    drain(&mut client);
+    client.tick(T + EVERY);
+    assert!(drain(&mut client).iter().any(|out| matches!(
+        out,
+        ClientOutput::SendReliable { peer: who, message: PeerReliable::Emote { id: 0, .. } } if *who == peer
+    )));
 }

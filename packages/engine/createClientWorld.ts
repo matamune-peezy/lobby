@@ -15,6 +15,7 @@ import { ClientContent } from './systems/ClientContent';
 import { ClientControls } from './systems/ClientControls';
 import { ClientCrowd } from './systems/ClientCrowd';
 import { ClientCrowdBench } from './systems/ClientCrowdBench';
+import { ClientEmotes } from './systems/ClientEmotes';
 import { ClientEntities } from './systems/ClientEntities';
 import { ClientFollows } from './systems/ClientFollows';
 import { ClientGraphics } from './systems/ClientGraphics';
@@ -120,6 +121,7 @@ export function createClientWorld(): World {
   world.register('account', ClientAccount);
   world.register('avatars', ClientAvatars);
   world.register('mounts', ClientMounts);
+  world.register('emotes', ClientEmotes);
   world.register('follows', ClientFollows);
   world.register('chat', ClientChat);
   world.register('auras', ClientAuras);

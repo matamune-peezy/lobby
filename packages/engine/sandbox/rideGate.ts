@@ -10,6 +10,7 @@ const MAX_TEXT = 300;
 let port: MessagePort | undefined;
 let owed = 0;
 let ready = false;
+let baking = false;
 
 function end(text: string): void {
   port?.close();
@@ -19,11 +20,16 @@ function end(text: string): void {
 
 function heard({ data }: MessageEvent): void {
   if (!port) return;
-  if (data instanceof Float64Array) {
+  // At most eight 4096-byte clips in decimal JSON and their titles.
+  if (baking && typeof data === 'string' && data.length <= 140000) {
+    port.close();
+    port = undefined;
+    page.postMessage(data);
+  } else if (!baking && data instanceof Float64Array) {
     if (owed < 1 || data.length !== ANSWER || !data.every(Number.isFinite)) return end('It answered what it was not asked.');
     owed -= 1;
     page.postMessage(data.slice());
-  } else if (data?.t === 'ready' && !ready) {
+  } else if (!baking && data?.t === 'ready' && !ready) {
     ready = true;
     page.postMessage({ t: 'ready' });
   } else end(data?.t === 'fail' && typeof data.text === 'string' ? data.text.slice(0, MAX_TEXT) : 'It answered what it was not asked.');
@@ -31,6 +37,7 @@ function heard({ data }: MessageEvent): void {
 
 page.onmessage = ({ data, ports }) => {
   if (ports[0]) {
+    baking = data.t === 'bake';
     port = ports[0];
     port.onmessage = heard;
   } else if (data.t === 'step') owed += 1;

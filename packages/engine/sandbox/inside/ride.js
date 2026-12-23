@@ -161,6 +161,11 @@
     port = event.ports[0];
     port.onmessage = ({ data }) => {
       if (over) return;
+      if (data.t === 'bake') {
+        over = true;
+        try { send(bakeEmotes(data.code, data.joints)); } catch (error) { fail(said(error)); }
+        return;
+      }
       if (data.t === 'start') return start(data.code);
       try { step(data.state, data.keys); } catch (error) { fail(said(error)); }
     };

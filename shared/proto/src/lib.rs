@@ -118,14 +118,14 @@ pub const MAX_ROUTES: u16 = 1024;
 /// on their link, and what a block's host serves. Version 1 is everything this crate describes, as of
 /// [`RELEASE`] 1. Version 2 adds [`PeerReliable::Files`]. Version 3 adds links to a standalone host over a
 /// WebSocket (*Links over a WebSocket* at [`Signal`]), and has room for programs of [`MAX_PROGRAM_LEN`], of which
-/// an older peer takes a fourth.
+/// an older peer takes a fourth. Version 4 adds [`PeerReliable::Emote`].
 ///
 /// Each peer tells its nodes the newest and the oldest version it speaks
 /// ([`ClientToNode::Speaks`]). Two peers are **compatible** if the newest of each is at least the
 /// oldest of the other, and the version between them is the lower of their two newest. A node
 /// introduces only compatible peers, and tells each the other's newest where it is not its own
 /// ([`NodeToClient::Versions`]).
-pub const PEER_VERSION: u16 = 3;
+pub const PEER_VERSION: u16 = 4;
 /// First peer version whose visitors ask a standalone host for its address first: see *Links over a WebSocket* at
 /// [`Signal`].
 pub const SOCKET_VERSION: u16 = 3;
@@ -134,6 +134,15 @@ pub const FILES_VERSION: u16 = 2;
 /// The oldest version of what two peers say to each other that is still spoken. See
 /// [`PEER_VERSION`].
 pub const PEER_VERSION_OLDEST: u16 = 1;
+/// First version that can play gestures.
+pub const EMOTE_VERSION: u16 = 4;
+/// Largest packed custom animation.
+pub const MAX_EMOTE_LEN: usize = 4096;
+
+/// Fingerprint for deciding whether a link has already been sent a clip.
+pub fn emote_hash(clip: &[u8]) -> [u8; 16] {
+    blake3::hash(clip).as_bytes()[..16].try_into().unwrap()
+}
 
 /// How long a node leaves a session without a message, in milliseconds. When it has had nothing to say
 /// for this long it sends [`NodeToClient::Alive`].
@@ -1476,6 +1485,21 @@ pub enum PeerReliable {
         /// The address the names are put behind.
         address: String,
     },
+    /// The sender started, restarted or stopped a gesture. Sent on change and on joining
+    /// during playback, to players speaking at least [`EMOTE_VERSION`]. Each link starts
+    /// with empty slots. In each direction a separate bucket at the rates of [`PeerReliable::Say`]
+    /// bounds these messages. Excess outgoing changes coalesce to the latest state.
+    Emote {
+        /// 0 stops, 1..=8 are the original gestures, 9..=16 are the sender's custom slots,
+        /// 17 sits on the ground and 18 lies down.
+        id: u8,
+        /// Age at send, in milliseconds, for a peer joining mid-animation.
+        elapsed_ms: u32,
+        /// Only for custom slots. Up to [`MAX_EMOTE_LEN`] bytes of animation data replace
+        /// that slot. Empty replays the last clip for that slot on this reliable link.
+        #[serde(with = "serde_bytes_vec")]
+        clip: Vec<u8>,
+    },
 }
 
 /// What peers send each other on the unreliable `pose` channel.
@@ -1974,6 +1998,15 @@ mod tests {
         assert_eq!(ClientToNode::decode(&following.encode()), Ok(following));
         let most = ClientToNode::Following { people: vec![identity; MAX_FOLLOWING] };
         assert!(most.encode().len() <= MAX_NODE_MESSAGE_LEN, "{}", most.encode().len());
+    }
+
+    #[test]
+    fn a_full_emote_round_trips_after_files() {
+        let msg = PeerReliable::Emote { id: 16, elapsed_ms: u32::MAX, clip: vec![255; MAX_EMOTE_LEN] };
+        let bytes = msg.encode();
+        assert_eq!(bytes[0], 6);
+        assert!(bytes.len() <= MAX_PEER_RELIABLE_LEN);
+        assert_eq!(PeerReliable::decode(&bytes), Ok(msg));
     }
 
     #[test]

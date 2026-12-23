@@ -44,6 +44,21 @@ You ride each save at once. `mount-status.txt` and three pictures beside the fil
 came of it. Nearby players get the look, up to 320 packed bytes and 2,000 triangles. The code
 runs in a sandbox on your page alone. Browsers without live folder access can import both files.
 
+## Make emotes
+
+Hold **G**, aim at a motion and release. On touch screens drag from the smile button.
+Release in the centre to cancel. Choose a loop again to stop it. **Sit**, **Lay** and **Dance**
+also stop when you move.
+
+In **Tab → User → Emotes**, select a slot to preview it or assign a built-in motion.
+Choose your avatar folder to get `emotes.js` and `EMOTES.md`, then use **Copy for your agent**
+or edit the example yourself. Each save updates the wheel, `emotes-status.txt` and a sheet
+of poses in `emotes-preview.png`. A rejected save leaves the last working motions in place.
+You can also import `emotes.js` directly.
+
+The script runs in a sandbox on your page. Nearby players receive only the motion you play,
+up to 4 KiB for a custom clip. Four-legged avatars nod when you emote.
+
 ## Build with an agent
 
 Give your agent [the Lobby skill](https://lobby.ws/agent/SKILL.md) and tell it what to build and where to host it.

@@ -143,6 +143,8 @@ export interface ControlBinding {
 export interface ControlsEvents {
   /** Escape or a focused pointer unlock, used to cancel placement. */
   back: [];
+  /** Focus was lost or the tablet took over. A pending release must be cancelled. */
+  cleared: [];
   looked: [];
 }
 
@@ -208,7 +210,6 @@ export class ClientControls extends System<ControlsEvents> {
   sensitivity = 1;
   #tablet = false;
   readonly #still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  readonly #held = new Map<number, string>();
   readonly #stickBase = document.getElementById('stick');
   readonly #stickKnob = document.getElementById('stick-knob');
 
@@ -340,24 +341,11 @@ export class ClientControls extends System<ControlsEvents> {
     for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) jump?.addEventListener(end, () => this.setJump(false));
     // A page that scrolls, zooms or opens a menu under a thumb is no use as a controller. CSS says
     // the same (`touch-action`), but not every browser heeds it for every gesture.
-    for (const part of [element, jump]) {
+    for (const part of [element, jump, document.getElementById('emote-pad')]) {
+      // A pad can disappear before the browser delivers the click to the canvas.
+      if (part !== element) part?.addEventListener('pointerdown', event => { this.#touching = isFinger(event); });
       part?.addEventListener('touchstart', (event) => event.preventDefault(), { passive: false });
       part?.addEventListener('contextmenu', (event) => event.preventDefault());
-    }
-
-    for (const [id, code] of [['crouch', 'KeyC']]) {
-      const pad = document.getElementById(id);
-      if (!pad) continue;
-      pad.addEventListener('pointerdown', event => {
-        // A block that takes the person hides the pad, and the canvas behind it then gets the finger's click.
-        this.#touching = isFinger(event);
-        pad.setPointerCapture(event.pointerId);
-        this.#held.set(event.pointerId, code);
-        this.#press(code);
-      });
-      pad.addEventListener('lostpointercapture', event => {
-        if (this.#held.delete(event.pointerId) && ![...this.#held.values()].includes(code)) this.#lift(code);
-      });
     }
 
     // Nothing tells the page of a key or a finger lifted while it was not looking.
@@ -376,8 +364,8 @@ export class ClientControls extends System<ControlsEvents> {
   }
 
   clearInput(): void {
+    this.emit('cleared');
     this.#keys.clear();
-    this.#held.clear();
     this.#letGo();
     this.#unlockedAt = null;
     this.#stick = null;

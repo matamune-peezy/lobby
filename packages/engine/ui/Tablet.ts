@@ -1,5 +1,6 @@
 import type { World } from '../World';
 import { AvatarPanel } from './AvatarPanel';
+import { EmotePanel } from './EmotePanel';
 import { MountPanel } from './MountPanel';
 import { OwnBlockPanel } from './OwnBlockPanel';
 import { VoicePanel } from './VoicePanel';
@@ -24,13 +25,13 @@ export function save(key: string, value: string): void {
 const desktop = [
   ['Look', 'Click, then move the mouse'], ['Move', 'W A S D or arrows'], ['Run', 'Shift'],
   ['Jump / rise', 'Space'], ['Ride (fly in a block)', 'F'], ['Crouch / descend', 'C'],
-  ['Camera', 'V or scroll'], ['Wave outside / block action', 'E'], ['Open / close tablet', 'Tab'],
+  ['Camera', 'V or scroll'], ['Block action', 'E'], ['Emotes', 'Hold G, aim and release'], ['Open / close tablet', 'Tab'],
   ['Navigate tablet', '↑ ↓ and Enter'], ['Chat', 'Enter, then Enter to send'],
   ['Diagnostics', 'I'], ['Release mouse', 'Esc'], ['Leave a block', 'Home → Leave block'],
 ];
 const mobile = [
   ['Move', 'Left stick'], ['Run', 'Push farther'], ['Look', 'Drag'], ['Jump / rise', 'A'],
-  ['Ride (fly in a block)', 'Double-tap A'], ['Camera', 'Pinch'], ['Crouch / descend', 'Hold ↓'],
+  ['Ride (fly in a block)', 'Double-tap A'], ['Camera', 'Pinch'], ['Emotes', 'Hold the smile and drag'],
   ['Leave a block', 'Home → Leave block'], ['Chat', 'Speech button, top right'],
 ];
 
@@ -44,6 +45,7 @@ export class Tablet {
   #voice?: VoicePanel;
   #avatar?: AvatarPanel;
   #mount?: MountPanel;
+  #emotes?: EmotePanel;
   #own?: OwnBlockPanel;
   #people?: PeoplePanel;
   #chat?: ChatBox;
@@ -174,6 +176,7 @@ export class Tablet {
       if (!this.world.account.me) get('new-name').focus({ preventScroll: true });
     });
     if (this.world.avatars) this.#avatar = new AvatarPanel(this.world);
+    if (this.world.emotes) this.#emotes = new EmotePanel(this.world);
     if (this.world.mounts) this.#mount = new MountPanel(this.world);
     if (this.world.ownBlock?.possible) this.#own = new OwnBlockPanel(this.world, () => this.close(false));
     if (!this.world.voice) return;
@@ -211,10 +214,10 @@ export class Tablet {
         const index = icons.findIndex(item => item === document.activeElement);
         const next = event.key === 'ArrowRight' ? index + 1 : (index < 0 ? -1 : index - 1);
         icons[(next + icons.length) % icons.length]?.focus();
-      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      } else if (!(event.target instanceof HTMLSelectElement) && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         // Leave Left/Right to sliders and Shift+Tab to the browser.
         event.preventDefault();
-        const items = [...this.dialog.querySelectorAll<HTMLElement>('button:enabled, input:enabled')]
+        const items = [...this.dialog.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled')]
           .filter(item => item.getClientRects().length);
         const index = items.findIndex(item => item === document.activeElement);
         const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -277,6 +280,7 @@ export class Tablet {
     get('title').textContent = icon?.textContent?.trim() ?? 'Home';
     for (const section of this.dialog.querySelectorAll('section')) section.hidden = section.id !== page;
     this.#mount?.show();
+    this.#emotes?.show();
     get(page).scrollTop = 0;
     this.#chat?.embed(page === 'social-chat');
     if (this.dialog.open && (home || fromLauncher)) {
@@ -324,6 +328,7 @@ export class Tablet {
     this.#own?.destroy();
     this.#avatar?.destroy();
     this.#mount?.destroy();
+    this.#emotes?.destroy();
     this.held.destroy();
   }
 }

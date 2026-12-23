@@ -18,8 +18,8 @@
       }
       * { box-sizing: border-box; }
       [hidden], .inside .outside, body:not(.inside) .in-block,
-      .steered :is(#action, #crouch, #hint, #hud), .inside #hint,
-      body:has(#placing:not([hidden])) :is(#action, #hint),
+      .steered :is(#action, #emote-pad, #hint, #hud), .inside #hint,
+      body:has(#placing:not([hidden])) :is(#action, #emote-pad, #hint),
       body:has(dialog[open]) > #chat,
       body:has(dialog[open]) :is(header, .pad, #stick, #messages, #action, #hud, #placing, #bubbles) { display: none !important; }
       html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
@@ -309,7 +309,46 @@
       #jump { right: calc(var(--right) + 24px); bottom: calc(var(--bottom) + 48px); height: 76px; width: 76px; }
       #jump::before { content: ''; position: absolute; inset: 10px; border: 2px solid; border-radius: 6px;
         clip-path: polygon(0 0,25% 0,25% 25%,75% 25%,75% 0,100% 0,100% 25%,75% 25%,75% 75%,100% 75%,100% 100%,75% 100%,75% 75%,25% 75%,25% 100%,0 100%,0 75%,25% 75%,25% 25%,0 25%); }
-      #crouch { right: calc(var(--right) + 106px); bottom: calc(var(--bottom) + 18px); }
+      #emote-pad { right: calc(var(--right) + 106px); bottom: calc(var(--bottom) + 18px); }
+      /* The same app icons appear in wheel order in User → Emotes. */
+      #emote-wheel { position: fixed; z-index: 8; pointer-events: none; top: 50%; left: 50%; transform: translate(-50%, -50%);
+        width: min(480px, 94vmin); aspect-ratio: 1; container-type: inline-size; color: white; text-align: center; }
+      #emote-wheel::before { content: ''; position: absolute; inset: -25%; border-radius: 50%;
+        background: radial-gradient(closest-side, #020611ad 0%, #0307179e 55%, transparent);
+        backdrop-filter: blur(9px); mask: radial-gradient(closest-side, black 53%, transparent); }
+      .emote-slot, .emote-centre { position: absolute; translate: -50% -50%; display: grid; justify-items: center;
+        text-shadow: 0 1px 4px #000, 0 1px 10px #000b; }
+      .emote-slot { --icon: 15cqw; width: 23%; gap: max(9px, 1.9cqw); font-size: clamp(11px, 3.35cqw, 15px);
+        font-weight: 600; letter-spacing: -.015em; line-height: 1.2; }
+      .emote-slot span, #emote-slots span { min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .emote-slot.chosen { z-index: 1; scale: 1.13; }
+      .emote-slot.chosen canvas, #emote-slots [aria-pressed=true] canvas { outline: 2px solid white; outline-offset: 3px; }
+      .emote-centre { left: 50%; top: 50%; width: 38%; gap: 1cqw; font-size: clamp(10px, 3cqw, 14px); font-weight: 500; }
+      .emote-centre strong { font-size: 6cqw; font-weight: 600; letter-spacing: -.04em; line-height: 1.1;
+        max-width: 37cqw; overflow-wrap: anywhere; text-wrap: balance; }
+      .emote-centre strong.long { font-size: 4cqw; }
+      .emote-centre span { color: #e0e6ef; }
+      #face #emotes { --column: 650px; }
+      .emote-editor { display: grid; grid-template-columns: minmax(0,1fr) 32%; align-items: center; gap: 4cqw; }
+      #emote-slots { --icon: min(7.5cqw, 62px); display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px 4px; }
+      #face #emote-slots button { flex-direction: column; gap: 8px; font-size: 13px; font-weight: 600; min-width: 0;
+        color: white; padding: 5px 2px; border-radius: 14px; background: none; }
+      .emote-config { display: grid; gap: 8px; justify-items: center; text-align: center; padding: 14px;
+        background: var(--tile); border-radius: 22px; }
+      .emote-config div { display: grid; gap: 6px; width: 100%; min-width: 0; overflow-wrap: anywhere; }
+      #emote-preview { width: 110px; max-width: 100%; height: auto; }
+      #emote-choice { width: 100%; max-width: 100%; min-width: 0; background: #303338; color: white; font: inherit;
+        border: 0; padding: 9px 12px; border-radius: 22px; }
+      #emotes p { margin: 14px 0; font-size: 14px; }
+      .emote-files { border-top: 1px solid var(--edge); }
+      #emote-message { width: 100%; }
+      #emote-error { color: #ffae9f; }
+      #emote-said { color: var(--ice); }
+      @container (max-width: 620px) {
+        .emote-editor { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 18px; }
+        .emote-config { grid-template-columns: 32% minmax(0,1fr); align-items: center; gap: 16px; text-align: left; }
+        #emote-slots { --icon: min(14cqw, 62px); gap: 10px 4px; }
+      }
       .touch #stick, .touch .pad { display: flex; }
       .touch #action kbd { display: none; }
       .touch #action { bottom: calc(var(--bottom) + 178px); }
@@ -421,8 +460,10 @@
       #launcher button { flex-direction: column; padding: 4px 10px; gap: clamp(4px, 1.6cqmin, 9px);
         font-size: clamp(12px, 3cqmin, 15px); font-weight: 600; white-space: nowrap; background: none;
         border-radius: 18px; text-shadow: 0 1px 4px #000, 0 1px 10px #000b; }
-      #launcher svg { width: var(--icon); height: var(--icon); padding: calc(var(--icon) * .17); border-radius: 25%;
+      #launcher svg, .emote-icon { width: var(--icon); height: var(--icon); padding: calc(var(--icon) * .17); border-radius: 25%;
         box-shadow: inset 0 1px 1px #ffffff96, inset 0 -2px 4px #0003, 0 4px 12px #0005; }
+      .emote-icon { flex: none; padding: calc(var(--icon) * .12); background: #000;
+        box-shadow: inset 0 0 0 1px #fff3, 0 4px 12px #0005; }
       #launcher .solid { stroke: none; fill: currentColor; }
       nav [aria-controls=people] svg { background: linear-gradient(160deg, #61e3ff, #0088ff 55%, #1640dc); }
       #own-tab svg { background: linear-gradient(145deg, #e193ff, #9553ff 48%, #5225da); }
@@ -455,7 +496,7 @@
       #social-chat #chat-send { width: 34px; height: 34px; border-radius: 50%; background: var(--ice); }
       #social-chat #chat-bar { flex: none; }
       @media (hover:hover) {
-        #launcher button:hover svg { filter: brightness(1.12); transform: translateY(-3px); }
+        #launcher button:hover svg, #emote-slots button:hover canvas { filter: brightness(1.12); transform: translateY(-3px); }
         .pages button:hover, #face #close:hover { background-color: #ffffff18; }
         #face button:is(.primary, [aria-pressed=true]):hover { background-color: #d7dbdc; }
       }
@@ -464,7 +505,9 @@
         .folding .screen > * { transition: none; }
         #face button { transition: transform .18s, background-color .18s; }
         #face button:enabled:active { transform: scale(.96); }
-        #launcher svg { transition: transform .18s ease-out; }
+        #launcher svg, #emote-slots canvas { transition: transform .18s ease-out; }
+        .emote-slot { transition: scale .12s ease-out; animation: rise .16s cubic-bezier(.18,.84,.3,1.15); }
+        .emote-centre { animation: appear .14s ease-out; }
         #face:not(.folding) #launcher button { animation: rise .32s cubic-bezier(.18,.84,.3,1.15); }
         #face section { animation: appear .2s ease-out; }
         @keyframes rise { from { transform: translateY(12px) scale(.88); opacity: 0; } }
@@ -683,7 +726,7 @@
     <pre id="hud" aria-label="Diagnostics" tabindex="0" hidden></pre>
     <div id="stick" aria-hidden="true"><div id="stick-knob"></div></div>
     <button id="jump" class="pad" aria-label="Jump, double-tap to ride">A</button>
-    <button id="crouch" class="pad" aria-label="Hold to crouch or descend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M4 21h16"/></svg></button>
+    <button id="emote-pad" class="pad" aria-label="Hold and drag to emote"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 6 8 0M9 9v1m6-1v1"/></svg></button>
     <dialog id="holder" aria-labelledby="title">
       <div id="face">
         <div class="lid" aria-hidden="true">
@@ -740,6 +783,7 @@
             <div class="pages" data-app="avatar" role="group" aria-label="User" hidden>
               <button aria-controls="avatar">Avatar</button>
               <button aria-controls="mount">Mount</button>
+              <button aria-controls="emotes">Emotes</button>
             </div>
             <div class="pages" data-app="settings" role="group" aria-label="Settings" hidden>
               <button aria-controls="settings">General</button>
@@ -841,6 +885,32 @@
               </div>
               <p id="avatar-said" role="status"></p>
               <small>Wear saves your avatar in this browser. Nearby players see the drawing. Your folder stays private.</small>
+            </section>
+            <section id="emotes" aria-label="Emotes" hidden>
+              <div class="emote-editor">
+                <div id="emote-slots" role="group" aria-label="Wheel slots"></div>
+                <div class="emote-config">
+                  <canvas id="emote-preview" width="192" height="192" aria-label="Motion preview"></canvas>
+                  <div>
+                    <strong id="emote-name"></strong>
+                    <small id="emote-budget"></small>
+                    <select id="emote-choice" aria-label="Motion for selected slot"></select>
+                  </div>
+                </div>
+              </div>
+              <p>Hold G or the smile button, aim and release. Choose a loop again to stop it.</p>
+              <div class="emote-files">
+                <p id="emote-note"></p>
+                <div class="pair">
+                  <button id="emote-folder">Choose folder</button>
+                  <button id="emote-import">Import emotes.js</button>
+                  <input type="file" id="emote-file" accept=".js" hidden />
+                  <button id="emote-copy">Copy for your agent</button>
+                </div>
+              </div>
+              <textarea id="emote-message" aria-label="Prompt for your coding agent" rows="4" readonly hidden></textarea>
+              <p id="emote-error" role="alert" hidden></p>
+              <p id="emote-said" role="status"></p>
             </section>
             <section id="mount" aria-label="Mount" hidden>
               <div id="mount-preview" role="img" aria-label="Your mount"></div>

@@ -441,6 +441,7 @@ impl ClientOptions {
 /// | `visitor-joined` | `peer` | know `peer` is a visitor of its block |
 /// | `visitor-left` | `peer` | know `peer` is a visitor of its block no longer |
 /// | `peer-program` | `peer`, `bytes` | hand the bytes to the program of the block it shares with `peer`: they are a payload the other end gave [`WebClient::send_program`] |
+/// | `peer-emote` | `peer`, `time`, `bytes` | age in ms and slot byte followed by any new animation data |
 /// | `peer-about` | `peer`, `bytes` | look at who the person at `peer` says they are, in place of what they said before: the bytes the other end gave [`WebClient::set_about`], which nobody has checked, or none |
 /// | `peer-said` | `peer`, `text` | show what the person at `peer` wrote, as text and nothing else: the person sees the same room as they do |
 /// | `friend-seen` | `peer`, `text`, `cell` | know that somebody who is followed and follows back is in this cell, new or moved; `text` is their identity in hex |
@@ -1579,6 +1580,13 @@ impl WebClient {
         taken
     }
 
+    /// Plays an animation, or stops it with zero.
+    pub fn set_emote(&mut self, id: u8, clip: &[u8], now_ms: f64) -> bool {
+        let taken = self.client.set_emote(id, clip.to_vec(), time(now_ms));
+        self.settle(time(now_ms));
+        taken
+    }
+
     /// Writes something to everybody who sees the same room as the person. Returns `sent`, or why nothing
     /// was: `too-fast` or `bad-length`, which is none or more than `mv_proto::MAX_SAY_LEN` bytes of UTF-8,
     /// 1,000. Poll the outputs afterwards.
@@ -1964,6 +1972,7 @@ impl WebClient {
             | ClientEvent::VisitRefused { .. }
             | ClientEvent::BlockLive { .. }
             | ClientEvent::BlockRefused { .. }
+            | ClientEvent::PeerEmote { .. }
             | ClientEvent::PeerAbout { .. }
             | ClientEvent::PeerSaid { .. }
             | ClientEvent::FriendSeen { .. }
@@ -2171,6 +2180,10 @@ fn output(output: ClientOutput, claimed: Option<(BlockBounds, u16)>) -> Option<O
         // The payload is the engine's to read: it crosses as it came.
         ClientOutput::Event(ClientEvent::PeerProgram { peer, payload }) => {
             Output { bytes: payload, ..Output::for_peer("peer-program", &peer) }
+        }
+        ClientOutput::Event(ClientEvent::PeerEmote { peer, id, elapsed_ms, mut clip }) => {
+            clip.insert(0, id);
+            Output { bytes: clip, time: f64::from(elapsed_ms), ..Output::for_peer("peer-emote", &peer) }
         }
         ClientOutput::Event(ClientEvent::PeerAbout { peer, statement }) => {
             Output { bytes: statement, ..Output::for_peer("peer-about", &peer) }

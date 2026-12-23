@@ -97,6 +97,11 @@ export class Pose {
     return this;
   }
 
+  /** Whether this layer replaces the joint, including a rotation back to rest. */
+  has(joint: JointName): boolean {
+    return !!(this.touched & (1 << JOINT[joint]));
+  }
+
   /** Puts the skeleton in this pose. */
   apply(rig: Rig): void {
     JOINTS.forEach((name, joint) => rig.bones[name].quaternion.fromArray(this.rotations, joint * 4));

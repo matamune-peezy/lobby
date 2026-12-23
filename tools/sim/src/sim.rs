@@ -2783,7 +2783,8 @@ impl Sim {
             ClientEvent::Exterior { .. } => self.clients[c as usize].drawings_received += 1,
             ClientEvent::SkylineProgress { .. } | ClientEvent::Crowd { .. } => {}
             // Nobody in the simulation has a name, writes or follows anybody.
-            ClientEvent::PeerAbout { .. }
+            ClientEvent::PeerEmote { .. }
+            | ClientEvent::PeerAbout { .. }
             | ClientEvent::PeerSaid { .. }
             | ClientEvent::FriendSeen { .. }
             | ClientEvent::FriendGone { .. } => {}

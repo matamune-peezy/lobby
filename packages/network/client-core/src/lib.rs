@@ -870,6 +870,17 @@ pub enum ClientEvent {
         /// The engine's bytes, at most [`MAX_PROGRAM_PAYLOAD_LEN`] of them. They may be none.
         payload: Vec<u8>,
     },
+    /// A player started or stopped an animation ([`PeerReliable::Emote`]).
+    PeerEmote {
+        /// The player.
+        peer: PeerKey,
+        /// Which slot, or zero to stop.
+        id: u8,
+        /// Age when sent.
+        elapsed_ms: u32,
+        /// Untrusted clip data, empty to reuse.
+        clip: Vec<u8>,
+    },
     /// A joined peer said who its person is ([`PeerReliable::About`]), in place of what it said before.
     /// Whether it is to be believed is the engine's to say.
     PeerAbout {
@@ -2072,7 +2083,9 @@ impl Client {
                     self.outputs.push_back(ClientOutput::Event(ClientEvent::PeerProgram { peer, payload }));
                 }
             }
-            PeerReliable::About { .. } | PeerReliable::Say { .. } => self.hear(peer, message, now_ms),
+            PeerReliable::Emote { .. } | PeerReliable::About { .. } | PeerReliable::Say { .. } => {
+                self.hear(peer, message, now_ms)
+            }
             PeerReliable::Files { address } => {
                 let Some(entry) = self.peers.get_mut(&peer) else { return };
                 if !matches!(entry.link, Link::Joined(_)) {
@@ -2502,6 +2515,7 @@ impl Client {
         self.service_visits(now_ms);
         self.service_rooms(now_ms);
         self.service_about(now_ms);
+        self.service_emotes(now_ms);
         self.service_tiles(now_ms);
         for node in self.nodes.values_mut() {
             node.ask_at_ms.retain(|_, at_ms| *at_ms > now_ms);
@@ -2553,6 +2567,7 @@ impl Client {
             .chain(self.relay_upload.deadline())
             .chain(self.rooms.due_ms())
             .chain(self.about_due_ms())
+            .chain(self.emote_due_ms())
             .chain(self.tiles_due_ms())
             .min()
     }

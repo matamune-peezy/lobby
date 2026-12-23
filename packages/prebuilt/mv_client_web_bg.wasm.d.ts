@@ -98,6 +98,7 @@ export const webclient_scenes_sent: (a: number) => number;
 export const webclient_send_program: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const webclient_served_blob: (a: number, b: number, c: number) => any;
 export const webclient_set_about: (a: number, b: number, c: number, d: number) => number;
+export const webclient_set_emote: (a: number, b: number, c: number, d: number, e: number) => number;
 export const webclient_set_exterior: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const webclient_set_facade: (a: number, b: number, c: number, d: number) => void;
 export const webclient_set_files_address: (a: number, b: number, c: number) => number;

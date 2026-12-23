@@ -1215,6 +1215,7 @@ impl Driver {
             | ClientEvent::BlockLive { .. }
             | ClientEvent::BlockRefused { .. }
             | ClientEvent::BlockSuspended
+            | ClientEvent::PeerEmote { .. }
             | ClientEvent::PeerAbout { .. }
             | ClientEvent::PeerSaid { .. }
             | ClientEvent::FriendSeen { .. }
@@ -1304,7 +1305,8 @@ impl Driver {
             // A bot draws no inside, so it stays on the street and in the room of a block whose box it is at.
             ClientEvent::PeopleInside { .. } => return,
             // A bot is nobody's friend and does not read.
-            ClientEvent::PeerAbout { .. }
+            ClientEvent::PeerEmote { .. }
+            | ClientEvent::PeerAbout { .. }
             | ClientEvent::PeerSaid { .. }
             | ClientEvent::FriendSeen { .. }
             | ClientEvent::FriendGone { .. } => return,

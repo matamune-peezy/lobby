@@ -1,5 +1,5 @@
 //! Who the person at the client says they are ([`PeerReliable::About`]) and what people write to each other
-//! ([`PeerReliable::Say`]).
+//! ([`PeerReliable::Say`]) or show each other ([`PeerReliable::Emote`]).
 //!
 //! Chat is only for people. A page can also opt into sharing its signed statement with
 //! nodes and the host of the block it is inside for activity notifications.
@@ -8,6 +8,10 @@
 use mv_proto::{MAX_ABOUT_LEN, MAX_SAY_LEN, PeerKey, PeerReliable, WORDS_BURST, WORDS_BURST_TAKEN, WORDS_EVERY_MS};
 
 use crate::{Client, ClientEvent, ClientOutput, Link, Sight};
+use mv_proto::{EMOTE_VERSION, MAX_EMOTE_LEN, emote_hash};
+
+const CUSTOM_SLOTS: std::ops::RangeInclusive<u8> = 9..=16;
+const LAST_EMOTE: u8 = 18;
 
 /// What [`Client::say`] made of a text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +57,11 @@ impl Saved {
 pub(crate) struct Words {
     sending: Saved,
     receiving: Saved,
+    gestures: Saved,
+    heard_gestures: Saved,
+    emote_due: bool,
+    // Reliable, ordered delivery lets each side keep just the most recent clip per slot.
+    sent: [Option<[u8; 16]>; 8],
     /// The peer has yet to be sent who the person is now.
     pub(crate) about_due: bool,
 }
@@ -64,6 +73,15 @@ pub(crate) struct State {
     /// Only pages report presence. Names are shared separately by choice.
     presence: Option<bool>,
     saying: Saved,
+    emote: Emote,
+}
+
+#[derive(Default)]
+struct Emote {
+    start: u64,
+    id: u8,
+    clip: Vec<u8>,
+    hash: [u8; 16],
 }
 
 impl Client {
@@ -142,6 +160,57 @@ impl Client {
         Said::To(to)
     }
 
+    /// Start or restart a built-in or custom gesture, or stop with id zero.
+    pub fn set_emote(&mut self, id: u8, clip: Vec<u8>, now_ms: u64) -> bool {
+        self.ran(now_ms);
+        if id > LAST_EMOTE || CUSTOM_SLOTS.contains(&id) == clip.is_empty() || clip.len() > MAX_EMOTE_LEN {
+            return false;
+        }
+        self.words.emote = Emote { start: now_ms, id, hash: emote_hash(&clip), clip };
+        for peer in self.listeners() {
+            if self.agreed_version(&peer) >= Some(EMOTE_VERSION) {
+                self.peers.get_mut(&peer).unwrap().words.emote_due = true;
+            }
+        }
+        self.service_emotes(now_ms);
+        true
+    }
+
+    pub(crate) fn service_emotes(&mut self, now_ms: u64) {
+        let emote = &self.words.emote;
+        for (peer, entry) in &mut self.peers {
+            let words = &mut entry.words;
+            if !words.emote_due {
+                continue;
+            }
+            if !matches!(entry.link, Link::Joined(_))
+                || self.blocks.contains_key(peer)
+                || crate::agreed_version(&self.nodes, peer) < Some(EMOTE_VERSION)
+            {
+                words.emote_due = false;
+                continue;
+            }
+            if !words.gestures.take(WORDS_BURST, now_ms) {
+                continue;
+            }
+            words.emote_due = false;
+            let id = emote.id;
+            let mut clip = vec![];
+            if CUSTOM_SLOTS.contains(&id)
+                && words.sent[usize::from(id - CUSTOM_SLOTS.start())].replace(emote.hash) != Some(emote.hash)
+            {
+                clip.clone_from(&emote.clip);
+            }
+            let elapsed_ms = now_ms.saturating_sub(emote.start).min(u64::from(u32::MAX)) as u32;
+            let message = PeerReliable::Emote { id, elapsed_ms, clip };
+            self.outputs.push_back(ClientOutput::SendReliable { peer: *peer, message });
+        }
+    }
+
+    pub(crate) fn emote_due_ms(&self) -> Option<u64> {
+        self.peers.values().filter(|p| p.words.emote_due).map(|p| p.words.gestures.ready_at_ms(WORDS_BURST)).min()
+    }
+
     /// The room the person sees, as [`PeerReliable::Say`] names it.
     fn seen_room(&self) -> Option<PeerKey> {
         match self.rooms.sight() {
@@ -203,16 +272,33 @@ impl Client {
     /// A joined peer is linked anew: it knows nothing of who the person is.
     pub(crate) fn introduce_person(&mut self, peer: PeerKey, now_ms: u64) {
         if let Some(entry) = self.peers.get_mut(&peer) {
+            entry.words.sent = Default::default();
+            entry.words.emote_due = self.words.emote.id != 0;
             entry.words.about_due = !self.words.about.is_empty();
+            self.service_emotes(now_ms);
             self.service_about(now_ms);
         }
     }
 
-    /// Takes a [`PeerReliable::About`] or a [`PeerReliable::Say`].
+    /// Takes a personal statement, message or gesture.
     pub(crate) fn hear(&mut self, peer: PeerKey, message: PeerReliable, now_ms: u64) {
+        if matches!(message, PeerReliable::Emote { .. }) && self.agreed_version(&peer) < Some(EMOTE_VERSION) {
+            return;
+        }
         let seen = self.seen_room();
         let Some(entry) = self.peers.get_mut(&peer) else { return };
         if !matches!(entry.link, Link::Joined(_)) {
+            return;
+        }
+        if let PeerReliable::Emote { id, elapsed_ms, clip } = message {
+            if id > LAST_EMOTE
+                || clip.len() > MAX_EMOTE_LEN
+                || (!CUSTOM_SLOTS.contains(&id) && !clip.is_empty())
+                || !entry.words.heard_gestures.take(WORDS_BURST_TAKEN, now_ms)
+            {
+                return;
+            }
+            self.outputs.push_back(ClientOutput::Event(ClientEvent::PeerEmote { peer, id, elapsed_ms, clip }));
             return;
         }
         let fits = match &message {

@@ -69,8 +69,8 @@ const DIVES = `function ride(me, keys, dt) {
 
 /** A page with these blocks nearby, and the person at 0,0, whose mount goes by `ride`. */
 async function page(blocks = [], ride = FLIES) {
-  const [canvas, stick, jump, button, wave] = Array.from({ length: 5 }, () => new Element());
-  const parts = { stick, jump, wave, view: button, crouch: new Element() };
+  const [canvas, stick, jump, button, emote] = Array.from({ length: 5 }, () => new Element());
+  const parts = { stick, jump, view: button, 'emote-pad': emote };
   const window = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 720, matchMedia: () => ({ matches: false }) });
   const document = Object.assign(new EventTarget(), { body: new Element(), activeElement: null, pointerLockElement: null, hidden: false, hasFocus: () => true, getElementById: (id) => parts[id] ?? null });
   Object.assign(globalThis, { window, document });
@@ -144,7 +144,7 @@ async function page(blocks = [], ride = FLIES) {
   };
   const finger = (type, pointerId, x, y, to = canvas) => say(to, type, { pointerId, pointerType: 'touch', clientX: x, clientY: y });
   return {
-    world, canvas, crouch: parts.crouch, jump, button, controls, player, body: player.body, view: world.graphics.view, window, document, run, finger,
+    world, canvas, emote, jump, button, controls, player, body: player.body, view: world.graphics.view, window, document, run, finger,
     down: key('keydown'), up: key('keyup'),
     /** Gives a block an inside that is ready, and what it is: `flies` and `asks` are its program's to say. */
     async furnish(block) {
@@ -444,10 +444,10 @@ test('the touch button is Space, and twice within 0.4 s it gets on or off a moun
 });
 
 test('the click of a finger whose pad is gone from under it does not capture the mouse', async () => {
-  const { canvas, crouch, finger } = await page();
+  const { canvas, emote, finger } = await page();
   let captured = 0;
   canvas.requestPointerLock = () => { captured += 1; };
-  finger('pointerdown', 1, 0, 0, crouch);
+  finger('pointerdown', 1, 0, 0, emote);
   say(canvas, 'click', {});
   assert.equal(captured, 0);
   say(canvas, 'pointerdown', { pointerId: 2, pointerType: 'mouse' });

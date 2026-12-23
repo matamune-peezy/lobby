@@ -110,6 +110,7 @@ export class ClientOptions {
  * | `visitor-joined` | `peer` | know `peer` is a visitor of its block |
  * | `visitor-left` | `peer` | know `peer` is a visitor of its block no longer |
  * | `peer-program` | `peer`, `bytes` | hand the bytes to the program of the block it shares with `peer`: they are a payload the other end gave [`WebClient::send_program`] |
+ * | `peer-emote` | `peer`, `time`, `bytes` | age in ms and slot byte followed by any new animation data |
  * | `peer-about` | `peer`, `bytes` | look at who the person at `peer` says they are, in place of what they said before: the bytes the other end gave [`WebClient::set_about`], which nobody has checked, or none |
  * | `peer-said` | `peer`, `text` | show what the person at `peer` wrote, as text and nothing else: the person sees the same room as they do |
  * | `friend-seen` | `peer`, `text`, `cell` | know that somebody who is followed and follows back is in this cell, new or moved; `text` is their identity in hex |
@@ -659,6 +660,10 @@ export class WebClient {
      */
     set_about(statement: Uint8Array | number[], now_ms: number): boolean;
     /**
+     * Plays an animation, or stops it with zero.
+     */
+    set_emote(id: number, clip: Uint8Array | number[], now_ms: number): boolean;
+    /**
      * A checked preview with an optional compressed close drawing.
      */
     set_exterior(parts: Uint8Array | number[], bytes: Uint8Array | number[], now_ms: number): void;
@@ -1023,6 +1028,7 @@ export interface InitOutput {
     readonly webclient_send_program: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly webclient_served_blob: (a: number, b: number, c: number) => any;
     readonly webclient_set_about: (a: number, b: number, c: number, d: number) => number;
+    readonly webclient_set_emote: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly webclient_set_exterior: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly webclient_set_facade: (a: number, b: number, c: number, d: number) => void;
     readonly webclient_set_files_address: (a: number, b: number, c: number) => number;

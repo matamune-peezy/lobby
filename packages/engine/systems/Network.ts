@@ -341,6 +341,7 @@ export interface NetworkEvents {
    * It comes only while `peer` is joined, and never from the host of a block.
    */
   peerAbout: [peer: string, statement: Uint8Array];
+  peerEmote: [peer: string, id: number, elapsed: number, clip: Uint8Array];
   /**
    * The person at `peer` wrote `text` to whoever sees what they see, and this person does: it is to be shown as text and
    * nothing else. It comes only while `peer` is joined.
@@ -901,6 +902,13 @@ export class Network extends System<NetworkEvents> {
     const taken = this.#client.set_about(statement, Date.now());
     this.#pump();
     return taken;
+  }
+
+  /** Slot zero stops playback. Custom slots supply a packed clip on every local play. */
+  setEmote(id: number, clip: Uint8Array = new Uint8Array()): void {
+    if (!this.#ready || this.#left || this.#destroyed) return;
+    this.#client.set_emote(id, clip, Date.now());
+    this.#pump();
   }
 
   /** A page has entered. Include its account statement only with the person's permission. */
@@ -1714,6 +1722,11 @@ export class Network extends System<NetworkEvents> {
           this.#programsReceived += 1;
           this.#programBytesReceived += bytes.length;
           this.emit('peerProgram', peer, bytes);
+          break;
+        }
+        case 'peer-emote': {
+          const bytes = output.bytes;
+          this.emit('peerEmote', peer, bytes[0], output.time / 1000, bytes.subarray(1));
           break;
         }
         case 'peer-about':

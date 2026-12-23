@@ -534,7 +534,12 @@ export class Avatar {
     whole.apply(rig);
 
     if (body === 'humanoid') {
-      this.aimHead(input, floating);
+      // Let a posed pelvis leave the camera height even on streets where the body usually hangs from the eye.
+      this.aimHead(input, this.layer && moving.has('hips') ? floating * (1 - this.layer.weight) : floating);
+      // The eye drives the view even when a gesture turns the visible head away from it.
+      if (this.layer) for (const joint of ['neck', 'head'] as const) {
+        if (moving.has(joint)) bones[joint].quaternion.slerp(quaternion.fromArray(moving.rotations, JOINT[joint] * 4), this.layer.weight);
+      }
     } else {
       relative.copy(this.object.quaternion).invert().multiply(input.head.rotation);
       bones.head.quaternion.multiply(quaternion.slerpQuaternions(IDENTITY, relative, 0.65));

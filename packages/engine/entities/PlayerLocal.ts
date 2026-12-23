@@ -23,7 +23,6 @@
 import * as THREE from 'three';
 import { Avatar } from '../extras/avatar/Avatar';
 import type { Drive, Tracked } from '../extras/avatar/Avatar';
-import { createGreeting } from '../extras/avatar/AvatarGreeting';
 import { EYE_HEIGHT } from '../extras/avatar/AvatarSkeleton';
 import { rearedEye, riderEye } from '../extras/avatar/Mount';
 import { FASTEST } from '../extras/world/Riding';
@@ -91,7 +90,7 @@ export class PlayerLocal extends Entity {
    * Where the person stands and where their head and hands are, in the world, as of this tick's
    * `lateUpdate`: what an avatar of them is driven with. `position` is the rig's own position,
    * so it is where the rig is at any moment. The left hand is never tracked, and the right
-   * one only while the person waves.
+   * one follows the tablet grip.
    */
   readonly drive: Drive = {
     position: this.world.graphics.rig.position,
@@ -127,12 +126,9 @@ export class PlayerLocal extends Entity {
 
   /**
    * The local pose, in the layout packages/network/client-web describes: where the rig stands, how it moves,
-   * the head in the world and, while waving, the right wrist.
+   * the head in the world and, while holding the tablet, the right wrist.
    */
   readonly #pose = new Float32Array(29);
-
-  /** Where the right wrist is at a time in seconds while the person waves, and null while they do not. */
-  readonly #greeting: ReturnType<typeof createGreeting>;
 
   readonly #button = document.getElementById('view');
 
@@ -166,7 +162,6 @@ export class PlayerLocal extends Entity {
       this.distance = 0;
       this.#showView();
     });
-    this.#greeting = createGreeting(controls);
   }
 
   /**
@@ -305,7 +300,7 @@ export class PlayerLocal extends Entity {
     this.body.motion(this.#motion).toArray(pose, 3);
     camera.getWorldPosition(head.position).toArray(pose, 6);
     camera.getWorldQuaternion(head.rotation).toArray(pose, 9);
-    const right = this.grip ?? this.#greeting(this.world.time, rig, camera.position.y);
+    const right = this.grip ?? null;
     this.drive.right = right;
     pose[21] = Number(right !== null);
     if (right) {

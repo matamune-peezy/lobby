@@ -554,7 +554,9 @@ async function player(browser, node) {
   await page.keyboard.press('v');
   await page.waitForFunction(visible, false);
   await stands('in the first person', 0, 1.6, 0);
-  await page.keyboard.press('e');
+  await page.keyboard.down('g');
+  await page.mouse.move(640, 200);
+  await page.keyboard.up('g');
   await waitFor('rightHand', 1.53, true);
   await waitFor('rightHand', 1.3, false);
   await page.click('#tablet');
@@ -3646,13 +3648,16 @@ async function tablet(browser, node) {
   await p.waitForSelector('#jump');
   await shot(p, 'landscape');
   const { touch, middle } = await fingers(phone);
-  const hold = async (id, state) => {
-    await touch('touchStart', [{ ...await middle(id), id: 1 }]);
-    await p.waitForFunction(state, true);
-    await touch('touchEnd', []);
-    await p.waitForFunction(state, false);
-  };
-  await hold('crouch', on => window.mv.controls.input.crouch === on);
+  check(!await p.locator('#crouch').count(), 'the old crouch pad is still present');
+  const smile = await middle('emote-pad');
+  const jump = await middle('jump');
+  check(smile.x < jump.x && smile.y > jump.y, 'the emote pad should be below and left of Jump');
+  await touch('touchStart', [{ ...smile, id: 1 }]);
+  await p.waitForSelector('#emote-wheel');
+  await touch('touchMove', [{ x: smile.x + 28, y: smile.y + 28, id: 1 }]);
+  await p.waitForFunction(() => document.querySelector('.emote-slot.chosen span')?.textContent === 'Sit');
+  await touch('touchEnd', []);
+  await p.waitForFunction(() => !mv.engine.emotes.open && mv.player.avatar.gesturing && !mv.controls.input.crouch);
   await touch('touchStart', [{ x: 420, y: 170, id: 1 }]);
   await touch('touchMove', [{ x: 520, y: 170, id: 1 }]);
   await touch('touchEnd', []);

@@ -343,3 +343,35 @@ test('in the air the head stays at the eye, and the shadow stays on the ground a
   assert.ok(strength[1] > 0.5 && strength[1] < 1, `the shadow 1 m up is ${strength[1]}`);
   assert.equal(strength[2], 0);
 });
+
+test('an emote may turn the visible head and neck without turning the camera', () => {
+  const at = person({ street: false });
+  at.avatar.play(pose => pose.set('neck', 0.3).set('head', 0, 0, 0.4), 1);
+  at.run(0.3);
+  near(at.avatar.object.getObjectByName('neck').rotation.x, 0.3, 0.001, 'neck');
+  near(at.avatar.object.getObjectByName('head').rotation.z, 0.4, 0.001, 'head');
+  assert.equal(at.drive.head.rotation.w, 1);
+  at.run(1);
+  assert.equal(at.avatar.gesturing, false);
+  at.avatar.dispose();
+});
+
+test('Sit and Lay settle on the ground on streets and indoors without moving the eye', async () => {
+  const { defaults } = await import('../extras/avatar/EmoteKit.ts');
+  for (const street of [false, true]) for (const clip of [defaults[3], defaults[5]]) {
+    const at = person({ street });
+    assert.ok(clip.loop && clip.fullBody);
+    at.avatar.play((pose, { time }) => clip.animate(pose, time));
+    at.run(0.5);
+    near(at.place('hips').y, 0.14, 0.025, clip.name);
+    near(at.place('head').y, clip.name === 'Sit' ? 0.7 : 0.14, 0.045, clip.name);
+    near(at.drive.head.position.y, EYE_HEIGHT, 0.001, 'camera');
+    for (const foot of ['leftFoot', 'rightFoot']) {
+      near(sole(at, foot)[0].y, 0, 0.025, clip.name + ' heel');
+    }
+    at.avatar.play(null);
+    at.run(0.5);
+    assert.ok(at.place('head').y > 1.4);
+    at.avatar.dispose();
+  }
+});

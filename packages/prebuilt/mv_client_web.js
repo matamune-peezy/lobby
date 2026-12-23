@@ -158,6 +158,7 @@ if (Symbol.dispose) ClientOptions.prototype[Symbol.dispose] = ClientOptions.prot
  * | `visitor-joined` | `peer` | know `peer` is a visitor of its block |
  * | `visitor-left` | `peer` | know `peer` is a visitor of its block no longer |
  * | `peer-program` | `peer`, `bytes` | hand the bytes to the program of the block it shares with `peer`: they are a payload the other end gave [`WebClient::send_program`] |
+ * | `peer-emote` | `peer`, `time`, `bytes` | age in ms and slot byte followed by any new animation data |
  * | `peer-about` | `peer`, `bytes` | look at who the person at `peer` says they are, in place of what they said before: the bytes the other end gave [`WebClient::set_about`], which nobody has checked, or none |
  * | `peer-said` | `peer`, `text` | show what the person at `peer` wrote, as text and nothing else: the person sees the same room as they do |
  * | `friend-seen` | `peer`, `text`, `cell` | know that somebody who is followed and follows back is in this cell, new or moved; `text` is their identity in hex |
@@ -1474,6 +1475,21 @@ export class WebClient {
         const ptr0 = passArray8ToWasm0(statement, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.webclient_set_about(this.__wbg_ptr, ptr0, len0, val2);
+        return ret !== 0;
+    }
+    /**
+     * Plays an animation, or stops it with zero.
+     * @param {number} id
+     * @param {Uint8Array | number[]} clip
+     * @param {number} now_ms
+     * @returns {boolean}
+     */
+    set_emote(id, clip, now_ms) {
+        const val2 = +id;
+        const val3 = +now_ms;
+        const ptr0 = passArray8ToWasm0(clip, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.webclient_set_emote(this.__wbg_ptr, val2, ptr0, len0, val3);
         return ret !== 0;
     }
     /**

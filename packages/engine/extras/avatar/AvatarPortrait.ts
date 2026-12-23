@@ -30,7 +30,7 @@ export async function png(canvas: HTMLCanvasElement): Promise<Uint8Array> {
 // The sprite atlas writes into an existing tile, bottom row first. This avoids
 // a canvas allocation and a canvas-to-canvas transfer for every new drawing.
 export function paintPortrait(design: Drawn, yaw: number, size: number, pixels: Uint8ClampedArray,
-  start = 0, stride = size, metres = PORTRAIT_METRES, top = PORTRAIT_TOP): void {
+  start = 0, stride = size, metres = PORTRAIT_METRES, top = PORTRAIT_TOP, bones?: readonly THREE.Matrix4[]): void {
   const depth = new Float32Array(size * size).fill(Infinity);
   const { attributes: { position, skinIndex, dye }, index } = design.geometry;
   const turn = new THREE.Matrix4().makeRotationY(yaw);
@@ -41,12 +41,13 @@ export function paintPortrait(design: Drawn, yaw: number, size: number, pixels: 
       .multiply(new THREE.Matrix4().makeRotationZ(i ? -1.36 : 1.36))
       .multiply(new THREE.Matrix4().makeTranslation(pivot.clone().negate()));
   });
+  const posed = bones?.map(bone => turn.clone().multiply(bone));
   const scale = size / metres;
   const points = Array.from({ length: position.count }, (_, i) => {
     const joint = skinIndex.getX(i);
     const arm = design.body !== 'quadruped' && joint >= JOINT.leftUpperArm && joint <= JOINT.rightHand;
     const p = new THREE.Vector3().fromBufferAttribute(position, i)
-      .applyMatrix4(arm ? arms[Number(joint >= JOINT.rightUpperArm)] : turn);
+      .applyMatrix4(posed?.[joint] ?? (arm ? arms[Number(joint >= JOINT.rightUpperArm)] : turn));
     return p.set(size / 2 - p.x * scale, (top - p.y) * scale, p.z * scale);
   });
   const normal = new THREE.Vector3(), edge = new THREE.Vector3(), color = new THREE.Color();

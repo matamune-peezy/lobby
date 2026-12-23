@@ -10,7 +10,7 @@ import { PerspectiveCamera } from 'three';
 import './resolve-ts.mjs';
 
 // The tablet and its panels are no systems, and are written in what Node does not run of TypeScript.
-const UI = `data:text/javascript,${encodeURIComponent('export class Guide {} export class Tablet {} export class PlacingBar {} export const read = () => null, save = () => {};')}`;
+const UI = `data:text/javascript,${encodeURIComponent('export class Guide {} export class Tablet {} export class EmoteWheel {} export class PlacingBar {} export const read = () => null, save = () => {};')}`;
 registerHooks({ resolve: (specifier, context, next) => (specifier.startsWith('../ui/') ? { url: UI, shortCircuit: true } : next(specifier, context)) });
 globalThis.location = { search: '' };
 globalThis.document = { getElementById: () => null };
@@ -23,6 +23,7 @@ test('the page registers its systems in the order they lean on', () => {
   const before = (first, then) => assert.ok(world.systems.indexOf(world[first]) < world.systems.indexOf(world[then]), `${first} is not before ${then}`);
   // Whoever joins is known to the entities when voice hears of them.
   before('entities', 'voice');
+  before('mounts', 'emotes');
   // A box that is placed goes by where the camera stands in this tick.
   before('controls', 'placing');
   // In `postLateUpdate` the stage is called before the inside of a block is drawn, which is the first picture of a tick.
