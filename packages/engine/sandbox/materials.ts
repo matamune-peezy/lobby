@@ -10,7 +10,7 @@
 // tone mapping and sRGB at its end (./scene.ts), so these are ordinary three materials with nothing
 // of that in them.
 import * as THREE from 'three/webgpu';
-import { uniform, uniformArray } from 'three/tsl';
+import { clamp, uniform, uniformArray } from 'three/tsl';
 import { buildNode, shared, uniformCounts, type Alive, type UniformHandle } from './nodes';
 import { MAT, MAT_COLORS, MAT_MAPS, MAT_NODES, MAT_NUMBERS, UNI_SIZE, type Item } from './wire';
 
@@ -95,7 +95,10 @@ export function buildMaterial(item: Extract<Item, { k: 'mat' }>, alive: Alive): 
   if (!material.transparent && Object.values(item.nodes).some((table) => table.some((e) => e.o === 'sceneDepth' || e.o === 'scenePosition'))) throw new Error('a surface that reads sceneDepth or scenePosition must be transparent: set transparent to true');
   for (const key of MAT_NODES[item.type]) {
     if (!Object.hasOwn(item.nodes, key)) continue;
-    try { bag[key] = buildNode(item.nodes[key], alive, 'surface', nodes); } catch (err) { throw new Error(`${key}: ${err instanceof Error ? err.message : String(err)}`); }
+    try {
+      const node = buildNode(item.nodes[key], alive, 'surface', nodes);
+      bag[key] = key === 'depthNode' ? clamp(node as THREE.Node<'float'>, 0, 1) : node;
+    } catch (err) { throw new Error(`${key}: ${err instanceof Error ? err.message : String(err)}`); }
   }
   return material;
 }

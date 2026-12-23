@@ -993,7 +993,7 @@
  * These names exist, and importing another fails by its name when the file loads:
  *
  *     float int bool vec2 vec3 vec4 color uniform uniformArray instancedArray attributeArray
- *     time deltaTime cameraPosition screenUV positionLocal positionWorld positionView positionViewDirection
+ *     time deltaTime cameraPosition cameraProjectionMatrix cameraViewMatrix screenUV positionLocal positionWorld positionView positionViewDirection
  *     positionWorldDirection normalLocal normalWorld normalView frontFacing instanceIndex vertexIndex
  *     uv attribute vertexColor varying texture triplanarTexture bumpMap normalMap
  *     add sub mul div min max and or negate abs sign floor ceil round fract sqrt inverseSqrt exp exp2
@@ -1042,22 +1042,26 @@
  *   ray, a noise of your own. Inside a block only, where it is drawn with WebGPU. What it takes:
  *   at the top only `fn` and `const`; inside a function `let`, `var`, `const`, `if`, `switch`,
  *   `loop`, `for`, `while`, `break`, `continue`, `return`, `discard`, the arithmetic, the
- *   scalar, vector and matrix types and the language's maths. No attribute (`@`), no texture (read
- *   it with `texture()` and pass the value in), no derivative (pass `dFdx(...)` in), no pointer, no
+ *   scalar, vector and matrix types and the language's maths. No attribute (`@`), no storage texture, no derivative (pass `dFdx(...)` in), no pointer, no
  *   struct, no `var<...>`; a member is a swizzle; an array holds at most 256 numbers; plain ASCII;
  *   16,384 characters at most, 32,768 for all the texts of one table. The called function's
- *   parameters and result are f32, i32, u32, bool, vectors of those or square matrices of f32.
+ *   parameters (up to 24) and result are f32, i32, u32, bool, vectors of those or square matrices of f32.
+ *   On a surface, pass texture(map) for each texture_2d<f32> or sampler argument. Read
+ *   with textureLoad or textureSampleLevel (16 units), textureDimensions and textureNumLevels.
+ *   For nearest-only or RGBA32F data use textureLoad. A sampler needs a filtered texture.
+ *   Mesh depthNode writes device depth clamped to [0,1]. Project with cameraProjectionMatrix
+ *   and cameraViewMatrix and divide clip z by w to respect the current depth convention.
  *   Every name you use is one you declare. The page writes your names anew, so the text reaches
  *   nothing of the shader around it.
  *   A text cannot run long: the page counts the work of each call (about one unit for each operator
- *   or call), and once 1,024 units are spent every loop breaks and every function returns zeros, so
- *   a text that does too much draws wrong rather than slowly. It costs its whole work, at most 1,024.
+ *   or call), and once 1,024 units (8,192 with texture inputs) are spent every loop breaks and every function returns zeros, so
+ *   a text that does too much draws wrong rather than slowly. It costs its whole work, up to its budget.
  *   A `for` that counts a whole number from one literal to another, such as
  *   `for (var i = 0; i < 4; i++)` (also `<=`, `>`, `>=`, `!=`, `i--`, `i += n` and `i -= n`, with `n`
  *   a literal too), and never assigns it in its body, costs its turns times the work of one turn,
  *   loops inside loops multiplied. Any other loop (`loop`, `while`, a `for` of another shape or with
  *   a named bound, a `!=` that does not land on its bound, a count that would pass the end of its
- *   type) costs 1,024. A call over 1280 x 720 that spends it all took 1.6 ms on an RTX 3070. A text
+ *   type) costs its budget. A call over 1280 x 720 that spends it all took 1.6 ms on an RTX 3070. A text
  *   the page refuses is reported with its line, as `material-refused`; one the GPU's compiler refuses
  *   leaves the surface plain.
  *   `material.colorNode = wgslFn(`fn glow(p: vec3f, t: f32) -> vec3f { ... }`)(positionWorld, time)`
@@ -1070,7 +1074,7 @@
  *   texture's part rises: bump the computed part yourself, with `dFdx` and `dFdy` of it and of
  *   `positionView`.
  * - One material's nodes may cost at most 2,048 together and one table hold 1,024 entries; a
- *   texture read costs most. A material over the limit is refused (`material-refused`) and the
+ *   sampled WGSL call draws on a separate allowance of 16,384 units per material. A material over the limit is refused (`material-refused`) and the
  *   thing is drawn plain.
  *
  * api/compute
@@ -1222,6 +1226,7 @@
  *     shadowSide          2,048   texels along one side of a shadow map
  *     nodes               1,024   entries of one node table
  *     nodeCost            2,048   of all the tables of one material together
+ *     sampledWork        16,384   for sampled WGSL calls across all tables of one material
  *     materialTextures       12   textures one material reads
  *     frameBytes      4,194,304   of what one frame sends
  *     programBytes   67,108,864   the files together, as above
@@ -1471,7 +1476,7 @@ declare module 'mv' {
   /** The names of the limits the page keeps on one block's program. The LIMITS table above says what each counts. */
   export type LimitName =
     | 'bytes' | 'textureSide' | 'lights' | 'shadowLights' | 'shadowSide'
-    | 'nodes' | 'nodeCost' | 'materialTextures' | 'frameBytes' | 'programBytes' | 'voices'
+    | 'nodes' | 'nodeCost' | 'sampledWork' | 'materialTextures' | 'frameBytes' | 'programBytes' | 'voices'
     | 'actions' | 'outsideMs' | 'buffers' | 'computeWork' | 'emitters' | 'solids' | 'solidTriangles';
 
   /** What `init` is told of the block and of the machine this copy runs on. It is frozen. */

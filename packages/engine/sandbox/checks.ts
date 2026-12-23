@@ -257,12 +257,12 @@ import type {
 /** What the gate needs of ./ops.ts. */
 export interface Ops {
   OPS: Readonly<Record<string, { r?: 'tex' | 'uni' | 'buf' }>>;
-  checkTable(table: unknown, limits: { nodes: number; nodeCost: number }, alive: (kind: 'tex' | 'uni' | 'buf', id: number) => boolean, use: TableUse): string | null;
+  checkTable(table: unknown, limits: { nodes: number; nodeCost: number; sampledWork?: number }, alive: (kind: 'tex' | 'uni' | 'buf', id: number) => boolean, use: TableUse): string | null;
   tableTextures(table: NodeTable): number[];
   /** The buffers a checked table reads, and those it reads at another element than its own. Without it there are no compute steps. */
   tableBuffers?(table: NodeTable): { reads: number[]; elsewhere: number[] };
   /** What a checked table costs. With it, the tables of one material are held against `nodeCost` together. */
-  tableCost?(table: NodeTable): number;
+  tableCost?(table: NodeTable, sampled?: { work: number }): number;
   /**
    * The rule a block's outside mesh is held to (`mv_mesh::place`), with the limits of whoever runs
    * this gate: a visitor's at a page (./rule.ts), a host's in a host's check. `bytes` lies over the
@@ -1340,7 +1340,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
 
   /** Checks a node table. Why it is refused, or the textures, uniforms and buffers it reads. */
   function table(h: Host, value: unknown, use: TableUse): string | { table: NodeTable; texs: number[]; unis: number[]; bufs: number[] } {
-    const why = ops.checkTable(value, { nodes: h.limits.nodes, nodeCost: h.limits.nodeCost }, (kind, thing) => (kind === 'tex' ? h.texs.has(thing) : kind === 'uni' ? h.unis.has(thing) : h.bufs.has(thing)), use);
+    const why = ops.checkTable(value, { nodes: h.limits.nodes, nodeCost: h.limits.nodeCost, sampledWork: h.limits.sampledWork }, (kind, thing) => (kind === 'tex' ? h.texs.has(thing) : kind === 'uni' ? h.unis.has(thing) : h.bufs.has(thing)), use);
     if (why !== null) return cut(String(why));
     const checked = value as NodeTable;
     const unis: number[] = [], bufs: number[] = [];
@@ -1537,6 +1537,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
       if (!texs.includes(tex)) texs.push(tex);
     }
     const nodes: Record<string, NodeTable> = {};
+    const sampled = { work: 0 };
     // A material is compiled as one shader: what its tables cost is held against the limit together.
     let cost = 0;
     for (const [key, value] of keyed(raw.nodes, 'a material\'s nodes', (key) => MAT_NODES[type].includes(key), 16)) {
@@ -1546,7 +1547,11 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
         refused = `its ${key} is refused: ${checked}`;
         break;
       }
-      cost += ops.tableCost ? ops.tableCost(checked.table) : 0;
+      cost += ops.tableCost ? ops.tableCost(checked.table, sampled) : 0;
+      if (sampled.work > h.limits.sampledWork) {
+        refused = `its sampled WGSL calls cost ${sampled.work} together, over the limit of ${h.limits.sampledWork}`;
+        break;
+      }
       if (cost > h.limits.nodeCost) {
         refused = `its node tables cost ${cost} together by ${key}, over the limit of ${h.limits.nodeCost}: use fewer texture reads and noises`;
         break;

@@ -116,7 +116,7 @@ function makers(): Record<string, Make> {
     m[name] = (a) => f(...a);
   }
   // three's own node of the same name.
-  for (const name of ['time', 'cameraPosition', 'screenUV', 'positionLocal', 'positionWorld', 'positionView', 'positionViewDirection', 'positionWorldDirection',
+  for (const name of ['time', 'cameraPosition', 'cameraProjectionMatrix', 'cameraViewMatrix', 'screenUV', 'positionLocal', 'positionWorld', 'positionView', 'positionViewDirection', 'positionWorldDirection',
     'normalLocal', 'normalWorld', 'normalView', 'frontFacing', 'instanceIndex', 'vertexIndex']) m[name] = () => T[name] as THREE.Node;
 
   // In a spawn, `instanceIndex` is the slot of the particle it starts, and the four operations of a spawn are what its emit carried.

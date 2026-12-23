@@ -75,7 +75,7 @@ function list(): Record<string, OpInfo> {
   ops.const4 = { a: [0, 0], v: [4, -BIG, BIG], cost: 0 };
   /** `instanceIndex` is the element of a compute step. `deltaTime` is the seconds since the picture before. */
   set('time deltaTime instanceIndex', { a: [0, 0], cost: 0 });
-  set('cameraPosition screenUV positionLocal positionWorld positionView positionViewDirection positionWorldDirection normalLocal normalWorld normalView frontFacing vertexIndex vertexColor', { a: [0, 0], cost: 0, draws: true });
+  set('cameraPosition cameraProjectionMatrix cameraViewMatrix screenUV positionLocal positionWorld positionView positionViewDirection positionWorldDirection normalLocal normalWorld normalView frontFacing vertexIndex vertexColor', { a: [0, 0], cost: 0, draws: true });
   /** `v`: which set of UVs, 0 to 3. */
   ops.uv = { a: [0, 0], v: [1, 0, 3], cost: 0, draws: true };
   /** `s`: the attribute's name. `v`: how many numbers it has for each vertex, 1 to 4. */
@@ -209,13 +209,13 @@ const quote = (x: unknown): string => typeof x === 'string' ? `\`${x.slice(0, 40
  * costs together are within `limits.nodeCost`, no chain of entries is longer than `MAX_DEPTH`, and there
  * are at most `MAX_VARYINGS` varyings.
  */
-export function checkTable(table: unknown, limits: { nodes: number; nodeCost: number }, alive: (kind: 'tex' | 'uni' | 'buf', id: number) => boolean, use: TableUse): string | null {
+export function checkTable(table: unknown, limits: { nodes: number; nodeCost: number; sampledWork?: number }, alive: (kind: 'tex' | 'uni' | 'buf', id: number) => boolean, use: TableUse): string | null {
   try {
     if (!Array.isArray(table)) return 'a node table must be an array';
     const length = table.length;
     if (length === 0) return 'a node table must have at least one entry';
     if (length > limits.nodes) return `a node table has ${length} entries: the most is ${limits.nodes}`;
-    let cost = 0, varyings = 0, chars = 0;
+    let cost = 0, sampled = 0, varyings = 0, chars = 0;
     const texts = new Set<string>();
     const depth = new Uint16Array(length), own = new Float64Array(length), textured = new Uint8Array(length);
     for (let i = 0; i < length; i++) {
@@ -279,6 +279,18 @@ export function checkTable(table: unknown, limits: { nodes: number; nodeCost: nu
         const shape = shapeOf(w);
         if (typeof shape === 'string') return `node ${i} \`${o}\`: ${shape}`;
         if (inputs !== shape.params.length) return `node ${i} \`${o}\`: its function takes ${shape.params.length} values, and ${inputs} are given`;
+        for (const [j, type] of shape.params.entries()) {
+          if (type !== 'sampler' && !type.startsWith('texture_')) continue;
+          const source = (table as NodeEntry[])[(a as number[])[j]];
+          if (use !== 'surface' || source.o !== 'texture' || source.a?.length)
+            return `node ${i} parameter ${j + 1} needs a surface texture(map)`;
+        }
+        if (limits.sampledWork !== undefined && shape.params.some(type => type.startsWith('texture_'))) {
+          sampled += shape.cost;
+          if (sampled > limits.sampledWork) return 'sampled WGSL exceeds the material work limit';
+          // Include the full work in own[] so bumpMap re-reads cost it again.
+          cost -= shape.cost;
+        }
         spends = shape.cost;
       }
 
@@ -295,13 +307,21 @@ export function checkTable(table: unknown, limits: { nodes: number; nodeCost: nu
 }
 
 /** What a checked table costs: the sum `checkTable` holds against `nodeCost`. For the author's tools and the tests. */
-export function tableCost(table: NodeTable): number {
+export function tableCost(table: NodeTable, sampled?: { work: number }): number {
   let cost = 0;
   const own = new Float64Array(table.length), textured = new Uint8Array(table.length);
   table.forEach((e, i) => {
     const info = OPS[e.o];
     own[i] = info.each === true ? info.cost * Math.ceil(e.v![0]) : info.cost;
-    if (info.w === true) { const shape = shapeOf(e.w!); own[i] += typeof shape === 'string' ? Infinity : shape.cost; }
+    if (info.w === true) {
+      const shape = shapeOf(e.w!);
+      if (typeof shape === 'string') { cost = Infinity; return; }
+      own[i] += shape.cost;
+      if (sampled && shape.params.some(type => type.startsWith('texture_'))) {
+        sampled.work += shape.cost;
+        cost -= shape.cost;
+      }
+    }
     textured[i] = TEXTURE_READS.has(e.o) || (e.a ?? []).some((at) => textured[at] === 1) ? 1 : 0;
     if (e.o === 'bumpMap' && textured[e.a![0]] === 1) own[i] += bumpRereads(table, e.a![0], own);
     cost += own[i];

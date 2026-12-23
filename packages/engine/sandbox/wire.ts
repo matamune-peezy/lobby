@@ -125,7 +125,7 @@
 
 export type LimitName =
   | 'bytes' | 'textureSide' | 'lights' | 'shadowLights' | 'shadowSide'
-  | 'nodes' | 'nodeCost' | 'materialTextures' | 'frameBytes' | 'programBytes' | 'voices'
+  | 'nodes' | 'nodeCost' | 'sampledWork' | 'materialTextures' | 'frameBytes' | 'programBytes' | 'voices'
   | 'actions' | 'outsideMs' | 'buffers' | 'computeWork' | 'emitters' | 'solids' | 'solidTriangles';
 
 /**
@@ -135,6 +135,7 @@ export type LimitName =
  * will use smaller numbers; none is measured yet.
  *
  * - `bytes`: attributes, indices, textures (width x height x bytes a texel x 4/3) and sounds held.
+ * - `sampledWork`: separate work allowance for sampled WGSL calls in one surface material.
  * - `nodes`: entries in one node table. `nodeCost`: the sum of the costs of the entries (see ./ops.ts) of
  *   all the tables of one material together, or of one of the world's tables. Both are measured
  *   (apps/web/tests/runtime/nodes.mjs, an RTX 3070): the dearest material these allow was first drawn in about a
@@ -169,6 +170,7 @@ export const LIMITS: Readonly<Record<LimitName, number>> = {
   shadowSide: 2048,
   nodes: 1024,
   nodeCost: 2048,
+  sampledWork: 16384,
   materialTextures: 12,
   frameBytes: 4 * 1024 * 1024,
   programBytes: 64 * 1024 * 1024,
@@ -1201,9 +1203,9 @@ export const MAT_MAPS: Readonly<Record<MatType, readonly string[]>> = {
 };
 /** The properties of a material that may be a node table: three's own names. */
 export const MAT_NODES: Readonly<Record<MatType, readonly string[]>> = {
-  standard: ['colorNode', 'opacityNode', 'roughnessNode', 'metalnessNode', 'emissiveNode', 'normalNode', 'positionNode'],
-  physical: ['colorNode', 'opacityNode', 'roughnessNode', 'metalnessNode', 'emissiveNode', 'normalNode', 'positionNode'],
-  basic: ['colorNode', 'opacityNode', 'positionNode'],
+  standard: ['colorNode', 'depthNode', 'opacityNode', 'roughnessNode', 'metalnessNode', 'emissiveNode', 'normalNode', 'positionNode'],
+  physical: ['colorNode', 'depthNode', 'opacityNode', 'roughnessNode', 'metalnessNode', 'emissiveNode', 'normalNode', 'positionNode'],
+  basic: ['colorNode', 'depthNode', 'opacityNode', 'positionNode'],
   points: ['colorNode', 'opacityNode', 'positionNode', 'sizeNode'],
   sprite: ['colorNode', 'opacityNode', 'positionNode', 'scaleNode', 'rotationNode'],
   line: ['colorNode', 'opacityNode', 'positionNode'],

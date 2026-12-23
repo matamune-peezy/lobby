@@ -244,7 +244,7 @@
   exports.attributeArray = (count, type = 'float') => new StorageArray(count, type, 'attributeArray');
 
   // ---------- what the page fills in, and what the geometry gives ----------
-  for (const name of ['time', 'deltaTime', 'cameraPosition', 'screenUV', 'positionLocal', 'positionWorld', 'positionView', 'positionViewDirection',
+  for (const name of ['time', 'deltaTime', 'cameraPosition', 'cameraProjectionMatrix', 'cameraViewMatrix', 'screenUV', 'positionLocal', 'positionWorld', 'positionView', 'positionViewDirection',
     'positionWorldDirection', 'normalLocal', 'normalWorld', 'normalView', 'frontFacing', 'instanceIndex', 'vertexIndex', 'sceneColor']) exports[name] = new N(name);
   exports.uv = (index = 0) => {
     if (!Number.isInteger(index) || index < 0 || index > 3) fail(`uv() takes a whole number from 0 to 3, got ${say(index)}`);
