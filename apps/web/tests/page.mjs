@@ -2072,7 +2072,8 @@ async function steer(browser, node) {
   // An unlocked pointer and Escape, including a remapped key, leave the program in control.
   await press('Escape');
   await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'CapsLock', key: 'Escape', bubbles: true })));
-  await page.locator('canvas').first().click();
+  // The street's own, and not the preview of an emote that waits in the tablet.
+  await page.click('body > canvas:not(#arrival)');
   await until('the pointer was not locked', () => !!document.pointerLockElement);
   await page.evaluate(() => document.exitPointerLock());
   await until('the pointer stayed locked', () => !document.pointerLockElement);
