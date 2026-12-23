@@ -359,6 +359,7 @@ export function createMirror(deps: MirrorDeps): Mirror {
     o.receiveShadow = (item.flags & OBJ.RECEIVE_SHADOW) !== 0;
     o.frustumCulled = (item.flags & OBJ.NEVER_CULL) === 0;
     o.renderOrder = item.order;
+    o.layers.set(item.pass ?? 0);
     place(o, item.slot, before && !(before as THREE.Light).isLight ? before : undefined);
     ((item.flags & OBJ.ENV) !== 0 ? envRoot : root).add(o);
     objs.set(item.id, { o, item });

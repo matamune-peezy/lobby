@@ -562,6 +562,7 @@ interface Host {
   at: number;
 
   geoms: Map<number, GeomInfo>;
+  passes: Map<number, string>;
   texs: Map<number, { cost: number; layers?: number }>;
   unis: Map<number, UniInfo>;
   /** Storage buffers, as uniforms are held. */
@@ -1566,7 +1567,22 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
       for (const uni of checked.unis) if (!unis.includes(uni)) unis.push(uni);
       for (const buf of checked.bufs) if (!bufs.includes(buf)) bufs.push(buf);
     }
-    if (!refused && texs.length > h.limits.materialTextures) refused = `it reads ${texs.length} textures, over the limit of ${h.limits.materialTextures}`;
+    // A slot stays allocated through material replacements until the visit ends. Reserve
+    // RGBA8 and depth32 at its largest size before the renderer can allocate either.
+    const passes = new Map<number, string>();
+    let reserved = 0;
+    for (const table of Object.values(nodes)) for (const entry of table) {
+      if (entry.o !== 'passDepth' && entry.o !== 'passColor') continue;
+      const [slot, side] = entry.v!;
+      const key = JSON.stringify([entry.o, entry.v]);
+      const first = h.passes.get(slot) ?? passes.get(slot);
+      if (first && first !== key) refused ??= `conflicting settings for pass ${slot}`;
+      if (!first) reserved += 8 * (side || 2048) ** 2;
+      passes.set(slot, key);
+    }
+    if (reserved + h.held.bytes > h.limits.bytes) refused ??= 'render passes exceed the memory limit';
+    const reads = texs.length + passes.size;
+    if (reads > h.limits.materialTextures) refused ??= `it reads ${reads} textures, over the limit of ${h.limits.materialTextures}`;
 
     const old = h.mats.get(thing);
     if (h.role === 'host') throw over(thing, `material ${thing}: the host's copy of a program draws nothing`);
@@ -1583,6 +1599,8 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
       push(h, { k: 'mat', id: thing, name, type, num: {}, colors: { color: [1, 0, 1] }, flags: 0, maps: {}, nodes: {} });
       return;
     }
+    h.held.bytes += reserved;
+    for (const [slot, key] of passes) h.passes.set(slot, key);
     h.mats.set(thing, { type, texs, unis, bufs });
     push(h, { k: 'mat', id: thing, name, type, num, colors, flags, maps, nodes });
   }
@@ -1606,6 +1624,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     let flags = whole(raw.flags, 'an object\'s flags', 0, OBJ_ALL_FLAGS);
     const belted = raw.belt === null ? null : tuple(raw.belt, 'an object\'s belt', 3).map((speed) => number(speed, 'an object\'s belt'));
     const slot = slotFor(h, raw.slot, false, thing);
+    const pass = raw.pass === undefined ? 0 : whole(raw.pass, 'render pass', 1, 2);
     const order = clamp(h, raw.order, -1000, 1000, 0, thing, `object ${thing}'s order`);
     const env = (flags & OBJ.ENV) !== 0;
     const old = h.objs.get(thing);
@@ -1664,7 +1683,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     h.solids += solids - (old ? old.solids : 0);
     h.solidTriangles += solidTriangles - (old ? old.solidTriangles : 0);
     h.objs.set(thing, { slot, geom, mat, kind, count, triangles, env, solids, solidTriangles });
-    push(h, { k: 'obj', id: thing, name, kind, geom, mat, slot, flags, order, count, belt });
+    push(h, { k: 'obj', id: thing, name, kind, geom, mat, slot, flags, order, ...(pass ? {pass} : {}), count, belt });
   }
 
   function takeLight(h: Host, raw: Record<string, unknown>): void {
@@ -2031,7 +2050,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
     const k = record(value, 'an item').k;
     if (typeof k !== 'string' || !own(ITEM_FIELDS, k)) throw breach('an item is of no kind the wire names');
     const kind = k as Item['k'];
-    const raw = fields(value, `a ${kind} item`, ITEM_FIELDS[kind], kind === 'tex' ? ['layers'] : []);
+    const raw = fields(value, `a ${kind} item`, ITEM_FIELDS[kind], kind === 'tex' ? ['layers'] : kind === 'obj' ? ['pass'] : []);
     try {
       TAKE[kind](h, raw);
     } catch (error) {
@@ -2964,7 +2983,7 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
       // Anything but the word `host` is a visitor's sandbox: the role that may do less.
       role: message.start.role === 'host' ? 'host' : 'visitor', size: [sizeX, sizeY, sizeZ], ended: false,
       stamps: new Float64Array(MAX_MESSAGES_A_SECOND).fill(-Infinity), at: 0,
-      geoms: new Map(), texs: new Map(), unis: new Map(), bufs: new Map(), mats: new Map(), objs: new Map(), lights: new Map(), sounds: new Map(),
+      geoms: new Map(), passes: new Map(), texs: new Map(), unis: new Map(), bufs: new Map(), mats: new Map(), objs: new Map(), lights: new Map(), sounds: new Map(),
       voices: new Map(), acts: new Set(), slots: new Map(), held: { bytes: 0, objects: 0, triangles: 0, instances: 0, materials: 0, lights: 0 },
       shadows: 0, envs: 0, world: null, worldTexs: [], worldUnis: [], computeBufs: [], stepsWork: 0, onceTold: { at: -Infinity, since: 0 },
       emitters: new Map(), emitWork: 0, emitTold: { at: -Infinity, since: 0 },

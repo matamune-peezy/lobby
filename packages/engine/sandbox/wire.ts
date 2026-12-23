@@ -1007,7 +1007,7 @@ export type Item =
    * mesh or an instanced one carries anybody, and only that may have `SOLID`.
    */
   | { k: 'obj'; id: number; name: string; kind: ObjKind; geom: number; mat: number; slot: number; flags: number;
-      order: number; count: number; belt: [number, number, number] | null }
+      order: number; pass?: number; count: number; belt: [number, number, number] | null }
   /**
    * A light. Its matrix (by `slot`) is where it stands, turned so that its -Z points where it shines:
    * the page puts a directional or spot light's target one metre along -Z. `ground` is a hemisphere's

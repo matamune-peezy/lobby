@@ -93,6 +93,10 @@ export function buildMaterial(item: Extract<Item, { k: 'mat' }>, alive: Alive): 
   const nodes = shared();
   // Three draws the opaque things in an order of its own: one of them would read a depth that holds some of the others and not the rest.
   if (!material.transparent && Object.values(item.nodes).some((table) => table.some((e) => e.o === 'sceneDepth' || e.o === 'scenePosition'))) throw new Error('a surface that reads sceneDepth or scenePosition must be transparent: set transparent to true');
+  // A prepass may read only earlier slots, even after a material is replaced.
+  for (const table of Object.values(item.nodes)) for (const e of table) {
+    if (e.o === 'passColor' || e.o === 'passDepth') material.userData.lastRead = Math.max(material.userData.lastRead ?? 0, e.v![0]);
+  }
   for (const key of MAT_NODES[item.type]) {
     if (!Object.hasOwn(item.nodes, key)) continue;
     try {

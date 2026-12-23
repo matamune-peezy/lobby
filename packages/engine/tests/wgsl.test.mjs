@@ -174,3 +174,18 @@ test('array views require matching WGSL texture dimensions', async () => {
   assert.equal(check(true), null);
   assert.match(check(false), /dimension/);
 });
+
+test('only bounded depth passes supply a depth view', async () => {
+  const { checkTable } = await import('../sandbox/ops.ts');
+  const w = 'fn depth(t: texture_depth_2d) -> f32 { return textureLoad(t,vec2i(0),0); }';
+  const table = [{o:'passDepth',v:[1,2048,20,1,1,1,0.1,100,1,0]}, {o:'wgsl',w,a:[0]}];
+  const check = () => checkTable(table, {nodes:32,nodeCost:2048}, () => true, 'surface');
+  assert.equal(check(), null);
+  table[0].v[1]++;
+  assert.match(check(), /invalid render pass/);
+  table[0].v[1] = 512;
+  table[0].o = 'passColor';
+  assert.match(check(), /invalid render pass/);
+  table[0].v[8] = 0;
+  assert.match(check(), /texture/);
+});

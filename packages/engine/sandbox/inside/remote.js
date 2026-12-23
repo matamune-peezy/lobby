@@ -707,19 +707,20 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     const flags = (visible ? OBJ.VISIBLE : 0) | (o.castShadow === true ? OBJ.CAST_SHADOW : 0) | (o.receiveShadow === true ? OBJ.RECEIVE_SHADOW : 0) | (o.frustumCulled === false ? OBJ.NEVER_CULL : 0) | (env ? OBJ.ENV : 0) | (solid ? OBJ.SOLID : 0);
     const belt = solid ? beltOf(o) : null;
     const beltKey = belt === null ? '' : `${belt[0]},${belt[1]},${belt[2]}`;
+    const target = o.userData?.renderPass ?? 0;
     const order = Math.round(clamp(o.renderOrder, -1000, 1000, 0));
     const count = kind === 'inst' ? Math.max(0, Math.min(o.instanceMatrix.count, Math.floor(fin(o.count, 0)))) : 1;
     if (!rec) {
       rec = { id: ids.obj.take(), light: false, slot: takeSlot(), o, instancesFrom: -1 };
       things.set(o, rec);
-    } else if (rec.kind === kind && rec.geom === geom && rec.mat === mat && (rec.flags | OBJ.VISIBLE) === (flags | OBJ.VISIBLE) && rec.order === order && rec.count === count && rec.name === o.name && rec.belt === beltKey) {
+    } else if (rec.kind === kind && rec.geom === geom && rec.mat === mat && (rec.flags | OBJ.VISIBLE) === (flags | OBJ.VISIBLE) && rec.target === target && rec.order === order && rec.count === count && rec.name === o.name && rec.belt === beltKey) {
       if (rec.flags !== flags) { rec.flags = flags; vis.push(rec.slot, visible ? 1 : 0); }
       rec.seen = pass;
       matrix(rec.slot, o.matrixWorld.elements);
       return;
     }
-    rec.seen = pass; rec.kind = kind; rec.geom = geom; rec.mat = mat; rec.flags = flags; rec.order = order; rec.count = count; rec.name = o.name; rec.belt = beltKey;
-    items.push({ k: 'obj', id: rec.id, name: short(o.name), kind, geom, mat, slot: rec.slot, flags, order, count, belt });
+    rec.seen = pass; rec.kind = kind; rec.geom = geom; rec.mat = mat; rec.flags = flags; rec.target = target; rec.order = order; rec.count = count; rec.name = o.name; rec.belt = beltKey;
+    items.push({ k: 'obj', id: rec.id, name: short(o.name), kind, geom, mat, slot: rec.slot, flags, order, ...(target ? {pass:target} : {}), count, belt });
     // The page makes the thing anew: its matrix goes again with it.
     for (let k = 0; k < 16; k++) sent[rec.slot * 16 + k] = NaN;
     matrix(rec.slot, o.matrixWorld.elements);

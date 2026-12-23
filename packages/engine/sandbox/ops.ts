@@ -138,6 +138,7 @@ function list(): Record<string, OpInfo> {
   ops.mx_fractal_noise_float = { a: [3, 3], v: [1, 1, 8], cost: 256, each: true };
 
   // What the page does.
+  ops.passColor = ops.passDepth = { a: [0, 0], v: [10, -10000, 10000], cost: 16, only: 'surface' };
   /** `v`: the mirror's height in the block's frame, and its resolution (cut to 0..1 by the page). `a`: a vec2 that moves where it is read. */
   ops.mirror = { a: [0, 1], v: [2, -10000, 10000], cost: 16, only: 'surface' };
   ops.sceneColor = { a: [0, 0], cost: 16, only: 'post' };
@@ -157,7 +158,7 @@ function list(): Record<string, OpInfo> {
 export const OPS: Readonly<Record<string, OpInfo>> = list();
 
 /** The operations whose value is read from a texture, the page's own pictures among them. A height that reads one of them, itself or through what it reads, is bumped as three does it (./nodes.ts). */
-export const TEXTURE_READS: ReadonlySet<string> = new Set(['texture', 'mirror', 'sceneColor', 'sceneDepth', 'scenePosition']);
+export const TEXTURE_READS: ReadonlySet<string> = new Set(['texture', 'passColor', 'passDepth', 'mirror', 'sceneColor', 'sceneDepth', 'scenePosition']);
 
 /**
  * What three's way of bumping adds for the height at `at` of a checked part of a table: all the height
@@ -253,6 +254,13 @@ export function checkTable(table: unknown, limits: { nodes: number; nodeCost: nu
           if (typeof x !== 'number' || !(x >= low && x <= high)) return `node ${i} \`${o}\` takes numbers from ${low} to ${high}`;
         }
         first = v[0] as number;
+        if (o === 'passColor' || o === 'passDepth') {
+          const [slot, size, span, x, y, z, near, far, include, once] = v;
+          if ((slot !== 1 && slot !== 2) || !Number.isInteger(size) || size < 0 || size > 2048 ||
+              span < 0 || (span && (!size || !Math.hypot(x,y,z))) || near < 0.001 || far <= near ||
+              (once !== 0 && (once !== 1 || !span)) ||
+              (include !== 0 && (include !== 1 || o !== 'passDepth'))) return 'invalid render pass';
+        }
       }
 
       if (info.s === undefined) {
@@ -282,7 +290,9 @@ export function checkTable(table: unknown, limits: { nodes: number; nodeCost: nu
         for (const [j, type] of shape.params.entries()) {
           if (type !== 'sampler' && !type.startsWith('texture_')) continue;
           const source = (table as NodeEntry[])[(a as number[])[j]];
-          if (use !== 'surface' || source.o !== 'texture' || source.a?.length)
+          if (use === 'surface' && source.o === 'passDepth' && type === 'texture_depth_2d') continue;
+          if (use === 'surface' && source.o === 'passColor' && (type === 'texture_2d<f32>' || type === 'sampler')) continue;
+          if (use !== 'surface' || type === 'texture_depth_2d' || source.o !== 'texture' || source.a?.length)
             return `node ${i} parameter ${j + 1} needs a surface texture(map)`;
           if (type !== 'sampler' && array(source.r!) !== (type === 'texture_2d_array<f32>'))
             return `node ${i} parameter ${j + 1} has the wrong texture dimension`;

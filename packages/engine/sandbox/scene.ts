@@ -43,6 +43,7 @@ import { buildNode } from './materials';
 import type { Alive } from './materials';
 import { behind, createLens, picture, shadowTurn } from './lens';
 import type { Lens } from './lens';
+import { createPasses } from './passes';
 import type { Mirror } from './mirror';
 
 export interface InteriorScene {
@@ -474,7 +475,9 @@ export function createInteriorScene(
   let reflection: AnyNode = null;
   let mirrorY = 0;
 
+  const passes = createPasses(renderer, scene, eye);
   const special: InteriorScene['special'] = {
+    passTexture: passes.texture,
     deltaTime: () => delta,
     mirror(y, resolution, distort) {
       if (building !== null) throw new Error('mirror() is for a surface, not for the background or the final colour');
@@ -1351,6 +1354,7 @@ export function createInteriorScene(
       // A step that keeps one picture's speckles off the last one's, as long as the edges are smoothed over time.
       shadowTurn.value = world.antialias ? (shadowTurn.value + 5.588238) % 357.647232 : 0;
       sight(camera);
+      passes.draw();
       pipeline.render();
     },
 
@@ -1375,6 +1379,7 @@ export function createInteriorScene(
       silence();
       master?.disconnect();
       master = null;
+      passes.dispose();
       sounds.clear();
       voices.clear();
       for (const one of blooms) one.dispose();

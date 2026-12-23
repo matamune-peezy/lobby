@@ -204,3 +204,34 @@ test('layered RG textures cross the gate, charge each layer and release on remov
   }
   assert.equal(draw(6) - draw(3), 512);
 });
+
+test('pass geometry keeps its slot through the gate and can return to the main picture', () => {
+  const { mv, page, sync } = program();
+  const [mesh] = row(mv.scene, 1);
+  mesh.userData.renderPass = 2;
+  sync();
+  assert.equal([...page.objs.values()][0].pass, 2);
+  delete mesh.userData.renderPass;
+  sync();
+  assert.equal([...page.objs.values()][0].pass, undefined);
+  assert.deepEqual([page.reports, page.ended], [[], []]);
+});
+
+test('a visit reserves pass memory once, shares identical requests and rejects conflicting sizes', () => {
+  function draw(side, conflict) {
+    const { mv, page, sync } = program();
+    const { passDepth, wgslFn } = self.__mv_tsl.exports;
+    for (const size of [side, conflict ? side + 1 : side]) {
+      const material = new THREE.MeshBasicMaterial();
+      material.colorNode = wgslFn('fn z(t: texture_depth_2d) -> f32 { return textureLoad(t, vec2i(0), 0); }')(passDepth(1,{size}));
+      row(mv.scene,1,material);
+    }
+    sync();
+    assert.deepEqual(page.ended,[]);
+    if (conflict) assert.match(page.reports[0].message,/conflicting/);
+    else assert.deepEqual(page.reports,[]);
+    return page.held.bytes;
+  }
+  assert.equal(draw(32,false) - draw(16,false), 8 * (32**2 - 16**2));
+  draw(32,true);
+});

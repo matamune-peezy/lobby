@@ -1002,7 +1002,7 @@
  *     mod pow distance dot cross reflect refract lessThan greaterThan lessThanEqual greaterThanEqual
  *     equal clamp mix remap select step smoothstep
  *     mx_noise_float mx_worley_noise_float mx_fractal_noise_float
- *     discard mirror sceneColor sceneDepth scenePosition bloom Fn wgslFn wgsl If Loop Break Continue
+ *     passDepth passColor discard mirror sceneColor sceneDepth scenePosition bloom Fn wgslFn wgsl If Loop Break Continue
  *
  * - They are used as in three: `mix(a, b, texture(map, positionWorld.xz).r)`. The arithmetic and
  *   the functions of one value are also methods of every node (`a.mul(b).add(1)`), and so are
@@ -1036,6 +1036,16 @@
  *   (`positionView.z` is the surface's own distance, below 0). In `world.set({ post: { output } })`
  *   they read the whole picture: fog that lies low is made of both. Where nothing is drawn they give
  *   the far end of the view, so ask for what is nearer than that.
+ * - passDepth(slot, options) and passColor(slot, options) make surface inputs for WGSL
+ *   texture_depth_2d (textureLoad) and texture_2d<f32> respectively. Draw meshes with
+ *   userData.renderPass = 1 or 2 into that slot before the main view. A colour pass may
+ *   read earlier slots only. A depth pass uses two-sided geometry and may include the
+ *   main layer with includeMain:true. The first read fixes each slot for the visit.
+ *   Options default to the view camera, size 0 (drawing buffer capped at 2048 a side).
+ *   Give size (1..2048), span (square width), eye:[x,y,z], near and far for a square
+ *   orthographic camera looking at the origin. Passes clear and redraw each frame.
+ *   For static orthographic views set once:true. Each slot reserves 8 bytes per pixel
+ *   until the visit ends. Each slot used counts as one texture on the material.
  * - `wgslFn(code, includes)` is three's: a function written in WGSL, called with nodes in the order
  *   of its parameters, or with one object of them by name. The FIRST function of `code` is the
  *   one called; `includes` are other `wgslFn`s and `wgsl(code)`, which holds functions and

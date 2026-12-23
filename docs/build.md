@@ -181,6 +181,7 @@ What is often wanted, how it is done, and where the contract says more.
 | An enclosed room with a lift out | `world.set({ walls: 'solid', spawn: [0, 0.1, 0] })`, and `world.leave()` in the lift | ENTRY AND EXIT |
 | A burst of particles on an event (a spark, a footstep) | an emitter started from `frame`, a step that moves them, glowing streaks cornered from `uv()` | COMPUTE STEPS, EMITTERS |
 | A steady flow, such as a fountain | no emitter: a step moves every drop, and one that falls below the floor starts again at a place made from its index (a hash) | COMPUTE STEPS |
+| A depth or colour prepass | assign userData.renderPass on the meshes, read passDepth or passColor in a later surface | the node table |
 | A surface written in WGSL | use texture(map) for texture_2d<f32>, texture_2d_array<f32> and sampler inputs. DataArrayTexture holds up to 256 packed layers, explicit LOD reads cost 16 each. Mesh depthNode takes projected z/w | the node table, `wgslFn` |
 | Many lights in one surface | a `uniformArray` of their places and colours | the node table |
 | Something everybody inside shares, such as a switch | the host half keeps it, and every copy reads it | THE OTHER END OF THE BLOCK |

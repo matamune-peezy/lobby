@@ -335,6 +335,10 @@
   methods.push('discard');
 
   // ---------- what the page does ----------
+  for (const op of ['passColor', 'passDepth']) {
+    exports[op] = (slot, { size = 0, span = 0, eye = [0,0,1], near = 0.1, far = 100, includeMain = false, once = false } = {}) =>
+      new N(op, NONE, [slot, size, span, ...eye, near, far, +includeMain, +once]);
+  }
   /** Ours. What the block's one flat mirror at height `y` shows, read where this pixel is on the screen, moved by `distort` (a vec2). */
   exports.mirror = (options = {}) => {
     const { y = 0, resolution = 1, distort = null } = options || {};
