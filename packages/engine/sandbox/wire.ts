@@ -170,7 +170,7 @@ export const LIMITS: Readonly<Record<LimitName, number>> = {
   shadowSide: 2048,
   nodes: 1024,
   nodeCost: 2048,
-  sampledWork: 16384,
+  sampledWork: 8192,
   materialTextures: 12,
   frameBytes: 4 * 1024 * 1024,
   programBytes: 64 * 1024 * 1024,

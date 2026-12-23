@@ -1344,6 +1344,23 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
   }
 
   /** Checks a node table. Why it is refused, or the textures, uniforms and buffers it reads. */
+  // nodes.ts interns identical calls as one .toVar(). Only share the sampled charge for
+  // direct color/depth swizzles of that result, never across stages or different inputs.
+  function sameFragmentCall(a: NodeTable, b: NodeTable): boolean {
+    const call = a.length - 2;
+    if (call < 0 || a.length !== b.length) return false;
+    for (const t of [a, b]) {
+      if (t[call].o !== 'wgsl' || t[call + 1].o !== 'swizzle' || t[call + 1].a?.[0] !== call) return false;
+    }
+    for (let i = 0; i <= call; i++) {
+      const x = a[i], y = b[i];
+      if (i < call && x.o === 'wgsl') return false;
+      if (x.o !== y.o || x.r !== y.r || x.s !== y.s || x.w !== y.w ||
+          x.a?.join(',') !== y.a?.join(',') || x.v?.join(',') !== y.v?.join(',')) return false;
+    }
+    return true;
+  }
+
   function table(h: Host, value: unknown, use: TableUse): string | { table: NodeTable; texs: number[]; unis: number[]; bufs: number[] } {
     const why = ops.checkTable(value, { nodes: h.limits.nodes, nodeCost: h.limits.nodeCost, sampledWork: h.limits.sampledWork }, (kind, thing) => (kind === 'tex' ? h.texs.has(thing) : kind === 'uni' ? h.unis.has(thing) : h.bufs.has(thing)), use, id => h.texs.get(id)?.layers !== undefined);
     if (why !== null) return cut(String(why));
@@ -1552,7 +1569,9 @@ export function runGate(scope: GateScope, ops: Ops, now: () => number = () => pe
         refused = `its ${key} is refused: ${checked}`;
         break;
       }
-      cost += ops.tableCost ? ops.tableCost(checked.table, sampled) : 0;
+      const other = key === 'colorNode' ? nodes.depthNode : key === 'depthNode' ? nodes.colorNode : undefined;
+      const charge = other && sameFragmentCall(checked.table, other) ? { work: 0 } : sampled;
+      cost += ops.tableCost ? ops.tableCost(checked.table, charge) : 0;
       if (sampled.work > h.limits.sampledWork) {
         refused = `its sampled WGSL calls cost ${sampled.work} together, over the limit of ${h.limits.sampledWork}`;
         break;
