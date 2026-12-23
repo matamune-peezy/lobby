@@ -87,6 +87,21 @@ function row(scene, count, material = new THREE.MeshBasicMaterial(), geometry = 
 /** What stands elsewhere on the page than the program put it, or is not there. */
 const misplaced = (page) => [...page.objs.values()].filter((obj) => page.at.get(obj.id) !== Number(obj.name)).length;
 
+test('invalid renderPass values warn once and leave the mesh in the main view', () => {
+  for (const bad of [3, '1']) {
+    const { mv, page, sync, logs } = program();
+    const [mesh] = row(mv.scene, 1);
+    mesh.userData.renderPass = 1;
+    sync();
+    mesh.userData.renderPass = bad;
+    sync();
+    sync();
+    assert.deepEqual(page.ended, []);
+    assert.equal([...page.objs.values()][0].pass, undefined);
+    assert.equal(logs.filter(line => line.includes('renderPass')).length, 1);
+  }
+});
+
 test('color and depth share one sampled result but separate inputs exceed the material budget', () => {
   const { texture, wgslFn } = self.__mv_tsl.exports;
   const read = wgslFn('fn read(t: texture_2d<f32>) -> vec4f { loop { break; } return textureLoad(t,vec2i(0),0); }');

@@ -707,7 +707,9 @@ self.__mv_remote = function (THREE, kit, WIRE, deps) {
     const flags = (visible ? OBJ.VISIBLE : 0) | (o.castShadow === true ? OBJ.CAST_SHADOW : 0) | (o.receiveShadow === true ? OBJ.RECEIVE_SHADOW : 0) | (o.frustumCulled === false ? OBJ.NEVER_CULL : 0) | (env ? OBJ.ENV : 0) | (solid ? OBJ.SOLID : 0);
     const belt = solid ? beltOf(o) : null;
     const beltKey = belt === null ? '' : `${belt[0]},${belt[1]},${belt[2]}`;
-    const target = o.userData?.renderPass ?? 0;
+    const requested = o.userData?.renderPass ?? 0;
+    const target = requested === 1 || requested === 2 ? requested : 0;
+    if (requested !== target) note('render-pass', 'invalid userData.renderPass, expected 1 or 2. Drawing in the main view.');
     const order = Math.round(clamp(o.renderOrder, -1000, 1000, 0));
     const count = kind === 'inst' ? Math.max(0, Math.min(o.instanceMatrix.count, Math.floor(fin(o.count, 0)))) : 1;
     if (!rec) {

@@ -11,7 +11,8 @@ test('ordered passes exclude feedback, share the target, restore on error and di
   const obj = new THREE.Mesh();
   obj.layers.set(1);
   obj.material.userData.lastRead = 1;
-  scene.add(obj);
+  const light = new THREE.AmbientLight();
+  scene.add(obj, light);
   const seen = [];
   let active = null, fail = false, disposed = 0;
   const renderer = {
@@ -21,6 +22,7 @@ test('ordered passes exclude feedback, share the target, restore on error and di
     getDrawingBufferSize: v => v.set(3200,1600),
     clear() {},
     render(s, cam) {
+      if (!s.overrideMaterial) assert.ok(cam.layers.test(light.layers));
       seen.push([cam.layers.mask,active.width,active.height,s.overrideMaterial?.colorWrite,obj.visible]);
       if (fail) throw new Error('test failure');
     },
@@ -36,11 +38,13 @@ test('ordered passes exclude feedback, share the target, restore on error and di
   const view = passes.texture(false,[1,0,0,0,0,1,.1,80,0,0]);
   view.renderTarget.addEventListener('dispose', () => disposed++);
   passes.draw();
+  assert.equal(light.layers.mask,1);
   assert.deepEqual(seen,[[2,2048,1024,undefined,false],[5,1024,1024,false,true]]);
   passes.draw();
   assert.equal(seen.length,3); // The fixed orthographic view was drawn once.
   fail = true;
   assert.throws(passes.draw,/test failure/);
+  assert.equal(light.layers.mask,1);
   assert.equal(eye.layers.mask,1);
   assert.equal(active,null);
   assert.equal(obj.visible,true);

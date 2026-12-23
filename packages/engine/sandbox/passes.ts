@@ -47,12 +47,19 @@ export function createPasses(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
           target.setSize(Math.max(1, Math.round(size.x * scale)), Math.max(1, Math.round(size.y * scale)));
         }
         const mask = camera.layers.mask;
+        const lights: [THREE.Object3D, number][] = [];
         const hidden: THREE.Object3D[] = [];
         try {
           camera.layers.set(slot);
           if (include) camera.layers.enable(0);
           scene.overrideMaterial = depth ? depthOnly : null;
           if (!depth) scene.traverseVisible(o => {
+            // Keep the main lights for colour without also drawing the main meshes.
+            if ((o as THREE.Light).isLight && o.layers.isEnabled(0) && !include) {
+              lights.push([o, o.layers.mask]);
+              o.layers.enable(slot);
+              return;
+            }
             if (!camera.layers.test(o.layers)) return;
             const material = (o as THREE.Mesh).material;
             if (material && !Array.isArray(material) && material.userData.lastRead >= slot) {
@@ -66,6 +73,7 @@ export function createPasses(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
           pass.drawn = true;
         } finally {
           camera.layers.mask = mask;
+          for (const [light, original] of lights) light.layers.mask = original;
           for (const o of hidden) o.visible = true;
         }
       }
