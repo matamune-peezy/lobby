@@ -87,6 +87,26 @@ function row(scene, count, material = new THREE.MeshBasicMaterial(), geometry = 
 /** What stands elsewhere on the page than the program put it, or is not there. */
 const misplaced = (page) => [...page.objs.values()].filter((obj) => page.at.get(obj.id) !== Number(obj.name)).length;
 
+test('color and depth share one sampled result but separate inputs exceed the material budget', () => {
+  const { texture, wgslFn } = self.__mv_tsl.exports;
+  const read = wgslFn('fn read(t: texture_2d<f32>) -> vec4f { loop { break; } return textureLoad(t,vec2i(0),0); }');
+  const sample = () => read(texture(new THREE.DataTexture(new Uint8Array(4), 1, 1)));
+  for (const shared of [true, false]) {
+    const { mv, page, sync } = program();
+    const material = new THREE.MeshBasicMaterial();
+    const hit = sample();
+    material.colorNode = hit.rgb;
+    material.depthNode = (shared ? hit : sample()).w;
+    row(mv.scene, 1, material);
+    sync();
+    assert.deepEqual(page.ended, []);
+    if (shared) {
+      assert.deepEqual(page.reports, []);
+      assert.equal(page.mats.size, 1);
+    } else assert.match(JSON.stringify(page.reports), /sampled WGSL calls cost 16384 together, over the limit of 8192/);
+  }
+});
+
 test('a scene of 40,000 things comes whole, over as many makes and states as it takes', () => {
   const { mv, page, logs, remote, sync } = program();
   const count = 40_000;

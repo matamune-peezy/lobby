@@ -1085,7 +1085,7 @@
  *   texture's part rises: bump the computed part yourself, with `dFdx` and `dFdy` of it and of
  *   `positionView`.
  * - One material's nodes may cost at most 2,048 together and one table hold 1,024 entries; a
- *   sampled WGSL call draws on a separate allowance of 16,384 units per material. A material over the limit is refused (`material-refused`) and the
+ *   sampled WGSL call draws on a separate allowance of 8,192 units per material. Color and depth can read different components of one shared WGSL result for a single charge. A material over the limit is refused (`material-refused`) and the
  *   thing is drawn plain.
  *
  * api/compute
@@ -1237,7 +1237,7 @@
  *     shadowSide          2,048   texels along one side of a shadow map
  *     nodes               1,024   entries of one node table
  *     nodeCost            2,048   of all the tables of one material together
- *     sampledWork        16,384   for sampled WGSL calls across all tables of one material
+ *     sampledWork         8,192   for sampled WGSL calls across all tables of one material
  *     materialTextures       12   textures one material reads
  *     frameBytes      4,194,304   of what one frame sends
  *     programBytes   67,108,864   the files together, as above
